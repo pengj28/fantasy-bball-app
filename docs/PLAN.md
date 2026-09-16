@@ -417,7 +417,7 @@ ratio. Ticking the box would be dishonest, hence ⚠️ in the table above.
 
 ## Phase 6 — API ✅
 
-*Commit `PENDING`. Spec §9.2–9.3, §15. Single user, one client ⇒ no WebSockets, no realtime infra.*
+*Commit `a8bd220`. Spec §9.2–9.3, §15. Single user, one client ⇒ no WebSockets, no realtime infra.*
 
 - [x] **One snapshot endpoint** — board, teams, strategy standings, category strengths,
       history, both exchange rates, and the signals block
