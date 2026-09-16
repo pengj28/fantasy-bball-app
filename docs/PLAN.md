@@ -119,13 +119,13 @@ Plus two invariants this build established that the spec states only implicitly:
 | 3 | Live layer (Model B) | §16.3, §4.1–4.2, §5 | ✅ done |
 | 4 | Punt ensemble | §6 | ✅ done |
 | 5 | Bids & highlighting | §7.3, §8 | ✅ built, one finding open |
-| 6 | API | §9.2–9.3, §15 | ⬜ |
+| 6 | API | §9.2–9.3, §15 | ✅ done |
 | 7 | Frontend | §9.5, §15 | ⬜ |
 | 8 | Self-play harness | §16.4, §13.2–13.3 | ⬜ |
 | 9 | The open problem | §16.5, §12 | ⬜ |
 
-**256 tests passing.** Nothing is runnable in a browser yet — `frontend/` is empty and
-`backend/fbb/api/` has no app in it. The only interfaces today are the three CLI scripts.
+**281 tests passing.** The backend is complete and serves over localhost REST; `frontend/`
+is still empty, so the interfaces today are three CLI scripts and the API.
 
 ---
 
@@ -415,22 +415,50 @@ the collapse that once capped Curry at $5. But Curry's *own* max bid comes out $
 the same symptom arriving through generation 3's crossing rather than generation 1's
 ratio. Ticking the box would be dishonest, hence ⚠️ in the table above.
 
-## Phase 6 — API ⬜
+## Phase 6 — API ✅
 
-*Spec §9.2–9.3, §15. Single user, one client ⇒ no WebSockets, no realtime infra.*
+*Commit `PENDING`. Spec §9.2–9.3, §15. Single user, one client ⇒ no WebSockets, no realtime infra.*
 
-- [ ] **One snapshot endpoint** — board, teams, strategy standings, category strengths,
-      history, both exchange rates. A per-endpoint split previously ran the 9-strategy
-      ensemble twice and the pool pipeline three times per refresh
-- [ ] Mutations: purchase / undo / edit / delete / settings / overrides
+- [x] **One snapshot endpoint** — board, teams, strategy standings, category strengths,
+      history, both exchange rates, and the signals block
+- [x] Mutations: purchase / undo / edit / delete / settings / import-export
 - [x] **What-if preview** `(person_id, price)` overlaying team state for one computation,
-      never touching the log — done in Phase 2
-- [ ] Cache draft-state-independent work; key everything else on a draft-log version counter
-- [ ] Category-strengths panel uses the projected roster and one synthetic average
-      opponent — **display only, never let it touch pricing**
+      never touching the log — done in Phase 2, wired up here
+- [x] Cache draft-state-independent work; key everything else on the draft
+- [x] Category-strengths panel on the projected roster and one synthetic average
+      opponent — in `api/`, **display only**, and nothing in `pricing/` imports it
 
-**Budget:** sub-second full re-derive after every event. ~150 players × 9 strategies × 15
-opponents × (9 Φ + a 9-step DP) is a few million cheap float ops.
+**Budget met with room: a full re-derive after every event is ~290 ms** (min 285, max 299
+over 12 consecutive purchases), against a sub-second target. A repeat read off the memo is
+**3 ms**. The payload is 338 KB for all 428 rows, which is nothing over localhost and lets
+the board filter client-side without a round trip.
+
+**Mutations return the whole snapshot, not an acknowledgement.** That collapses the round
+trip you make while the room is still bidding from two to one, and it is why there is no
+realtime layer: submit → re-derive → the one screen re-renders.
+
+**Domain errors are the UI copy.** `DraftError` already says *"Me cannot bid $999: $100
+left with 8 spots to fill, so the most they can spend on one player is $93"*. That sentence
+is passed through verbatim as a 400 and displayed; the API invents no codes of its own.
+
+**§9.4's panel behaves exactly as specified.** At pick 0 all nine bars read **exactly
+0.500** — every team is the same imputed roster, so every category is a true coin flip —
+and each real pick pulls its categories off that flip. Buying Jokić at $100 moves AST to
+.82 and FG% to .69 while dropping PTS to .22 and BLK to .21, which is the honest reading
+of spending half a budget on one player.
+
+**A memo keyed on the version counter was wrong, and was caught by writing the test.** The
+draft log's version is only unique *within one log*; two different drafts sitting at the
+same counter is the normal case, not a contrived one, and a version-keyed memo serves the
+first draft's roster for the second with nothing on screen to say so. The key is the
+draft's **content** — a pass over at most 144 tuples, against the ~290 ms rebuild it
+guards. `test_two_different_drafts_do_not_share_a_memo_entry` constructs the collision
+directly rather than through HTTP, so it stays exact.
+
+**The preview is uncached on purpose, and the reason changed.** With a content key,
+caching a preview would be *correct* — but the memo is one slot deep, so a preview would
+evict the real board and make the next genuine read pay full price, mid-auction. Two tests
+pin that it touches neither the log nor the cache.
 
 ## Phase 7 — Frontend ⬜
 

@@ -1,0 +1,209 @@
+"""The localhost API. One read endpoint, and mutations that all return the same thing.
+
+Single user, one client, one machine (section 15) -- so there are NO WebSockets and no
+realtime infrastructure anywhere in here. "Live update" is: submit a purchase, the
+backend re-derives, the one screen re-renders. Every mutation therefore returns the FULL
+snapshot rather than an acknowledgement, which collapses the round trip that matters most
+(the one you make while the room is still bidding) from two to one.
+
+ERRORS ARE THE UI. `DraftError` already says things like "Team 2 cannot bid $28: $25 left
+with 3 spots to fill, so the most they can spend on one player is $23". That sentence is
+more useful on screen than any code the API could invent, so domain errors are passed
+through verbatim as 400s and the frontend just displays the string.
+
+WHAT IS DELIBERATELY NOT ENFORCED HERE. Position eligibility is advice, never a refusal
+(section 9.1) -- the real auction lets you buy whoever you want and sort the lineup out
+later. Gaps are surfaced in the snapshot's `uncovered_positions`; they never block a POST.
+"""
+from __future__ import annotations
+
+from typing import Sequence
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from ..league.events import DraftLogError, get_draft_log
+from ..league.state import Draft, DraftError
+from ..projections.overrides import OverrideError
+from ..pricing.board import static_board
+from ..settings import get_settings, reset_settings, update_settings
+from . import snapshot as snapshot_module
+from .snapshot import snapshot
+
+app = FastAPI(title="Fantasy Basketball Auction Engine", version="0.5.0")
+
+# The frontend is served by Vite on another port during development. This is a
+# single-user tool bound to localhost; there is no cross-origin threat model here
+# because there is no remote origin and no auth to steal.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# -- request bodies ------------------------------------------------------------
+
+class PurchaseBody(BaseModel):
+    person_id: int
+    team: str
+    price: int = Field(ge=0)
+
+
+class EditBody(BaseModel):
+    event_id: int
+    person_id: int | None = None
+    team: str | None = None
+    price: int | None = None
+
+
+class SettingsBody(BaseModel):
+    """Partial settings edit. Unknown fields are rejected by `update_settings`, not
+    silently ignored -- a typo'd setting that quietly no-ops is exactly the bug that
+    only shows itself under draft pressure."""
+
+    model_config = {"extra": "allow"}
+
+
+class ImportBody(BaseModel):
+    text: str
+
+
+# -- helpers -------------------------------------------------------------------
+
+def _draft() -> Draft:
+    return Draft(get_draft_log())
+
+
+def _view(state, *, team: str | None = None, locked: Sequence[str] = (),
+          use_cache: bool = True) -> dict:
+    return snapshot(
+        static_board(), state, team=team, locked=tuple(locked), use_cache=use_cache
+    )
+
+
+def _guard(fn, *args, **kwargs):
+    """Domain errors become 400s carrying their own message. Everything else is a bug
+    and should keep its 500, because swallowing it would hide it mid-draft."""
+    try:
+        return fn(*args, **kwargs)
+    except (DraftError, DraftLogError, OverrideError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+# -- the one read endpoint -----------------------------------------------------
+
+@app.get("/api/snapshot")
+def read_snapshot(team: str | None = None, locked: str = "") -> dict:
+    """Board, teams, standings, strengths, history and both rates, in one payload.
+
+    `locked` is a comma-separated punt lock ("ft_pct,tov"). It filters the strategy menu
+    to builds whose punt set is a SUPERSET of the lock, which is the same mechanism the
+    ensemble uses rather than an override layered on top.
+    """
+    keys = tuple(c.strip() for c in locked.split(",") if c.strip())
+    return _guard(_view, _draft().state(), team=team, locked=keys)
+
+
+@app.post("/api/preview")
+def preview(body: PurchaseBody, team: str | None = None) -> dict:
+    """What-if: the whole view as it WOULD be, without touching the log (section 9.3).
+
+    Because every downstream piece reads a `DraftState`, overlaying one answers the
+    question for the board, the standings, the strengths panel and the budgets at once,
+    with no preview-specific code path anywhere. This is also the natural UI face of the
+    willingness-to-pay curve: type a price, see what it costs you.
+    """
+    state = _guard(_draft().preview, body.person_id, body.team, body.price)
+    # Never cached: an overlaid state carries the REAL log's version, so a memo entry
+    # would serve this hypothetical board to the next genuine read.
+    return _guard(_view, state, team=team, use_cache=False)
+
+
+# -- mutations -----------------------------------------------------------------
+
+@app.post("/api/purchase")
+def record_purchase(body: PurchaseBody, team: str | None = None) -> dict:
+    draft = _draft()
+    return _guard(
+        lambda: _view(draft.record(body.person_id, body.team, body.price), team=team)
+    )
+
+
+@app.post("/api/undo")
+def undo(team: str | None = None) -> dict:
+    draft = _draft()
+    return _guard(lambda: _view(draft.undo(), team=team))
+
+
+@app.post("/api/edit")
+def edit(body: EditBody, team: str | None = None) -> dict:
+    """Amend ANY past purchase, not just the last one.
+
+    Without this the only way to fix a mis-typed price three picks back is to undo the
+    three good entries after it, mid-auction, while the room keeps bidding.
+    """
+    draft = _draft()
+    return _guard(lambda: _view(
+        draft.edit(
+            body.event_id,
+            person_id=body.person_id, team=body.team, price=body.price,
+        ),
+        team=team,
+    ))
+
+
+@app.post("/api/delete")
+def delete(body: EditBody, team: str | None = None) -> dict:
+    draft = _draft()
+    return _guard(lambda: _view(draft.delete(body.event_id), team=team))
+
+
+# -- settings, overrides, backup -----------------------------------------------
+
+@app.get("/api/settings")
+def read_settings() -> dict:
+    return get_settings().to_dict()
+
+
+@app.post("/api/settings")
+def write_settings(body: SettingsBody, team: str | None = None) -> dict:
+    """Edit league config, then re-derive everything.
+
+    A settings change bumps the settings version, which invalidates the static board,
+    the replacement levels, the neutral Model-B pass and this module's memo -- all
+    without anyone having to remember to bust a cache. That is the whole point of
+    reading settings at call time.
+    """
+    _guard(update_settings, **body.model_dump())
+    snapshot_module.invalidate()
+    return _guard(_view, _draft().state(), team=team)
+
+
+@app.post("/api/settings/reset")
+def reset(team: str | None = None) -> dict:
+    reset_settings()
+    snapshot_module.invalidate()
+    return _guard(_view, _draft().state(), team=team)
+
+
+@app.get("/api/export")
+def export_log() -> dict:
+    """The draft log as text. One-button backup, beyond the append-only file itself."""
+    return {"text": get_draft_log().export_text()}
+
+
+@app.post("/api/import")
+def import_log(body: ImportBody, team: str | None = None) -> dict:
+    """Replace the log wholesale. Validated before anything is written."""
+    _guard(get_draft_log().import_text, body.text)
+    snapshot_module.invalidate()
+    return _guard(_view, _draft().state(), team=team)
+
+
+@app.get("/api/health")
+def health() -> dict:
+    board = static_board()
+    return {"ok": True, "players": len(board.scored)}

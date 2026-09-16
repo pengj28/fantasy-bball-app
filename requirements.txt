@@ -3,3 +3,6 @@ scipy>=1.14
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pytest>=8.0
+
+# Test-only: starlette's TestClient needs an HTTP client to drive the ASGI app.
+httpx2>=2.13

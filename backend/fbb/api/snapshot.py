@@ -1,0 +1,188 @@
+"""ONE snapshot. Everything the screen needs, from one computation.
+
+Section 9.2 is blunt about why this is a single function rather than a set of endpoints:
+an earlier build split it per panel and ended up running the 9-strategy ensemble twice
+and the pool pipeline three times per refresh, ~1s that became a few hundred ms once
+merged. The board, the teams, the strategy standings, the strengths panel, the history
+and both exchange rates all fall out of one `live_board` call plus cheap formatting.
+
+CACHING. Draft-state-INDEPENDENT work is already cached further down: `static_board` on
+the projections mtime plus the settings version, the neutral Model-B pass on the board
+identity. What is left is keyed on the draft's own CONTENT -- see `snapshot` for why the
+log's version counter is not enough -- so the memo below only ever serves repeat READS: a
+re-render, a reconnect, a second look at the same state. Any mutation changes the content
+and therefore the key. It is one slot deep because there is one client and one draft.
+
+The snapshot is plain JSON-ready data: lists, dicts, and Python floats. No numpy escapes
+this module, because a numpy scalar serialises differently depending on which encoder
+gets to it and that is not a thing to discover mid-draft.
+"""
+from __future__ import annotations
+
+import threading
+
+from ..league.positions import coverage
+from ..league.state import DraftState
+from ..pricing.board import StaticBoard
+from ..pricing.live import live_board
+from ..settings import get_settings, settings_version
+from .strengths import category_strengths
+
+_lock = threading.Lock()
+_memo: tuple[tuple, dict] | None = None
+
+
+def snapshot(
+    board: StaticBoard,
+    state: DraftState,
+    *,
+    team: str | None = None,
+    locked: tuple[str, ...] = (),
+    use_cache: bool = True,
+) -> dict:
+    """Everything the draft helper renders, for one team at one draft state.
+
+    The memo key is the draft's CONTENT, not its version counter. A version number is
+    only unique within one log: two different drafts sit at version 0, and a test suite
+    or a re-imported log can hand this function two genuinely different states carrying
+    the same counter. Hashing the purchases costs a pass over at most 144 tuples, which
+    is nothing against the ~290 ms rebuild it guards, and it removes that whole class of
+    aliasing rather than documenting it.
+
+    `use_cache=False` is for the what-if preview. The content key would make caching a
+    preview correct, but the memo is one slot deep, so a preview would evict the real
+    board and make the next genuine read pay full price -- while the room is bidding.
+    """
+    global _memo
+    settings = get_settings()
+    team = team or settings.my_team
+    key = (
+        id(board),
+        settings_version(),
+        team,
+        tuple(locked),
+        tuple((p.event_id, p.person_id, p.team, p.price) for p in state.purchases),
+    )
+
+    if use_cache:
+        with _lock:
+            if _memo is not None and _memo[0] == key:
+                return _memo[1]
+
+    built = _build(board, state, team, tuple(locked))
+
+    if use_cache:
+        with _lock:
+            _memo = (key, built)
+    return built
+
+
+def invalidate() -> None:
+    """Drop the memo. Called after anything that changes state out of band -- an
+    overrides edit, a log import -- where the version counter alone would not say so."""
+    global _memo
+    with _lock:
+        _memo = None
+
+
+def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> dict:
+    settings = get_settings()
+    live = live_board(board, state, team=team, locked=locked)
+    players = board.scored.players
+    index_by_id = board.scored.index_by_id()
+    strategy_by_team = dict(zip(live.opponents.teams, live.opponents.strategies))
+
+    def roster_entry(purchase) -> dict:
+        index = index_by_id.get(purchase.person_id)
+        player = players[index] if index is not None else None
+        return {
+            "event_id": purchase.event_id,
+            "person_id": purchase.person_id,
+            "name": player.name if player else f"unknown ({purchase.person_id})",
+            "positions": list(player.positions) if player else [],
+            "price": purchase.price,
+        }
+
+    def team_entry(name: str) -> dict:
+        roster = state.team(name)
+        entries = [roster_entry(p) for p in roster.purchases]
+        gaps = coverage([e["positions"] for e in entries])
+        strategy = strategy_by_team.get(name)
+        return {
+            "name": name,
+            "is_me": name == team,
+            "spent": roster.spent,
+            "budget_remaining": roster.budget_remaining,
+            "filled": roster.filled,
+            "unfilled": roster.unfilled,
+            "max_bid": roster.max_bid,
+            "roster": entries,
+            "uncovered_positions": list(gaps.uncovered),
+            "centers": gaps.centers,
+            "over_center_cap": gaps.over_center_cap,
+            "legal": gaps.legal,
+            # Inferred from REAL picks only, and Balanced until there are enough of
+            # them -- an early roster looks like every build at once.
+            "inferred_strategy": strategy.name if strategy else None,
+        }
+
+    return {
+        "draft": {
+            "version": state.version,
+            "picks_made": len(state.purchases),
+            "unfilled_slots": state.unfilled_slots,
+            "fill_fraction": state.fill_fraction(),
+            "complete": state.is_complete,
+        },
+        "league": {
+            "teams": settings.teams,
+            "budget": settings.budget,
+            "min_bid": settings.min_bid,
+            "roster_spots": settings.roster_spots,
+            "contributors": settings.contributors,
+            "my_team": settings.my_team,
+            "team_names": list(settings.team_names),
+        },
+        "me": team_entry(team),
+        "teams": [team_entry(name) for name in state.teams],
+        "board": [dict(row) for row in live.rows],
+        "standings": [
+            {
+                "name": standing.strategy.name,
+                "punts": list(standing.strategy.punts),
+                "weight": standing.weight,
+                "viability": standing.viability,
+                "roster_fit": standing.roster_fit,
+                "supply": standing.supply,
+                "contestedness": standing.contestedness,
+                "normalization": standing.normalization,
+            }
+            for standing in sorted(
+                live.ensemble.standings, key=lambda s: -s.weight
+            )
+        ],
+        "strengths": category_strengths(board, live.projection, team),
+        "history": [roster_entry(p) | {"team": p.team} for p in state.purchases],
+        "rates": {
+            # Section 7.2's pair. The ticker is the ratio, and it reads "the room is
+            # being thrifty, talent is about to get expensive" when POSITIVE -- the
+            # spec's prose says the opposite and the spec's prose is wrong.
+            "live": live.rate.dollars_per_unit,
+            "frozen": live.frozen_rate.dollars_per_unit,
+            "inflation": live.inflation,
+            "spendable_budget": live.rate.spendable_budget,
+            "remaining_vor": live.rate.remaining_vor,
+        },
+        "signals": {
+            "star_cutoff": None if live.star_cutoff == float("inf") else live.star_cutoff,
+            "bid_exchange_rate": live.opponents.exchange,
+            "temperature": live.ensemble.temperature,
+            "leading_strategy": live.leader(),
+            "feasibility_cap": live.curves.feasibility_cap,
+            # Phase 5's finding, surfaced rather than hidden: when most curves are not
+            # already non-increasing, individual max bids are being read off a noisy
+            # sample and the UI should say so.
+            "wtp_non_monotone": live.curves.non_monotone,
+            "wtp_curves": len(live.curves.candidates),
+        },
+    }

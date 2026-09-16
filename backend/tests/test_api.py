@@ -1,0 +1,374 @@
+"""Phase 6: the one snapshot endpoint, the mutations, and the preview.
+
+The tests that carry this phase are the ones about what the API must NOT do:
+
+`test_a_preview_never_touches_the_log` and `test_a_preview_does_not_poison_the_memo`
+are section 9.3's whole point -- the what-if overlays a state for one computation and
+leaves no trace. A preview that leaked into either the log or the cache would hand back
+a hypothetical board the next time anyone looked, mid-draft, with nothing on screen to
+say so.
+
+`test_two_different_drafts_do_not_share_a_memo_entry` pins the reason the memo keys on
+draft CONTENT rather than the log's version counter: version numbers are only unique
+within one log, and two drafts both sitting at version 0 are the normal case.
+"""
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.fbb.api import snapshot as snapshot_module
+from backend.fbb.api.app import app
+from backend.fbb.api.snapshot import snapshot
+from backend.fbb.league.events import Purchase, get_draft_log
+from backend.fbb.league.state import derive
+from backend.fbb.pricing.board import static_board
+from backend.fbb.settings import get_settings, reset_settings
+
+
+@pytest.fixture(autouse=True)
+def clean_state():
+    """Every test starts from an empty draft, default settings and a cold memo.
+
+    The memo is module-global by design -- one client, one draft -- so it has to be
+    dropped between tests or a stale board survives into the next one.
+
+    `clear()`, not `reset_draft_log()`: the log path comes from conftest's
+    `FBB_DRAFT_LOG_PATH` and is one file for the whole session, so a fresh `DraftLog`
+    object simply re-reads the previous test's purchases off disk.
+    """
+    reset_settings()
+    get_draft_log().clear()
+    snapshot_module.invalidate()
+    yield
+    get_draft_log().clear()
+    reset_settings()
+    snapshot_module.invalidate()
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+def _buy(client, snap, index, team, price=None):
+    row = snap["board"][index]
+    body = {
+        "person_id": row["person_id"],
+        "team": team,
+        "price": price if price is not None else min(20, int(row["market_price"])),
+    }
+    response = client.post("/api/purchase", json=body)
+    assert response.status_code == 200, response.json()
+    return response.json()
+
+
+# -- the snapshot --------------------------------------------------------------
+
+def test_the_snapshot_carries_every_panel(client):
+    """One endpoint, every panel. A per-endpoint split previously ran the ensemble
+    twice and the pool pipeline three times per refresh."""
+    snap = client.get("/api/snapshot").json()
+
+    assert set(snap) == {
+        "draft", "league", "me", "teams", "board", "standings",
+        "strengths", "history", "rates", "signals",
+    }
+    assert len(snap["teams"]) == get_settings().teams
+    assert len(snap["standings"]) == 9
+    assert len(snap["strengths"]) == len(get_settings().categories)
+
+
+def test_the_board_is_json_safe(client):
+    """No numpy escapes the snapshot module. A numpy scalar serialises differently
+    depending on which encoder reaches it, which is not a thing to find out mid-draft."""
+    row = client.get("/api/snapshot").json()["board"][0]
+
+    assert isinstance(row["market_price"], float)
+    assert isinstance(row["fit_delta"], float)
+    assert isinstance(row["star"], bool)
+    assert isinstance(row["person_id"], int)
+
+
+def test_at_pick_zero_every_bar_is_an_exact_coin_flip(client):
+    """Section 9.4's reason for imputing both sides. An actual-picks-only panel reads
+    ~0% everywhere and ~100% in turnovers, which looks exactly like a sign bug."""
+    snap = client.get("/api/snapshot").json()
+
+    assert all(bar["probability"] == pytest.approx(0.5) for bar in snap["strengths"])
+    assert snap["rates"]["inflation"] == pytest.approx(0.0)
+    assert snap["signals"]["star_cutoff"] is None
+    assert max(abs(row["fit_delta"]) for row in snap["board"]) == 0.0
+
+
+def test_turnovers_are_flagged_as_lower_is_better(client):
+    """A bar that does not say so reads backwards at a glance."""
+    bars = {bar["category"]: bar for bar in client.get("/api/snapshot").json()["strengths"]}
+
+    assert bars["tov"]["lower_is_better"] is True
+    assert bars["pts"]["lower_is_better"] is False
+
+
+def test_a_purchase_moves_the_panel_off_the_coin_flip(client):
+    snap = client.get("/api/snapshot").json()
+    after = _buy(client, snap, 0, "Me", price=40)
+
+    assert any(bar["probability"] != pytest.approx(0.5) for bar in after["strengths"])
+    assert max(abs(row["fit_delta"]) for row in after["board"]) > 0
+
+
+# -- mutations -----------------------------------------------------------------
+
+def test_a_purchase_returns_the_whole_new_view(client):
+    """Mutations return the full snapshot, not an acknowledgement. That collapses the
+    round trip you make while the room is still bidding from two to one."""
+    snap = client.get("/api/snapshot").json()
+    after = _buy(client, snap, 0, "Me", price=40)
+
+    assert after["me"]["spent"] == 40
+    assert after["me"]["budget_remaining"] == 160
+    assert after["me"]["unfilled"] == get_settings().roster_spots - 1
+    assert after["draft"]["picks_made"] == 1
+    assert [h["price"] for h in after["history"]] == [40]
+    assert len(after["board"]) == len(snap["board"]) - 1
+
+
+def test_domain_errors_come_back_as_their_own_sentence(client):
+    """The DraftError message is better UI copy than anything the API could invent."""
+    snap = client.get("/api/snapshot").json()
+    row = snap["board"][0]
+
+    response = client.post("/api/purchase", json={
+        "person_id": row["person_id"], "team": "Me", "price": 500,
+    })
+
+    assert response.status_code == 400
+    assert "cannot bid $500" in response.json()["detail"]
+    assert "most they can spend on one player" in response.json()["detail"]
+
+
+def test_buying_a_drafted_player_is_refused(client):
+    snap = client.get("/api/snapshot").json()
+    _buy(client, snap, 0, "Me")
+
+    response = client.post("/api/purchase", json={
+        "person_id": snap["board"][0]["person_id"], "team": "Team 2", "price": 5,
+    })
+
+    assert response.status_code == 400
+    assert "already bought" in response.json()["detail"]
+
+
+def test_an_unknown_team_is_refused(client):
+    snap = client.get("/api/snapshot").json()
+    response = client.post("/api/purchase", json={
+        "person_id": snap["board"][0]["person_id"], "team": "Nobody", "price": 5,
+    })
+
+    assert response.status_code == 400
+    assert "unknown team" in response.json()["detail"]
+
+
+def test_position_eligibility_never_refuses_a_purchase(client):
+    """Section 9.1: the real auction lets you buy whoever you want and sort the lineup
+    out later, so eligibility is advice surfaced as gaps, never a refusal."""
+    snap = client.get("/api/snapshot").json()
+    # By person_id, not board index: a purchase removes its row, so indices captured
+    # from an earlier snapshot point at different players afterwards.
+    centers = [r["person_id"] for r in snap["board"] if r["positions"] == ["C"]][:5]
+
+    for person_id in centers:
+        response = client.post("/api/purchase", json={
+            "person_id": person_id, "team": "Me", "price": 1,
+        })
+        assert response.status_code == 200, response.json()
+        snap = response.json()
+
+    assert snap["me"]["centers"] >= 4
+    assert snap["me"]["over_center_cap"] is True
+    assert snap["me"]["legal"] is False
+
+
+def test_undo_takes_back_the_last_pick(client):
+    snap = client.get("/api/snapshot").json()
+    snap = _buy(client, snap, 0, "Me")
+    snap = _buy(client, snap, 0, "Team 2")
+
+    after = client.post("/api/undo").json()
+
+    assert after["draft"]["picks_made"] == 1
+    assert after["teams"][1]["filled"] == 0
+
+
+def test_edit_can_amend_any_past_purchase_not_just_the_last(client):
+    """Without edit-any, fixing a mis-typed price three picks back costs the three good
+    entries after it -- mid-auction, while the room keeps bidding."""
+    snap = client.get("/api/snapshot").json()
+    snap = _buy(client, snap, 0, "Me", price=30)
+    first = snap["history"][0]["event_id"]
+    snap = _buy(client, snap, 0, "Team 2")
+    snap = _buy(client, snap, 0, "Team 3")
+
+    after = client.post("/api/edit", json={"event_id": first, "price": 12}).json()
+
+    assert after["me"]["spent"] == 12
+    assert after["draft"]["picks_made"] == 3
+    # Draft order is preserved: an edit updates the purchase in place.
+    assert after["history"][0]["event_id"] == first
+
+
+def test_an_edit_that_breaks_a_budget_is_refused_whole(client):
+    """An edit is checked against the WHOLE resulting state, because raising a price
+    three picks back can break a budget that was fine at the time."""
+    snap = client.get("/api/snapshot").json()
+    snap = _buy(client, snap, 0, "Me", price=30)
+    first = snap["history"][0]["event_id"]
+    snap = _buy(client, snap, 1, "Me", price=100)
+
+    response = client.post("/api/edit", json={"event_id": first, "price": 195})
+
+    assert response.status_code == 400
+    assert client.get("/api/snapshot").json()["me"]["spent"] == 130
+
+
+def test_delete_removes_one_purchase_and_keeps_the_rest(client):
+    snap = client.get("/api/snapshot").json()
+    snap = _buy(client, snap, 0, "Me")
+    first = snap["history"][0]["event_id"]
+    snap = _buy(client, snap, 0, "Me")
+
+    after = client.post("/api/delete", json={"event_id": first}).json()
+
+    assert after["draft"]["picks_made"] == 1
+    assert first not in [h["event_id"] for h in after["history"]]
+
+
+# -- the what-if preview -------------------------------------------------------
+
+def test_a_preview_never_touches_the_log(client):
+    snap = client.get("/api/snapshot").json()
+    row = snap["board"][0]
+
+    preview = client.post("/api/preview", json={
+        "person_id": row["person_id"], "team": "Me", "price": 40,
+    }).json()
+
+    assert preview["me"]["budget_remaining"] == 160
+    assert preview["draft"]["picks_made"] == 1
+    # ...and none of it was written down.
+    assert client.get("/api/snapshot").json()["draft"]["picks_made"] == 0
+    assert get_draft_log().purchases() == ()
+
+
+def test_a_preview_does_not_poison_the_memo(client):
+    """The one-slot memo must never serve a hypothetical board to a real read."""
+    real = client.get("/api/snapshot").json()
+    client.post("/api/preview", json={
+        "person_id": real["board"][0]["person_id"], "team": "Me", "price": 40,
+    })
+
+    assert client.get("/api/snapshot").json()["me"]["budget_remaining"] == 200
+
+
+def test_a_preview_is_validated_like_a_real_purchase(client):
+    snap = client.get("/api/snapshot").json()
+    response = client.post("/api/preview", json={
+        "person_id": snap["board"][0]["person_id"], "team": "Me", "price": 500,
+    })
+
+    assert response.status_code == 400
+
+
+# -- caching -------------------------------------------------------------------
+
+def test_repeat_reads_are_served_from_the_memo(client):
+    first = client.get("/api/snapshot").json()
+    second = client.get("/api/snapshot").json()
+
+    assert first == second
+
+
+def test_two_different_drafts_do_not_share_a_memo_entry():
+    """Why the key is draft CONTENT, not the log's version counter.
+
+    A version number is only unique within one log, and two different drafts sitting at
+    the same counter is the normal case, not a contrived one. Constructed directly here
+    rather than through HTTP so the collision is exact: same version, same board, same
+    settings, different purchase. A version-keyed memo returns the first draft's roster
+    for the second -- wrong roster, wrong budgets, wrong board, nothing on screen
+    saying so.
+    """
+    board = static_board()
+    first, second = board.scored.players[0], board.scored.players[1]
+
+    one = snapshot(board, derive(
+        (Purchase(event_id=1, person_id=first.person_id, team="Me", price=5),),
+        version=7,
+    ))
+    two = snapshot(board, derive(
+        (Purchase(event_id=1, person_id=second.person_id, team="Me", price=5),),
+        version=7,
+    ))
+
+    assert one["draft"]["version"] == two["draft"]["version"] == 7
+    assert one["me"]["roster"][0]["person_id"] == first.person_id
+    assert two["me"]["roster"][0]["person_id"] == second.person_id
+
+
+# -- settings, punt lock, backup -----------------------------------------------
+
+def test_editing_settings_re_derives_the_whole_board(client):
+    before = client.get("/api/snapshot").json()
+    after = client.post("/api/settings", json={"teams": 12}).json()
+
+    assert after["league"]["teams"] == 12
+    assert len(after["teams"]) == 12
+    # Replacement level depends on league size, so the board really must move.
+    assert after["board"][0]["market_price"] != before["board"][0]["market_price"]
+
+
+def test_an_unknown_setting_is_refused_not_ignored(client):
+    """A silent no-op on a typo'd setting is exactly the bug that only reveals itself
+    under draft pressure."""
+    response = client.post("/api/settings", json={"tems": 12})
+
+    assert response.status_code == 400
+    assert "unknown settings field" in response.json()["detail"]
+
+
+def test_a_punt_lock_filters_the_menu_to_supersets(client):
+    """Locking {TO} keeps Punt TO and Punt FT%+TO, and drops everything else."""
+    snap = client.get("/api/snapshot?locked=tov").json()
+    names = {standing["name"] for standing in snap["standings"]}
+
+    assert names == {"Punt TO", "Punt FT%+TO"}
+    assert sum(s["weight"] for s in snap["standings"]) == pytest.approx(1.0)
+
+
+def test_an_impossible_lock_says_so(client):
+    response = client.get("/api/snapshot?locked=pts,reb,ast")
+
+    assert response.status_code == 400
+    assert "no strategy in the menu" in response.json()["detail"]
+
+
+def test_export_and_import_round_trip_the_draft(client):
+    snap = client.get("/api/snapshot").json()
+    snap = _buy(client, snap, 0, "Me", price=25)
+    exported = client.get("/api/export").json()["text"]
+
+    get_draft_log().clear()
+    snapshot_module.invalidate()
+    assert client.get("/api/snapshot").json()["draft"]["picks_made"] == 0
+
+    restored = client.post("/api/import", json={"text": exported}).json()
+
+    assert restored["draft"]["picks_made"] == 1
+    assert restored["me"]["spent"] == 25
+
+
+def test_health_reports_the_pool_loaded(client):
+    body = client.get("/api/health").json()
+
+    assert body["ok"] is True
+    assert body["players"] > 200

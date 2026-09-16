@@ -17,10 +17,10 @@ papers explicitly leave as future work. `REBUILD_PROMPT.md` is the specification
 [`docs/PLAN.md`](docs/PLAN.md) is the build plan — project rules, what is done, what is
 left, and where this build deliberately departs from the spec.
 
-**Build state: the engine is complete through pricing; there is no UI yet.** The board
-prices every player live — market price, personal max bid, punt standings, fit-delta and
-bargain highlights — but nothing runs in a browser, and one measured weakness in the
-max-bid curve is documented in the plan. See [`docs/PLAN.md`](docs/PLAN.md).
+**Build state: the backend is complete and serves over localhost REST; the UI is next.**
+The board prices every player live — market price, personal max bid, punt standings,
+fit-delta and bargain highlights — and one measured weakness in the max-bid curve is
+documented in the plan. See [`docs/PLAN.md`](docs/PLAN.md).
 
 [arXiv:2307.02188]: https://arxiv.org/abs/2307.02188
 [arXiv:2409.09884]: https://arxiv.org/abs/2409.09884
@@ -100,6 +100,32 @@ candidates who cannot affect your lineup and whose curves must therefore be iden
 That floor is currently large relative to the signal — read it before trusting any single
 max bid, and see the Phase 5 section of the plan for what is known about why.
 
+## Running the API
+
+```bash
+.venv/bin/python -m uvicorn backend.fbb.api.app:app --reload --port 8000
+```
+
+One read endpoint returns everything the screen needs — board, teams, strategy standings,
+category strengths, history and both exchange rates — because splitting it per panel
+previously ran the punt ensemble twice and the pool pipeline three times per refresh.
+Every mutation returns that same full snapshot, so a purchase is one round trip.
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/api/snapshot?team=&locked=` | Everything. `locked` is a comma-separated punt lock |
+| `POST` | `/api/preview` | What-if a purchase, **without touching the log** |
+| `POST` | `/api/purchase` | Record a purchase |
+| `POST` | `/api/undo` | Take back the last one |
+| `POST` | `/api/edit` | Amend **any** past purchase, not just the last |
+| `POST` | `/api/delete` | Remove one purchase |
+| `GET`/`POST` | `/api/settings` | Read or edit league config, then re-derive |
+| `GET`/`POST` | `/api/export`, `/api/import` | One-button backup and restore |
+
+A full re-derive after a purchase is ~290 ms; a repeat read is ~3 ms off a one-slot memo.
+Rejections come back as 400s carrying the domain error's own sentence, which is better UI
+copy than any code the API could invent.
+
 ## Tests
 
 ```bash
@@ -121,7 +147,7 @@ backend/fbb/
   pricing/          built    replacement, VOR, both exchange rates, market price,
                              additive-lambda opponent bids, the WTP curve, highlighting
   league/           built    event-sourced draft log, roster derivation, matching
-  api/              empty    FastAPI snapshot + mutation endpoints
+  api/              built    one snapshot endpoint, mutations, strengths panel
 frontend/           empty    Vite + React
 backend/scripts/    built    check_import.py, check_board.py, check_bids.py
 ```

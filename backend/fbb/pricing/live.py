@@ -26,7 +26,7 @@ from typing import Sequence
 import numpy as np
 
 from ..league.state import DraftState
-from ..model.imputation import project_rosters
+from ..model.imputation import Projection, project_rosters
 from ..model.marginal import neutral_marginals, undrafted_candidates
 from ..model.punt import PuntEnsemble, punt_ensemble
 from ..settings import get_settings
@@ -47,6 +47,12 @@ class LiveBoard:
     ensemble: PuntEnsemble
     opponents: OpponentBids
     curves: WtpCurves
+
+    #: The projected rosters everything above was computed against. Exposed so the API
+    #: layer can build the category-strengths panel without a second imputation pass --
+    #: section 9.2 is explicit that an earlier split ran the pool pipeline three times
+    #: per refresh.
+    projection: Projection
 
     #: Section 7.2's pair. `inflation` is the ticker: +0.14 means the room has been
     #: thrifty and the talent left is running 14% expensive.
@@ -143,6 +149,7 @@ def live_board(
         ensemble=ensemble,
         opponents=opponents,
         curves=curves,
+        projection=projection,
         rate=rate,
         frozen_rate=board.frozen_rate,
         inflation=rate.inflation_vs(board.frozen_rate),
