@@ -30,8 +30,14 @@ from .market import ExchangeRate, predraft_rate
 from .replacement import Replacement, compute_replacement
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class StaticBoard:
+    """`eq=False` so the board hashes by IDENTITY. It holds numpy arrays, which are
+    unhashable, and field-wise equality would be meaningless for a cached artifact
+    anyway. Identity is the right key: `static_board()` already returns the same
+    instance for the same inputs, so downstream `lru_cache`s keyed on a board get hits
+    exactly when they should and miss when the board is rebuilt."""
+
     pool: Pool
     scored: ScoredPool
     replacement: Replacement

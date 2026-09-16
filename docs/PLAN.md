@@ -74,8 +74,8 @@ invisible to unit tests and to reading the formulas. Current state:
 | 9 | Weekly units inside the G-score ratio | ✅ Phase 1 |
 | 10 | Schedule variance dominates for high-rate categories | ✅ Phase 1 |
 | 11 | Durability linear in **both** layers | ✅ Phase 1 |
-| 1 | Fit-delta baseline must be the NEUTRAL fully-imputed state | ⬜ Phase 3 |
-| 2 | Marginal value vs an *empty slot* is the wrong counterfactual | ⬜ Phase 3 |
+| 1 | Fit-delta baseline must be the NEUTRAL fully-imputed state | ✅ Phase 3 |
+| 2 | Marginal value vs an *empty slot* is the wrong counterfactual | ✅ Phase 3 |
 | 3 | Zero real picks ≠ zero willingness to pay | ⬜ Phase 5 |
 | 4 | The 0/0 fit ratio — pool λ globally, never per-player | ⬜ Phase 5 |
 | 5 | Punt marginals deflate the blend's scale — slope-normalise | ⬜ Phase 4 |
@@ -115,7 +115,7 @@ Plus two invariants this build established that the spec states only implicitly:
 | 0 | Data layer | §16.1, §3 | ✅ done |
 | 1 | Static layer | §16.2, §4, §7.1–7.2 | ✅ done |
 | 2 | Draft state & position rules | §9.1, §10 | ✅ done |
-| 3 | Live layer (Model B) | §16.3, §4.1–4.2, §5 | ⬜ |
+| 3 | Live layer (Model B) | §16.3, §4.1–4.2, §5 | ✅ done |
 | 4 | Punt ensemble | §6 | ⬜ |
 | 5 | Bids & highlighting | §7.3, §8 | ⬜ |
 | 6 | API | §9.2–9.3, §15 | ⬜ |
@@ -123,7 +123,7 @@ Plus two invariants this build established that the spec states only implicitly:
 | 8 | Self-play harness | §16.4, §13.2–13.3 | ⬜ |
 | 9 | The open problem | §16.5, §12 | ⬜ |
 
-**146 tests passing.** Nothing is runnable in a browser yet — `frontend/` is empty and
+**193 tests passing.** Nothing is runnable in a browser yet — `frontend/` is empty and
 `backend/fbb/api/` has no app in it. The only interfaces today are the two CLI scripts.
 
 ---
@@ -229,36 +229,54 @@ in place" work, and ids are never reused, so a retired id stays retired.
 outranks the centre cap — an illegal-by-count roster is recoverable, an uncoverable one
 is not.
 
-## Phase 3 — Live layer, Model B ⬜
+## Phase 3 — Live layer, Model B ✅
 
-*Spec §4.1–4.2, §5, §16.3. The core of the engine.*
+*Commit `TBD`. Spec §4.1–4.2, §5, §16.3.*
 
-- [ ] Category win probability via **vectorised** `scipy.special.ndtr`; guard `var == 0`
-      by returning a neutral 0.5; flip the sign for TO
-- [ ] **Poisson-binomial DP** for `P(≥5 of 9)`, vectorised over a
-      `(candidates, opponents, 9)` batch — 9 vectorised steps, not C×O separate DPs
-- [ ] Opponent imputation: every team projected to a final 9-man roster, unfilled slots
-      filled with the **real undrafted player nearest the budget-appropriate target**
-- [ ] Stand-in targets converted at the **frozen** pre-draft rate — using the live rate
-      is circular
-- [ ] Imputation **per-team independent** — this is what makes Phase 5's WTP lookahead cheap
-- [ ] Contributing lineup = top 7 of 9 by baseline value
-- [ ] Top-team weighting: z-score projected strengths, softmax β = 1.5, ranked by the
-      **G-score baseline** (ranking by Model B would be circular)
-- [ ] Marginal value with **both sides imputed**; de-dupe the candidate against the base
-- [ ] `excluded_categories` argument, zeroing those p_c **before** the DP — this one
-      parameter is how Phase 4 reuses this function instead of forking a second engine
-- [ ] Multi-exclusion-set variant: build lineup stats and Φ once, re-mask per strategy
-- [ ] The neutral pre-draft baseline state (every team fully imputed at full budget),
-      cached — it is draft-independent
+- [x] Category win probability via vectorised `scipy.special.ndtr`; `var == 0` → 0.5;
+      sign flipped for TO at a named step
+- [x] **Poisson-binomial DP** for `P(≥5 of 9)`, vectorised over leading axes
+- [x] Opponent imputation to a full 9-man roster, stand-ins are **real undrafted players**
+- [x] Stand-in targets converted at the **frozen** pre-draft rate
+- [x] Imputation **per-team independent** (teams may share a stand-in)
+- [x] Contributing lineup = top 7 of 9 by baseline value
+- [x] Top-team weighting: z-scored strengths, softmax β = 1.5, ranked by G-score baseline
+- [x] Marginal value with **both sides imputed**; de-dupe against your own roster
+- [x] `excluded_categories` zeroing p_c **before** the DP
+- [x] Multi-exclusion-set variant — verified equal to separate calls, and 4× faster
+- [x] Neutral pre-draft baseline state, cached, built by running the ordinary machinery
+      on an empty draft rather than a special-cased path
 
-**Checkpoint:** **fit delta is exactly 0 at pick 0.** This is the single most important
-verification in the project — it is what proves landmines 1 and 2 are both fixed, and
-`live ≡ baseline` at pick 0 falls out of using the projected roster as your own base.
+**CHECKPOINT MET: fit delta is exactly `0.0e+00`** at pick 0 across all 145 candidates —
+not approximately, exactly. Landmines 1 and 2 are both closed.
 
-Also required (§13.1): `P(A beats B) + P(B beats A) = 1` per category; the
-Poisson-binomial tail matches brute-force enumeration; a zero-stat player's marginal
-value ≤ 0.
+Also verified: the Balanced base objective at pick 0 is **exactly 0.5** (every team
+symmetric ⇒ a true coin flip, which exercises imputation, lineups, all nine Φ values, the
+DP and the weighting in one number); opponent weights come out **exactly uniform** at
+pick 0 and sharpen once picks differentiate teams; a 9-strategy ensemble over 145
+candidates × 15 opponents runs in **7 ms** (vs 28 ms as separate passes).
+
+**Behavioural check.** After buying Wembanyama + Holmgren + Davis, the players whose fit
+delta *falls* are other shot-blocking bigs (mean BLK G-score +0.86 vs +0.01 for the
+risers) and the board steers toward guards. The signal has the right sign, not just a
+non-zero magnitude.
+
+**Float-exactness fix worth keeping.** The base objective was originally computed
+separately from the candidate batch, which meant `sum(win * weights)` for one and
+`win @ weights` for the other. Those accumulate in different orders and disagree by an
+ULP, so a candidate who displaces nobody scored `5.6e-17` rather than 0 — and fit delta
+was exactly 0 at pick 0 only because the same error cancelled on both sides. The base is
+now carried as row 0 of the same batch, making both facts structural rather than lucky.
+
+**Documented wart — positional noise in `strength`.** Opponent ranking uses Σbaseline
+over the full 9 (§5.2). Since `baseline = VOR + replacement_level` and every team rosters
+exactly 9, the Σ of replacement levels is an offset that moves only with which POSITIONS
+a team's stand-ins occupy. Two teams spending the same money acquire the same total VOR —
+the pricing layer is internally consistent — yet differ in Σbaseline by that positional
+term. Concretely, buying Jokić at his fair $108 leaves PG-heavy stand-ins at the deepest
+replacement level (−1.121), so that team's projected strength lands *below* an unspent
+team's. Implemented as specced and pinned by a test; flagged as a Phase 9 item rather
+than "fixed", because §12 forbids tuning without the harness.
 
 ## Phase 4 — Punt ensemble ⬜
 

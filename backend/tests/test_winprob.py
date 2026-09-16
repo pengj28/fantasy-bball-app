@@ -1,0 +1,226 @@
+"""Category win probability and the Poisson-binomial threshold objective.
+
+Section 13.1 requires two of these by name: `P(A beats B) + P(B beats A) = 1` per
+category, and the Poisson-binomial tail matching brute-force enumeration. The rest pin
+down the property the whole system is built on -- that maximising `P(>=5)` is NOT the
+same as maximising `sum(p_c)`, which is where punting and diminishing returns come from.
+"""
+from __future__ import annotations
+
+import itertools
+
+import numpy as np
+import pytest
+
+from backend.fbb.model.variance import weekly_stats
+from backend.fbb.model.winprob import (
+    category_moments, category_win_probability, contributions,
+    matchup_win_probability, negated_mask, poisson_binomial_tail,
+)
+from backend.fbb.settings import COUNTING_CATEGORIES, PERCENTAGE_CATEGORIES
+from backend.tests.conftest import make_player
+
+
+def _layout(players, availability=None):
+    return contributions(weekly_stats(players, availability=availability))
+
+
+# -- the Poisson-binomial DP ---------------------------------------------------
+
+def _brute_force_tail(p, threshold):
+    """Enumerate all 2^n outcomes. Only tractable because n = 9."""
+    total = 0.0
+    n = len(p)
+    for bits in itertools.product([0, 1], repeat=n):
+        if sum(bits) < threshold:
+            continue
+        prob = 1.0
+        for bit, p_c in zip(bits, p):
+            prob *= p_c if bit else (1 - p_c)
+        total += prob
+    return total
+
+
+def test_poisson_binomial_matches_brute_force_enumeration():
+    """Section 13.1's named test. Nine categories is 512 outcomes -- enumerable."""
+    rng = np.random.default_rng(0)
+    for _ in range(12):
+        p = rng.uniform(0.05, 0.95, size=9)
+        assert poisson_binomial_tail(p, 5) == pytest.approx(_brute_force_tail(p, 5))
+
+
+def test_poisson_binomial_handles_certainty_and_impossibility():
+    assert poisson_binomial_tail(np.ones(9), 5) == pytest.approx(1.0)
+    assert poisson_binomial_tail(np.zeros(9), 5) == pytest.approx(0.0)
+    # Exactly five certain wins clears a five-category threshold.
+    p = np.array([1.0] * 5 + [0.0] * 4)
+    assert poisson_binomial_tail(p, 5) == pytest.approx(1.0)
+    assert poisson_binomial_tail(p, 6) == pytest.approx(0.0)
+
+
+def test_all_coin_flips_gives_the_symmetric_answer():
+    """Nine fair coins: P(>=5) is exactly one half by symmetry."""
+    assert poisson_binomial_tail(np.full(9, 0.5), 5) == pytest.approx(0.5)
+
+
+def test_the_dp_vectorises_over_leading_axes():
+    """A (candidates, opponents) grid must cost 9 array ops, not C*O separate DPs."""
+    rng = np.random.default_rng(1)
+    p = rng.uniform(0.1, 0.9, size=(4, 3, 9))
+    batched = poisson_binomial_tail(p, 5)
+    assert batched.shape == (4, 3)
+    for i in range(4):
+        for j in range(3):
+            assert batched[i, j] == pytest.approx(poisson_binomial_tail(p[i, j], 5))
+
+
+def test_threshold_objective_is_not_the_sum_of_probabilities():
+    """The crux of section 4.2, as an assertion rather than a claim.
+
+    Two rosters with the SAME sum of category win probabilities can have very different
+    P(>=5). The concentrated one -- six near-locks and three concessions -- beats the
+    uniformly mediocre one, which is exactly why punting emerges as optimal without
+    being hard-coded anywhere.
+    """
+    spread = np.full(9, 6.3 / 9)                       # sum 6.3, all mediocre
+    punted = np.array([0.95] * 6 + [0.2] * 3)          # sum 6.3, committed build
+
+    assert spread.sum() == pytest.approx(punted.sum())
+    assert poisson_binomial_tail(punted, 5) > poisson_binomial_tail(spread, 5)
+
+
+def test_pushing_a_coin_flip_beats_padding_a_lock():
+    """Diminishing returns: the same probability mass is worth far more where the
+    outcome is in doubt. This is what makes marginal value context-dependent."""
+    base = np.array([0.95, 0.95, 0.95, 0.95, 0.5, 0.2, 0.2, 0.2, 0.2])
+
+    lift_coinflip = base.copy()
+    lift_coinflip[4] += 0.2
+    lift_lock = base.copy()
+    lift_lock[0] = min(1.0, lift_lock[0] + 0.2)
+
+    gain_coinflip = poisson_binomial_tail(lift_coinflip, 5) - poisson_binomial_tail(base, 5)
+    gain_lock = poisson_binomial_tail(lift_lock, 5) - poisson_binomial_tail(base, 5)
+    assert gain_coinflip > gain_lock
+
+
+def test_excluding_categories_concedes_them():
+    p = np.full(9, 0.8)
+    mask = np.array([True, True] + [False] * 7)
+    conceded = matchup_win_probability(p, mask)
+
+    # Identical to zeroing those categories by hand.
+    by_hand = poisson_binomial_tail(np.where(mask, 0.0, p), 5)
+    assert conceded == pytest.approx(by_hand)
+    assert conceded < matchup_win_probability(p, None)
+
+
+def test_five_of_contested_equals_five_of_nine_with_punts_zeroed():
+    """Section 6 says "P(>=5 of contested)"; section 5.3 says "zero them before the DP".
+    They are the same quantity, because a conceded category contributes zero wins."""
+    p = np.array([0.9] * 7 + [0.4, 0.4])
+    mask = np.array([False] * 7 + [True, True])
+    assert matchup_win_probability(p, mask) == pytest.approx(
+        poisson_binomial_tail(p[:7], 5)
+    )
+
+
+def test_threshold_clamps_when_categories_are_reduced():
+    """A settings edit must not ask for more wins than there are categories."""
+    assert poisson_binomial_tail(np.ones(3), 5) == pytest.approx(1.0)
+
+
+# -- category win probability --------------------------------------------------
+
+def test_win_probabilities_are_complementary():
+    """Section 13.1's named test: P(A beats B) + P(B beats A) = 1."""
+    mu_a = np.array([0.50, 0.80, 3.0, 110.0, 40.0, 25.0, 5.0, 3.0, 12.0])
+    mu_b = np.array([0.46, 0.75, 4.0, 95.0, 44.0, 20.0, 6.0, 4.0, 11.0])
+    var_a = np.full(9, 4.0)
+    var_b = np.full(9, 6.0)
+    negated = negated_mask(PERCENTAGE_CATEGORIES + COUNTING_CATEGORIES)
+
+    forward = category_win_probability(mu_a, var_a, mu_b, var_b, negated)
+    reverse = category_win_probability(mu_b, var_b, mu_a, var_a, negated)
+    assert forward + reverse == pytest.approx(np.ones(9))
+
+
+def test_equal_teams_are_coin_flips():
+    mu = np.array([0.5, 0.8, 3.0])
+    var = np.full(3, 2.0)
+    negated = np.zeros(3, dtype=bool)
+    assert category_win_probability(mu, var, mu, var, negated) == pytest.approx(
+        np.full(3, 0.5)
+    )
+
+
+def test_turnovers_are_negated_in_the_matchup():
+    """More turnovers must LOSE the category. The sign flip lives at a named step."""
+    categories = PERCENTAGE_CATEGORIES + COUNTING_CATEGORIES
+    negated = negated_mask(categories)
+    j = categories.index("tov")
+
+    mu_a = np.zeros(9); mu_a[j] = 20.0        # I turn it over more
+    mu_b = np.zeros(9); mu_b[j] = 10.0
+    var = np.full(9, 4.0)
+
+    p = category_win_probability(mu_a, var, mu_b, var, negated)
+    assert p[j] < 0.5
+
+
+def test_zero_variance_is_a_tie_not_a_division_by_zero():
+    """A category nobody on either side attempts -- no free throws at all."""
+    mu = np.zeros(3)
+    var = np.zeros(3)
+    p = category_win_probability(mu, var, mu, var, np.zeros(3, dtype=bool))
+    assert p == pytest.approx(np.full(3, 0.5))
+    assert np.isfinite(p).all()
+
+
+# -- team aggregation ----------------------------------------------------------
+
+def test_team_totals_are_sums_over_the_lineup():
+    players = [make_player(pts=20.0), make_player(pts=10.0), make_player(pts=5.0)]
+    layout = _layout(players)
+    j = layout.n_percentage + layout.counting_categories.index("pts")
+
+    mu_all, _ = category_moments(layout.totals([0, 1, 2]), layout)
+    mu_two, _ = category_moments(layout.totals([0, 1]), layout)
+    assert mu_all[j] > mu_two[j]
+    assert mu_all[j] == pytest.approx(
+        category_moments(layout.totals([0]), layout)[0][j]
+        + category_moments(layout.totals([1]), layout)[0][j]
+        + category_moments(layout.totals([2]), layout)[0][j]
+    )
+
+
+def test_a_percentage_category_is_a_ratio_of_sums_not_a_mean_of_rates():
+    """The whole reason the schema stores makes and attempts. A high-volume 40% shooter
+    must drag a team's aggregate down further than a low-volume one, and averaging the
+    two players' percentages would miss that entirely."""
+    efficient = make_player(fgm=5.0, fga=10.0)          # .500 on 10 attempts
+    volume_chucker = make_player(fgm=8.0, fga=20.0)     # .400 on 20 attempts
+    layout = _layout([efficient, volume_chucker])
+    j = layout.percentage_categories.index("fg_pct")
+
+    mu, _ = category_moments(layout.totals([0, 1]), layout)
+    assert mu[j] == pytest.approx(13.0 / 30.0)          # ratio of sums
+    assert mu[j] != pytest.approx((0.5 + 0.4) / 2)      # not a mean of rates
+
+
+def test_adding_a_player_moves_numerator_and_denominator_together():
+    starter = make_player(fgm=5.0, fga=10.0)
+    layout = _layout([starter, make_player(fgm=0.9, fga=1.0)])
+    j = layout.percentage_categories.index("fg_pct")
+
+    alone, _ = category_moments(layout.totals([0]), layout)
+    with_sniper, _ = category_moments(layout.totals([0, 1]), layout)
+    assert with_sniper[j] > alone[j]
+    # A 90% shooter on one attempt barely moves a team shooting 10 -- volume decides.
+    assert with_sniper[j] - alone[j] < 0.05
+
+
+def test_an_empty_lineup_contributes_nothing():
+    layout = _layout([make_player()])
+    mu, var = category_moments(layout.totals([]), layout)
+    assert np.all(mu == 0.0) and np.all(var == 0.0)
