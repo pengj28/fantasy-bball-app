@@ -199,3 +199,55 @@ def matchup_win_probability(
     if excluded is not None and excluded.any():
         p = np.where(excluded, 0.0, p)
     return poisson_binomial_tail(p, threshold)
+
+
+def poisson_binomial_slopes(
+    p: np.ndarray, threshold: int | None = None
+) -> np.ndarray:
+    """dP(>=threshold)/dp_c for every category c. Shape matches `p`.
+
+    The derivative has a clean closed form. Condition on category c:
+
+        P(>=T) = p_c * P(>=T-1 among the others) + (1 - p_c) * P(>=T among the others)
+
+    which is affine in p_c, so
+
+        dP(>=T)/dp_c = P(>=T-1 of the others) - P(>=T of the others)
+                     = P(EXACTLY T-1 of the others)
+
+    For the standard 9-category, 5-to-win case that is "P(exactly 4 of the other 8)" --
+    the probability that category c is precisely the one that decides the matchup. It is
+    near zero when a category is already locked or already lost, and largest when the
+    rest of the roster leaves the matchup on a knife edge, which is exactly the
+    sensitivity the punt layer needs.
+
+    Computed by nine leave-one-out DPs of eight steps each. Deconvolving the full
+    distribution would be asymptotically cheaper and numerically unstable when some p_c
+    sits at 0 or 1 -- which is common here, since conceded categories are zeroed
+    outright. At n = 9 the honest version costs nothing.
+    """
+    n = p.shape[-1]
+    if threshold is None:
+        threshold = MATCHUP_CATEGORIES_TO_WIN
+    threshold = min(threshold, n)
+
+    slopes = np.empty_like(p)
+    for c in range(n):
+        others = np.delete(p, c, axis=-1)
+        dist = _poisson_binomial_distribution(others)
+        # P(exactly threshold-1 of the others). Out of range means it cannot happen.
+        slopes[..., c] = dist[..., threshold - 1] if threshold - 1 <= n - 1 else 0.0
+    return slopes
+
+
+def _poisson_binomial_distribution(p: np.ndarray) -> np.ndarray:
+    """(..., n+1) full distribution over the number of successes."""
+    n = p.shape[-1]
+    dist = np.zeros(p.shape[:-1] + (n + 1,), dtype=float)
+    dist[..., 0] = 1.0
+    for c in range(n):
+        p_c = p[..., c, None]
+        shifted = np.zeros_like(dist)
+        shifted[..., 1:] = dist[..., :-1]
+        dist = dist * (1.0 - p_c) + shifted * p_c
+    return dist

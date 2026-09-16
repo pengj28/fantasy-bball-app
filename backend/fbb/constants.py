@@ -4,8 +4,13 @@ REBUILD_PROMPT.md section 14 insists on knowing which numbers are earned and whi
 guesses. That distinction is load-bearing: section 12 records that a full sweep of every
 GUESS constant produced nothing but confidence intervals straddling zero, and concludes
 that tuning constants against under-powered noise is indistinguishable from placebo.
-Keeping the three tiers visibly separate is what stops a future reader from "tuning" a
-FITTED constant, which would silently invalidate the fit behind it.
+Keeping the tiers visibly separate is what stops a future reader from "tuning" a FITTED
+constant, which would silently invalidate the fit behind it.
+
+FITTED       -- refit from data or leave alone
+STRUCTURAL   -- changing it changes what the model MEANS
+EXPERIMENT   -- real but narrow evidence; keep unless you redo the experiment
+GUESS        -- open knobs, none ever significant; do not tune against noise
 """
 
 # ---------------------------------------------------------------------------
@@ -76,6 +81,32 @@ GP_SHRINKAGE_ENABLED = False
 GAMES_IN_SEASON = 82
 
 # ---------------------------------------------------------------------------
+# VALIDATED BY TARGETED EXPERIMENT — not by the self-play harness, and not guesses
+# either. A separate tier because the evidence behind them is real but narrow:
+# it justifies keeping them, not treating them as fitted.
+# ---------------------------------------------------------------------------
+
+#: Weight on the roster-fit component of a punt strategy's viability score.
+#:
+#: NOT equal thirds, and the reason is structural rather than tuned. Roster fit is the
+#: only one of the three components that is actually a function of YOUR roster; supply
+#: and contestedness are near-identical for every team in the league at a given moment,
+#: so equal weighting lets two roster-agnostic signals outvote the one personalised one.
+#: Concretely, TOV's G-score correlates strongly negatively with the sum of every other
+#: category's (empirically r = -0.5 to -0.8 across pool tiers), so "remaining supply" for
+#: any TOV-punting build is mechanically inflated on EVERY draft regardless of who has
+#: been picked.
+#:
+#: Validation was 4 hand-built rosters -- a balanced-star control plus one deliberately
+#: extreme roster per punt archetype. Equal weighting put an obviously-wrong strategy at
+#: #1 for 2 of the 4; this weighting got all 4 right.
+VIABILITY_FIT_WEIGHT = 0.70
+
+#: Weight on EACH of the two roster-agnostic components (supply, contestedness).
+#: The invariant FIT + 2*REST = 1 is asserted by the test suite.
+VIABILITY_REST_WEIGHT = 0.15
+
+# ---------------------------------------------------------------------------
 # GUESS — every one of these is an open tuning knob and NONE has ever shown a
 # statistically significant effect. Section 12 swept them at N=10/config and every
 # 95% CI straddled zero. Do not tune these against noise.
@@ -100,3 +131,21 @@ FIT_DELTA_STAR_PERCENTILE = 0.90
 #: NOT > 0. The opponent-budget ceiling mechanically hands back a "+$1 bargain" on
 #: ~every player you out-value the field on; ~140 rows showed exactly +$1.0. Artifact.
 BARGAIN_HIGHLIGHT_MIN = 3.0
+
+#: Softmax temperature on punt viability, annealed linearly in league-wide roster fill
+#: fraction from HIGH (empty board) to LOW (full board). High temperature early means the
+#: blend is near-uniform -- you do not know your build yet, so the board stays balanced;
+#: low temperature late concentrates on the leading build(s) as the board sharpens.
+#: BOTH ENDPOINTS ARE EXPLICITLY UN-DERIVED.
+PUNT_TEMPERATURE_HIGH = 3.0
+PUNT_TEMPERATURE_LOW = 0.4
+
+#: How far above a slot's equal budget share an end-state fill may reach. The end-state
+#: roster asks "if I commit to this build and finish the draft accordingly, what do I
+#: end up with", so the fills have to be affordable -- otherwise every build reports the
+#: end state it would reach with an unlimited budget.
+END_STATE_AFFORDABILITY_TOLERANCE = 1.15
+
+#: Display-side: how far a strategy's normalised marginal must clear Balanced before the
+#: UI shows a per-strategy chip. Stops float noise from producing chips.
+STRATEGY_FIT_THRESHOLD = 0.03

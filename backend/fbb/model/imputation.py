@@ -37,6 +37,7 @@ from ..constants import TOP_TEAM_WEIGHT_BETA
 from ..league.positions import slot_guidance
 from ..league.state import DraftState
 from ..settings import get_settings
+from .numerics import safe_zscore, softmax
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,7 @@ def project_rosters(board, state: DraftState) -> Projection:
             available_prices=available_prices,
         )
         full = real + standins
-        lineup = _top_contributors(full, baseline, settings.contributors)
+        lineup = top_contributors(full, baseline, settings.contributors)
         teams[name] = ProjectedTeam(
             name=name,
             real=real,
@@ -211,7 +212,7 @@ def _nearest_acceptable(
     return None
 
 
-def _top_contributors(
+def top_contributors(
     roster: Sequence[int], baseline: np.ndarray, contributors: int
 ) -> tuple[int, ...]:
     """The top N of a roster by baseline value. The rest sit and contribute nothing."""
@@ -234,11 +235,7 @@ def opponent_weights(strengths: np.ndarray) -> np.ndarray:
     """
     if len(strengths) == 0:
         return np.zeros(0)
-    spread = strengths.std()
-    if spread <= 0:
-        return np.full(len(strengths), 1.0 / len(strengths))
-
-    z = (strengths - strengths.mean()) / spread
-    scaled = TOP_TEAM_WEIGHT_BETA * z
-    exp = np.exp(scaled - scaled.max())      # shift for numerical stability
-    return exp / exp.sum()
+    # safe_zscore, not a bare z-score: at pick 0 every team is the same imputed roster,
+    # so the spread is float dust rather than zero and dividing by it would hand one
+    # arbitrary team the entire prior. See numerics.py.
+    return softmax(TOP_TEAM_WEIGHT_BETA * safe_zscore(strengths))

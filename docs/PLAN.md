@@ -78,8 +78,8 @@ invisible to unit tests and to reading the formulas. Current state:
 | 2 | Marginal value vs an *empty slot* is the wrong counterfactual | ✅ Phase 3 |
 | 3 | Zero real picks ≠ zero willingness to pay | ⬜ Phase 5 |
 | 4 | The 0/0 fit ratio — pool λ globally, never per-player | ⬜ Phase 5 |
-| 5 | Punt marginals deflate the blend's scale — slope-normalise | ⬜ Phase 4 |
-| 6 | Current-roster punt fit is mathematically anti-punt | ⬜ Phase 4 |
+| 5 | Punt marginals deflate the blend's scale — slope-normalise | ✅ Phase 4 |
+| 6 | Current-roster punt fit is mathematically anti-punt | ✅ Phase 4 |
 | 13 | The WTP curve is not smooth — don't bisect it | ⬜ Phase 5 |
 | 14 | The `+$1` bargain artifact | ⬜ Phase 5 |
 
@@ -116,14 +116,14 @@ Plus two invariants this build established that the spec states only implicitly:
 | 1 | Static layer | §16.2, §4, §7.1–7.2 | ✅ done |
 | 2 | Draft state & position rules | §9.1, §10 | ✅ done |
 | 3 | Live layer (Model B) | §16.3, §4.1–4.2, §5 | ✅ done |
-| 4 | Punt ensemble | §6 | ⬜ |
+| 4 | Punt ensemble | §6 | ✅ done |
 | 5 | Bids & highlighting | §7.3, §8 | ⬜ |
 | 6 | API | §9.2–9.3, §15 | ⬜ |
 | 7 | Frontend | §9.5, §15 | ⬜ |
 | 8 | Self-play harness | §16.4, §13.2–13.3 | ⬜ |
 | 9 | The open problem | §16.5, §12 | ⬜ |
 
-**193 tests passing.** Nothing is runnable in a browser yet — `frontend/` is empty and
+**222 tests passing.** Nothing is runnable in a browser yet — `frontend/` is empty and
 `backend/fbb/api/` has no app in it. The only interfaces today are the two CLI scripts.
 
 ---
@@ -278,28 +278,53 @@ replacement level (−1.121), so that team's projected strength lands *below* an
 team's. Implemented as specced and pinned by a test; flagged as a Phase 9 item rather
 than "fixed", because §12 forbids tuning without the harness.
 
-## Phase 4 — Punt ensemble ⬜
+## Phase 4 — Punt ensemble ✅
 
-*Spec §6. Reuses Model B via `excluded_categories`; it is not a second engine.*
+*Commit `TBD`. Spec §6.*
 
-- [ ] ~9-strategy menu, single and double punts only
-- [ ] Viability from three z-scored components: roster fit **0.70**, remaining supply
-      0.15, opponent contestedness 0.15. Keep `FIT + 2·REST = 1`
-- [ ] Roster fit evaluated at a **strategy-consistent projected FINAL roster** — not the
-      current roster, which is mechanically anti-punt (zeroing categories can only lower
-      `P(≥5)`, so Balanced would always win)
-- [ ] **Slope normalisation** by (Balanced slope / strategy slope) before blending —
-      without it the whole board underbids and leaves ~$150 unspent
-- [ ] Temperature-annealed softmax, 3.0 → 0.4 in league-wide fill fraction
-- [ ] Manual punt lock as a hard superset filter, renormalised
-- [ ] Opponent build inference from **real picks only**, ≥3 picks plus a ~1.0 margin
-- [ ] Expose unsummed **normalised** per-strategy marginals for UI chips
+- [x] 9-strategy menu, single and double punts only
+- [x] Viability from three z-scored components: fit **0.70**, supply 0.15, contestedness
+      0.15, with `FIT + 2·REST = 1` asserted
+- [x] Roster fit at a **strategy-consistent end-state roster**, filled with the best
+      *affordable* build-relevant players (landmine 6)
+- [x] **Slope normalisation** by (Balanced slope / strategy slope), using the exact
+      derivative `dP(≥5)/dp_c = P(exactly 4 of the other 8)` (landmine 5)
+- [x] Temperature-annealed softmax, 3.0 → 0.4 in league-wide fill fraction
+- [x] Manual punt lock as a hard superset filter, renormalised, raising when impossible —
+      and still anchored to Balanced even when the lock filters Balanced out
+- [x] Opponent build inference from **real picks only**, gated on picks and margin
+- [x] Unsummed **normalised** per-strategy marginals exposed for UI chips
 
-**Why 0.70/0.15/0.15 and not equal thirds:** roster fit is the only component that is a
-function of *your* roster. Equal weighting lets two roster-agnostic signals outvote the
-one personalised one — and TOV's G-score correlates strongly negatively with everything
-else, so supply for any TOV-punting build is mechanically inflated on every draft.
-Validated on 4 hand-built rosters; equal weighting got 2 of 4 wrong.
+**Landmine 6, demonstrated rather than asserted.** A test computes *both* evaluations on
+a roster of elite bigs with dreadful FT%. The current-roster evaluation ranks **Balanced
+#1** — the anti-punt failure mode reproduced exactly. The end-state evaluation ranks a
+**punt build #1**, and the punt gains more from the switch than Balanced does. Note that
+at a *full* roster the two necessarily coincide: with no picks left there is no future
+for a build to exploit, so strategy standings are meaningless there.
+
+**Landmine 5.** Every punt build's normalisation factor is > 1, scaling it back up toward
+Balanced's level. Replicating the spec's own commitment experiment (greedily drafting an
+increasingly committed Punt FT%+TO roster at 1/3/5/7/9 picks) gives 1.437 → 1.054 → 1.063
+→ 1.109 → 1.082. The spec measured 1.109 → 0.872 → 0.662 → 0.776 → 0.859 on a different
+pool and greedy policy; the *shape* replicates (dip then recover) and, more importantly,
+so does the property that matters — a bounded band with **no runaway inflation**.
+
+**A real numerical bug, found and fixed.** At pick 0 all 16 projected teams are bitwise
+identical, so every contestedness score must be exactly 0. But `values.std(axis=0)` does
+**not** return zero on identical data — NumPy's strided-axis reduction leaves ~1e-14
+residuals where the contiguous 1-D path returns exactly 0.0. A `spread > 0` guard passed
+on that dust, the division turned it into ±1 z-scores, and those fed viability at weight
+0.15. Plausible-looking numbers, wrong for a structural reason, at exactly the state
+every draft starts from. Fixed with `model/numerics.py::safe_zscore`, which tests spread
+*relative to the data's scale*; `opponent_weights` now uses it too, where the same hazard
+would have handed one arbitrary team the entire top-team prior.
+
+**Finding worth keeping: Punt TO is inferred often, and correctly.** A roster of the five
+best players in the pool reads as a turnover punt. That is not noise — the spec records
+that TOV's G-score correlates strongly negatively with the sum of every other category's
+(r ≈ −0.5 to −0.8), because the players who fill the other eight categories are the
+high-usage ones who also turn it over. It is also precisely why `VIABILITY_FIT_WEIGHT`
+keeps the two roster-agnostic components from outvoting roster fit.
 
 ## Phase 5 — Bids & highlighting ⬜
 
