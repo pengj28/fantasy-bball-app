@@ -59,6 +59,25 @@ A wrong filter mostly still *parses* — that is the danger. The script reports 
 per-position depth, per-game vs totals, and every name that failed identity resolution,
 split into genuine rookies (expected) and probable spelling variants (need an alias).
 
+## Checking the board
+
+Once the pool imports cleanly, look at what it prices:
+
+```bash
+.venv/bin/python backend/scripts/check_board.py
+```
+
+This is a required step, not a convenience. Three of this system's worst bugs were
+invisible to unit tests and to reading the formulas, and obvious within thirty seconds of
+looking at an actual board. The script checks the reference shape — ~144 of ~430 players
+clear replacement (exactly the league roster-spot count), the top of the board is the
+consensus top-5 at roughly $75–115, the tail bottoms out at $1 — and then prints the
+board so you can judge the names yourself.
+
+It also prints each category's week-to-week noise as denominator inflation over a plain
+Z-score. If any category shows ~1.00 there, units have slipped somewhere and the
+G-scores have silently collapsed into Z-scores.
+
 ## Tests
 
 ```bash

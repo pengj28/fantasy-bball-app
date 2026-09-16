@@ -1,0 +1,136 @@
+"""The static board: pool -> G-scores -> replacement -> VOR -> market price.
+
+This is the whole draft-state-independent half of the system, assembled once and cached.
+Nothing in here changes when a player is bought: the projections do not change, the
+G-scores do not change, and replacement levels are deliberately static (see
+`replacement.py`). Only the exchange rate's numerator and denominator move during a
+draft, and that is computed live on top of this.
+
+The cache key is the projections file's mtime plus the settings version, which is why
+`settings.py` bumps a counter on every mutation -- edit the league size in the settings
+tab and every derived artifact here invalidates without anyone remembering to bust it.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+
+from ..model.gscore import ScoredPool, score_pool
+from ..projections.pool import Pool, load_pool
+from ..settings import (
+    CATEGORY_LABELS,
+    PERCENTAGE_COMPONENTS,
+    get_settings,
+    settings_version,
+)
+from .market import ExchangeRate, predraft_rate
+from .replacement import Replacement, compute_replacement
+
+
+@dataclass(frozen=True)
+class StaticBoard:
+    pool: Pool
+    scored: ScoredPool
+    replacement: Replacement
+
+    #: The pre-draft exchange rate. Frozen: imputation converts with this one forever,
+    #: because using the live rate there would be circular.
+    frozen_rate: ExchangeRate
+
+    #: (n_players,) pre-draft market price in dollars.
+    market_price: np.ndarray
+
+    #: Player indices sorted by baseline value, best first.
+    order: np.ndarray
+
+    def __len__(self) -> int:
+        return len(self.scored)
+
+    def rows(self, limit: int | None = None) -> list[dict]:
+        """Display rows, best first.
+
+        Raw per-game stats and volume-weighted percentages -- NOT z-scores. A G-score
+        means nothing to a human scanning the board mid-auction; the valuation columns
+        stay backend-only and what shows up is the stat line the number came from.
+        """
+        scored = self.scored
+        out = []
+        for rank, i in enumerate(self.order[: limit or len(self.order)], start=1):
+            player = scored.players[i]
+            row = {
+                "rank": rank,
+                "person_id": player.person_id,
+                "name": player.name,
+                "team": player.team,
+                "positions": list(player.positions),
+                "gp": player.gp,
+                "baseline_value": float(scored.baseline_value[i]),
+                "aggregate_gscore": float(scored.aggregate[i]),
+                "vor": float(self.replacement.vor[i]),
+                "replacement_position": self.replacement.player_position[i],
+                "market_price": float(self.market_price[i]),
+                "stats": {
+                    "fg_pct": player.fg_pct,
+                    "ft_pct": player.ft_pct,
+                    **{c: player.counting_stat(c)
+                       for c in scored.weekly.counting_categories},
+                },
+                "gscores": {
+                    c: float(scored.gscores[i, j])
+                    for j, c in enumerate(scored.categories)
+                },
+            }
+            out.append(row)
+        return out
+
+
+def static_board(path: str | Path | None = None) -> StaticBoard:
+    """Build (or return the cached) static board."""
+    pool = load_pool(path)
+    source = pool.source_path
+    mtime = source.stat().st_mtime_ns if source.exists() else 0
+    return _cached_board(str(source), mtime, settings_version())
+
+
+@lru_cache(maxsize=2)
+def _cached_board(path_str: str, _mtime: int, _settings_version: int) -> StaticBoard:
+    pool = load_pool(path_str)
+    scored = score_pool(pool.players)
+    replacement = compute_replacement(pool.players, scored.baseline_value)
+    rate = predraft_rate(replacement.vor)
+
+    return StaticBoard(
+        pool=pool,
+        scored=scored,
+        replacement=replacement,
+        frozen_rate=rate,
+        market_price=np.asarray(rate.price(replacement.vor), dtype=float),
+        order=np.argsort(-scored.baseline_value, kind="stable"),
+    )
+
+
+def format_board(board: StaticBoard, limit: int = 25) -> str:
+    """A fixed-width dump for eyeballing. Section 13.4 insists on this step: three of
+    this system's worst bugs were invisible to unit tests and obvious within thirty
+    seconds of looking at an actual board."""
+    counting = board.scored.weekly.counting_categories
+    header = (
+        f"{'#':>3} {'player':24} {'pos':9} {'gp':>3} "
+        f"{'FG%':>5} {'FT%':>5} " + " ".join(f"{CATEGORY_LABELS[c]:>5}" for c in counting)
+        + f" {'base':>6} {'VOR':>6} {'$':>6}"
+    )
+    lines = [header, "-" * len(header)]
+    for row in board.rows(limit):
+        stats = row["stats"]
+        lines.append(
+            f"{row['rank']:>3} {row['name'][:24]:24} "
+            f"{'/'.join(row['positions']):9} {row['gp']:>3} "
+            f"{stats['fg_pct']:>5.3f} {stats['ft_pct']:>5.3f} "
+            + " ".join(f"{stats[c]:>5.1f}" for c in counting)
+            + f" {row['baseline_value']:>6.2f} {row['vor']:>6.2f} "
+              f"{row['market_price']:>6.0f}"
+        )
+    return "\n".join(lines)

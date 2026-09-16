@@ -63,3 +63,54 @@ def make_table(tmp_path):
     def _make(rows, name="proj.html"):
         return write_table(tmp_path, rows, name)
     return _make
+
+
+# -- synthetic players for the model layer ------------------------------------
+# The model tests need PlayerProjection objects with hand-chosen stat lines, not
+# parsed HTML. Building them directly keeps each test's intent visible: when a test
+# says "same player, one more turnover", the diff is right there in the call.
+
+from backend.fbb.projections.schema import PlayerProjection  # noqa: E402
+
+_NEXT_ID = [1000]
+
+
+def make_player(name: str | None = None, *, positions: tuple[str, ...] = ("PG",),
+                gp: int = 82, fgm: float = 8.0, fga: float = 16.0,
+                ftm: float = 4.0, fta: float = 5.0, fg3m: float = 2.0,
+                pts: float = 20.0, reb: float = 5.0, ast: float = 4.0,
+                stl: float = 1.0, blk: float = 0.5, tov: float = 2.0,
+                person_id: int | None = None) -> PlayerProjection:
+    """One projection record. Every stat defaults to a plausible mid-pool line so a
+    test only has to state the field it actually cares about."""
+    if person_id is None:
+        _NEXT_ID[0] += 1
+        person_id = _NEXT_ID[0]
+    return PlayerProjection(
+        person_id=person_id, name=name or f"Player {person_id}", positions=positions,
+        gp=gp, fgm=fgm, fga=fga, ftm=ftm, fta=fta, fg3m=fg3m, pts=pts, reb=reb,
+        ast=ast, stl=stl, blk=blk, tov=tov,
+    )
+
+
+def spread_pool(n: int = 250, positions: tuple[str, ...] = ("PG", "SG", "SF", "PF", "C")):
+    """A synthetic pool with a realistic monotone talent gradient.
+
+    Stats decline smoothly from a star line to a fringe line so that reference-pool
+    statistics, replacement ranks and VOR all have something real to bite on. Positions
+    cycle so every position has depth.
+    """
+    players = []
+    for i in range(n):
+        t = 1.0 - i / max(n - 1, 1)          # 1.0 at the top, 0.0 at the tail
+        players.append(make_player(
+            f"Player {i:03d}",
+            positions=(positions[i % len(positions)],),
+            gp=int(55 + 25 * t),
+            fgm=3.0 + 7.0 * t, fga=7.0 + 12.0 * t,
+            ftm=1.0 + 5.0 * t, fta=1.3 + 6.0 * t,
+            fg3m=0.5 + 3.0 * t, pts=6.0 + 22.0 * t, reb=2.0 + 8.0 * t,
+            ast=1.0 + 7.0 * t, stl=0.4 + 1.2 * t, blk=0.2 + 1.3 * t,
+            tov=0.8 + 2.8 * t,
+        ))
+    return players
