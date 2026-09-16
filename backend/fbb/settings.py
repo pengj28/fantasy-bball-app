@@ -1,0 +1,266 @@
+"""Runtime-mutable league configuration.
+
+THE RULE, and it is architectural rather than stylistic: settings are read at CALL
+time, never captured at import time. A module that does `TEAMS = get_settings().teams`
+at import bakes in whatever the config happened to be when Python first imported it,
+and then silently ignores every later edit from the League Settings tab. That bug
+surfaces mid-draft, which is the worst possible moment, and it is invisible until then.
+
+Consumers therefore call `get_settings()` inside the function that needs a value.
+`tests/test_settings.py` asserts that a live edit propagates without a restart.
+"""
+from __future__ import annotations
+
+import json
+import threading
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Mapping
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+SETTINGS_PATH = DATA_DIR / "settings.json"
+
+MAIN_POSITIONS: tuple[str, ...] = ("PG", "SG", "SF", "PF", "C")
+
+#: Categories whose team total is a SUM over players (counting stats).
+COUNTING_CATEGORIES: tuple[str, ...] = ("fg3m", "pts", "reb", "ast", "stl", "blk", "tov")
+
+#: Categories whose team total is a RATIO, sum(makes)/sum(attempts). A player's effect
+#: depends on attempt VOLUME, not their raw rate -- a 90% FT shooter at 2 FTA/game is
+#: roughly neutral; the same shooter at 9 FTA/game is category-defining. The projection
+#: schema deliberately stores no percentage field for exactly this reason.
+PERCENTAGE_CATEGORIES: tuple[str, ...] = ("fg_pct", "ft_pct")
+
+#: Makes/attempts backing each percentage category.
+PERCENTAGE_COMPONENTS: Mapping[str, tuple[str, str]] = {
+    "fg_pct": ("fgm", "fga"),
+    "ft_pct": ("ftm", "fta"),
+}
+
+#: Categories where LOWER is better. Sign is flipped everywhere a difference is taken.
+NEGATED_CATEGORIES: frozenset[str] = frozenset({"tov"})
+
+ALL_CATEGORIES: tuple[str, ...] = PERCENTAGE_CATEGORIES + COUNTING_CATEGORIES
+
+#: Human labels for the UI, keyed by internal category name.
+CATEGORY_LABELS: Mapping[str, str] = {
+    "fg_pct": "FG%", "ft_pct": "FT%", "fg3m": "3PM", "pts": "PTS",
+    "reb": "REB", "ast": "AST", "stl": "STL", "blk": "BLK", "tov": "TO",
+}
+
+
+def _default_team_names(n: int) -> tuple[str, ...]:
+    return ("Me",) + tuple(f"Team {i}" for i in range(2, n + 1))
+
+
+@dataclass(frozen=True)
+class LeagueSettings:
+    """One immutable snapshot of league configuration.
+
+    Frozen so that a caller who grabs a snapshot cannot mutate shared state by
+    accident; edits go through `update_settings`, which swaps in a new instance.
+    """
+
+    teams: int = 16
+    budget: int = 200
+    min_bid: int = 1
+
+    #: Total roster spots per team. 5 starters + 2 reserves + 2 bench for the default
+    #: league; IR is separate and ignored.
+    roster_spots: int = 9
+
+    #: Players that actually contribute to a weekly total. Lineups are daily and 7 are
+    #: active per day, so the bottom 2 of a 9-man roster sit and contribute nothing.
+    contributors: int = 7
+
+    categories: tuple[str, ...] = ALL_CATEGORIES
+
+    #: Minimum rostered players eligible at each main position. This is a MINIMUM, not
+    #: real demand -- reading it as demand puts replacement level wildly off, which is
+    #: why pricing calibrates the replacement rank by search instead of assuming it.
+    position_minimums: Mapping[str, int] = field(
+        default_factory=lambda: {"PG": 1, "SG": 1, "SF": 1, "PF": 1, "C": 1}
+    )
+
+    #: Maximum rostered players eligible at a position. Stands in for "don't hoard bigs
+    #: who can't play anywhere else", since daily lineups are not tracked.
+    position_maximums: Mapping[str, int] = field(default_factory=lambda: {"C": 3})
+
+    team_names: tuple[str, ...] = field(default_factory=lambda: _default_team_names(16))
+
+    #: Which team in `team_names` is the operator's own seat.
+    my_team: str = "Me"
+
+    # -- derived -----------------------------------------------------------------
+
+    @property
+    def total_roster_spots(self) -> int:
+        """Players rostered league-wide. Sets where replacement level must land."""
+        return self.teams * self.roster_spots
+
+    @property
+    def total_budget(self) -> int:
+        return self.teams * self.budget
+
+    @property
+    def kappa(self) -> float:
+        """Finite-team correction 2N/(2N-1), N = contributing players per team.
+
+        Accounts for the player currently being valued contributing their own
+        week-to-week variance. Rosenof notes this sits near 1.04 for typical leagues
+        and "can be held constant or removed entirely"; it is a second-order term.
+        """
+        n = self.contributors
+        return (2 * n) / (2 * n - 1) if n > 0 else 1.0
+
+    def validate(self) -> None:
+        if self.teams < 2:
+            raise ValueError(f"teams must be >= 2, got {self.teams}")
+        if self.roster_spots < 1:
+            raise ValueError(f"roster_spots must be >= 1, got {self.roster_spots}")
+        if self.contributors < 1:
+            raise ValueError(f"contributors must be >= 1, got {self.contributors}")
+        if self.contributors > self.roster_spots:
+            raise ValueError(
+                f"contributors ({self.contributors}) cannot exceed roster_spots "
+                f"({self.roster_spots}) -- a player who is not rostered cannot contribute"
+            )
+        if self.budget < self.roster_spots * self.min_bid:
+            raise ValueError(
+                f"budget ${self.budget} cannot fill {self.roster_spots} spots at the "
+                f"${self.min_bid} minimum bid"
+            )
+        if len(self.team_names) != self.teams:
+            raise ValueError(
+                f"{len(self.team_names)} team names for {self.teams} teams"
+            )
+        if len(set(self.team_names)) != len(self.team_names):
+            raise ValueError("team names must be unique")
+        if self.my_team not in self.team_names:
+            raise ValueError(f"my_team {self.my_team!r} is not in team_names")
+        unknown = set(self.categories) - set(ALL_CATEGORIES)
+        if unknown:
+            raise ValueError(f"unknown categories: {sorted(unknown)}")
+        for pos in (*self.position_minimums, *self.position_maximums):
+            if pos not in MAIN_POSITIONS:
+                raise ValueError(f"unknown position {pos!r}; expected {MAIN_POSITIONS}")
+        if sum(self.position_minimums.values()) > self.roster_spots:
+            raise ValueError(
+                f"position minimums sum to {sum(self.position_minimums.values())}, "
+                f"more than the {self.roster_spots} roster spots available"
+            )
+
+    def to_dict(self) -> dict:
+        return {
+            "teams": self.teams,
+            "budget": self.budget,
+            "min_bid": self.min_bid,
+            "roster_spots": self.roster_spots,
+            "contributors": self.contributors,
+            "categories": list(self.categories),
+            "position_minimums": dict(self.position_minimums),
+            "position_maximums": dict(self.position_maximums),
+            "team_names": list(self.team_names),
+            "my_team": self.my_team,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: Mapping) -> "LeagueSettings":
+        known = {f for f in cls.__dataclass_fields__}
+        unknown = set(raw) - known
+        if unknown:
+            # A typo that silently does nothing is the worst failure mode on draft day.
+            raise ValueError(f"unknown settings field(s): {sorted(unknown)}")
+        kwargs = dict(raw)
+        for key in ("categories", "team_names"):
+            if key in kwargs:
+                kwargs[key] = tuple(kwargs[key])
+        return cls(**kwargs)
+
+
+# -- the store ------------------------------------------------------------------
+# Deliberately a module-level singleton rather than dependency injection. This is a
+# single-user local tool with exactly one league; threading a settings object through
+# every call signature would add ceremony without buying isolation anyone needs.
+
+_lock = threading.RLock()
+_current: LeagueSettings | None = None
+_version: int = 0
+
+
+def get_settings() -> LeagueSettings:
+    """Return the live settings. Call this INSIDE functions, never at import time."""
+    global _current
+    with _lock:
+        if _current is None:
+            _current = _load_from_disk()
+        return _current
+
+
+def settings_version() -> int:
+    """Bumped on every mutation. Cache keys include it so a settings edit invalidates
+    every derived artifact -- replacement levels, VOR, prices -- without manual busting."""
+    with _lock:
+        return _version
+
+
+def _load_from_disk() -> LeagueSettings:
+    if SETTINGS_PATH.exists():
+        try:
+            loaded = LeagueSettings.from_dict(json.loads(SETTINGS_PATH.read_text()))
+            loaded.validate()
+            return loaded
+        except (ValueError, json.JSONDecodeError) as exc:
+            # Fall back to defaults rather than refusing to boot, but say so loudly --
+            # silently drafting against the wrong league shape would be far worse.
+            print(f"WARNING: ignoring invalid {SETTINGS_PATH}: {exc}")
+    return LeagueSettings()
+
+
+def update_settings(**changes) -> LeagueSettings:
+    """Apply a partial edit, validate, persist, and bump the version.
+
+    Rejects unknown field names rather than ignoring them: a silent no-op on a typo'd
+    setting is exactly the class of bug that only reveals itself under draft pressure.
+    """
+    global _current, _version
+    with _lock:
+        current = get_settings()
+        unknown = set(changes) - set(LeagueSettings.__dataclass_fields__)
+        if unknown:
+            raise ValueError(
+                f"unknown settings field(s): {sorted(unknown)}; "
+                f"valid: {sorted(LeagueSettings.__dataclass_fields__)}"
+            )
+        for key in ("categories", "team_names"):
+            if key in changes and changes[key] is not None:
+                changes[key] = tuple(changes[key])
+
+        # Resizing the league must keep team_names consistent, or validate() fails on a
+        # change the user would reasonably expect to just work.
+        if "teams" in changes and "team_names" not in changes:
+            n = changes["teams"]
+            old = current.team_names
+            changes["team_names"] = (
+                old[:n] if n <= len(old)
+                else old + tuple(f"Team {i}" for i in range(len(old) + 1, n + 1))
+            )
+
+        candidate = replace(current, **changes)
+        candidate.validate()
+        _current = candidate
+        _version += 1
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        SETTINGS_PATH.write_text(json.dumps(candidate.to_dict(), indent=2))
+        return candidate
+
+
+def reset_settings(settings: LeagueSettings | None = None) -> LeagueSettings:
+    """Replace settings wholesale. Used by tests and by a 'restore defaults' button."""
+    global _current, _version
+    with _lock:
+        candidate = settings or LeagueSettings()
+        candidate.validate()
+        _current = candidate
+        _version += 1
+        return candidate

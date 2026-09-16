@@ -1,0 +1,30 @@
+# Paywalled source data — Hashtag Basketball is a Patreon tier, do not redistribute
+*.html
+!frontend/index.html
+backend/data/*.html
+
+# Draft state (local, personal)
+backend/data/draft_log.jsonl
+backend/data/overrides.json
+backend/data/settings.json
+
+# Credentials — ESPN SWID / espn_s2 must never be committed
+.env
+.env.*
+secrets.json
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+.vite/
+
+# macOS
+.DS_Store
