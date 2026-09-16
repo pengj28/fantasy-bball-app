@@ -13,8 +13,12 @@ Categories** league. Five tabs:
 
 The modelling rests on Rosenof's G-score ([arXiv:2307.02188]) and H-score
 ([arXiv:2409.09884]) papers, extended with a per-player weekly variance model that the
-papers explicitly leave as future work. `REBUILD_PROMPT.md` is the design record of an
-earlier build; `docs/` explains where this one departs from it and why.
+papers explicitly leave as future work. `REBUILD_PROMPT.md` is the specification;
+[`docs/PLAN.md`](docs/PLAN.md) is the build plan — project rules, what is done, what is
+left, and where this build deliberately departs from the spec.
+
+**Build state: the static layer works, the live layer does not exist yet.** The board
+prices every player pre-draft, but there is nothing to run in a browser — see the plan.
 
 [arXiv:2307.02188]: https://arxiv.org/abs/2307.02188
 [arXiv:2409.09884]: https://arxiv.org/abs/2409.09884
@@ -86,16 +90,22 @@ G-scores have silently collapsed into Z-scores.
 
 ## Layout
 
+The target shape, with what is actually built marked. Empty directories are placeholders
+for phases that have not started — see [`docs/PLAN.md`](docs/PLAN.md).
+
 ```
 backend/fbb/
-  constants.py      model constants grouped by provenance: fitted / structural / guess
-  settings.py       runtime-mutable league config, read at call time
-  projections/      source adapters, identity resolution, overrides, pool loading
-  model/            variance, G-scores, win probability, objective, punt layer
-  pricing/          replacement levels, VOR, exchange rate, market price, max bid
-  league/           event-sourced draft log, roster derivation, position matching
-  api/              FastAPI snapshot + mutation endpoints
-frontend/           Vite + React
+  constants.py      built    constants by provenance: fitted / structural / guess
+  settings.py       built    runtime-mutable league config, read at call time
+  projections/      built    source adapters, identity resolution, overrides, pool
+  model/            partial  variance + G-scores built; win prob, objective,
+                             punt layer are phases 3-4
+  pricing/          partial  replacement, VOR, exchange rate, market price built;
+                             additive-lambda bids and max bid are phase 5
+  league/           empty    event-sourced draft log, roster derivation, matching
+  api/              empty    FastAPI snapshot + mutation endpoints
+frontend/           empty    Vite + React
+backend/scripts/    built    check_import.py, check_board.py
 ```
 
 ## Notes

@@ -1,0 +1,414 @@
+# Build plan
+
+The phase-by-phase plan for the auction engine, with what is done and what is not.
+
+Three documents, three jobs. **`REBUILD_PROMPT.md` is the specification** — the league
+constraints, the maths, the landmines, and the open problem. **`CLAUDE.md` is the working
+agreement** — git, secrets, the rules that bite. **This file is the route through them**:
+what order the work happens in, what "done" means for each step, and where the build
+currently stands.
+
+Where this file and `REBUILD_PROMPT.md` disagree about the *maths*, the spec wins and
+this file is stale — except for the discrepancies recorded under
+[Corrections to the spec](#corrections-to-the-spec), which are places the spec is wrong
+and the code deliberately does something else.
+
+---
+
+## Project rules
+
+### A. Hard league constraints — never redesign these
+
+From spec §2. These are facts about the league, not modelling choices.
+
+| Setting | Value |
+|---|---|
+| Format | H2H **Each Category**, weekly, **win = take ≥5 of 9** |
+| Categories | FG%, FT%, 3PM, PTS, REB, AST, STL, BLK, TO (**TO: lower is better**) |
+| Teams | 16 |
+| Budget | $200/team ($3,200 total), min bid $1 |
+| Roster | 9 spots; **7 contribute**, 2 bench do not |
+| Lineups | Daily → durability matters |
+| Positions | ≥1 each of PG/SG/SF/PF/C; **max 3 C** |
+
+Teams, budget and roster spots are runtime-mutable settings shipped with these defaults.
+The ≥5-of-9 threshold is what justifies the Poisson-binomial objective over a linear sum
+of category win probabilities — it is load-bearing, not a detail.
+
+**Objective:** maximise weekly matchup wins, **weighted toward beating the top teams** —
+not average-opponent win rate, which you can inflate by farming weak teams.
+
+### B. Working rules
+
+`CLAUDE.md` is authoritative. In brief:
+
+- **Claude commits at checkpoints. The human pushes.** Never `git push`, `pull` or `fetch`.
+- **Never commit:** `backend/data/hashtag_projections.html` (paid Patreon content), ESPN
+  cookies, `.env`, `draft_log.jsonl`, `settings.json`, `overrides.json`. All gitignored.
+- **Settings are read at call time.** Never `TEAMS = get_settings().teams` at module
+  scope — it bakes in the config at first import and silently ignores every later edit.
+  This has already caused one real mid-draft-class bug.
+- **Tests must never write `backend/data/settings.json`.** `conftest.py` redirects
+  persistence via `FBB_SETTINGS_PATH`. A prior run left `roster_spots: 13` in the live
+  config and nothing surfaced it.
+- **Constants carry provenance.** `constants.py` groups them FITTED / STRUCTURAL / GUESS.
+  Never "tune" a FITTED constant — there is a data fit behind it. Never tune a GUESS
+  constant against a small sample either; see [rule D](#d-verification-discipline).
+
+### C. Modelling invariants
+
+The spec's §11 lists 20 landmines, each a real bug found by running the thing. Several are
+invisible to unit tests and to reading the formulas. Current state:
+
+| # | Landmine | Status |
+|---|---|---|
+| 15 | Accent-fold both sides of every name comparison | ✅ Phase 0 |
+| 16 | Active players win name collisions | ✅ Phase 0 |
+| 17 | Rookie ids name-derived, not positional | ✅ Phase 0 |
+| 18 | Column lookup by header text, never index | ✅ Phase 0 |
+| 19 | GridView repeats its header as `<td>`s every 12 rows | ✅ Phase 0 |
+| 12 | No GP shrinkage on an already-forecast GP column | ✅ Phase 0 |
+| 20 | Percentages never blended, stored or valued directly | ✅ Phase 0 + 1 |
+| 7 | G-score reference pool must be bootstrapped | ✅ Phase 1 |
+| 8 | Replacement rank calibrated, not assumed | ✅ Phase 1 |
+| 9 | Weekly units inside the G-score ratio | ✅ Phase 1 |
+| 10 | Schedule variance dominates for high-rate categories | ✅ Phase 1 |
+| 11 | Durability linear in **both** layers | ✅ Phase 1 |
+| 1 | Fit-delta baseline must be the NEUTRAL fully-imputed state | ⬜ Phase 3 |
+| 2 | Marginal value vs an *empty slot* is the wrong counterfactual | ⬜ Phase 3 |
+| 3 | Zero real picks ≠ zero willingness to pay | ⬜ Phase 5 |
+| 4 | The 0/0 fit ratio — pool λ globally, never per-player | ⬜ Phase 5 |
+| 5 | Punt marginals deflate the blend's scale — slope-normalise | ⬜ Phase 4 |
+| 6 | Current-roster punt fit is mathematically anti-punt | ⬜ Phase 4 |
+| 13 | The WTP curve is not smooth — don't bisect it | ⬜ Phase 5 |
+| 14 | The `+$1` bargain artifact | ⬜ Phase 5 |
+
+Plus two invariants this build established that the spec states only implicitly:
+
+- **σ and τ in the G-score denominator are category-level pool constants, not
+  per-player.** A per-player denominator breaks the G-score's affineness in μ, and the
+  paper's `E[cats won] = ½[9 + const·ΣG_c]` theorem stops holding — which would quietly
+  invalidate using the aggregate as the linearised value everything downstream leans on.
+- **The volume-weighted `p̄` is what makes `mean(i)` exactly zero.** Not a refinement:
+  `Σ a_q(p_q − p̄) = Σ makes − p̄·Σ attempts = 0` holds *only* for the volume-weighted
+  anchor, which is why percentage G-scores need no centering term.
+
+### D. Verification discipline
+
+- **Eyeball the board after every structural change.** Three of this system's worst bugs
+  were invisible to unit tests and obvious within 30 seconds of looking at real output.
+  `check_import.py` for the pool, `check_board.py` for the prices.
+- **Stand up the harness before tuning anything.** A knob sweep has already been run and
+  produced nothing: every 95% CI straddled zero at N=10/config. **Tuning constants
+  against under-powered noise is indistinguishable from placebo.**
+- **Report honestly.** "Measured and currently unfavourable" is a legitimate state to hand
+  back. A number never re-validated after the fixes that landed under it is
+  **unvalidated**, not validated.
+- **Treat any single-run comparison as noise.** Report SEM and a 95% CI on every number.
+
+---
+
+## Status at a glance
+
+| Phase | Scope | Spec | State |
+|---|---|---|---|
+| 0 | Data layer | §16.1, §3 | ✅ done |
+| 1 | Static layer | §16.2, §4, §7.1–7.2 | ✅ done |
+| 2 | Draft state & position rules | §9.1, §10 | ⬜ |
+| 3 | Live layer (Model B) | §16.3, §4.1–4.2, §5 | ⬜ |
+| 4 | Punt ensemble | §6 | ⬜ |
+| 5 | Bids & highlighting | §7.3, §8 | ⬜ |
+| 6 | API | §9.2–9.3, §15 | ⬜ |
+| 7 | Frontend | §9.5, §15 | ⬜ |
+| 8 | Self-play harness | §16.4, §13.2–13.3 | ⬜ |
+| 9 | The open problem | §16.5, §12 | ⬜ |
+
+**95 tests passing.** Nothing is runnable in a browser yet — `frontend/` is empty and
+`backend/fbb/api/` has no app in it. The only interfaces today are the two CLI scripts.
+
+---
+
+## Phase 0 — Data layer ✅
+
+*Commits `de43a0d`, `d213a1c`, `c6f45ac`. Spec §3, §16.1.*
+
+Nothing downstream is meaningful without a pool that loads at real depth with real
+positions.
+
+- [x] Hashtag GridView parser, stdlib only, **keyed by header text**
+- [x] Makes/attempts mandatory — a percentage-only source is disqualified
+- [x] Loud guards: `MIN_PLAYERS = 200`, `MAX_PLAUSIBLE_PPG = 60`
+- [x] Identity resolution to NBA `PERSON_ID`, accent-folded both sides
+- [x] Active players win suffix collisions; manual alias table; conservative suggestions
+- [x] Rookies get stable CRC32-of-name synthetic ids above 900,000,000
+- [x] Canonical frozen schema, per-game rates, **no FG%/FT% field**
+- [x] Runtime-mutable settings, read at call time, `FBB_SETTINGS_PATH` for tests
+- [x] Manual override layer; unknown field names **raise**
+- [x] GP shrinkage module present and **disabled** behind a named flag
+- [x] `check_import.py`
+
+**Verified:** 428 players (144 rostered-tier, 284 spare), real ESPN position tokens, 392
+identities matched, 36 rookies on synthetic ids, zero unresolved spelling variants, zero
+id collisions.
+
+**Finding worth keeping:** Hashtag transliterates *inconsistently* — it keeps umlauts and
+acutes but strips carons and cedillas ("Alperen Sengün", "Vít Krejcí", plain "Nikola
+Jokic"). Neither side of the join can be assumed to be the accented one, which is why
+folding happens on both sides. Tests assert on person ids, not spellings, because the
+NBA static list's own spelling changes between package versions.
+
+## Phase 1 — Static layer ✅
+
+*Commit `6791cc3`. Spec §4.3–4.5, §7.1–7.2, §16.2.*
+
+- [x] `model/variance.py` — weekly μ and τ, **one implementation shared by both layers**
+- [x] Schedule variance `Var[G]·r²` included and dominant for high-rate categories
+- [x] Quasi-Poisson dispersion φ applied per category
+- [x] Availability via law of total variance; **linear**, never sqrt
+- [x] Percentage categories omit the schedule term; binomial makes, fixed denominator
+- [x] `model/gscore.py` — G-scores with the **one-pass reference-pool bootstrap**
+- [x] Volume-weighted percentage impact; TO negated at a named step
+- [x] `baseline_value = aggregate × (gp/82)^1.0`, durability applied exactly once
+- [x] `pricing/replacement.py` — per-position levels, **rank calibrated by binary search**
+- [x] Multi-position players measured against their lowest eligible level
+- [x] `pricing/market.py` — exchange rate, market price, inflation ticker
+- [x] `pricing/board.py` — cached on projections mtime + settings version
+- [x] `check_board.py`
+- [ ] **Empirical τ** — real week-to-week SD for players with ≥8 weeks of game logs,
+      overriding the parametric default. Deferred: needs a historical game-log fetch
+      layer with its own network and caching concerns. Percentage categories stay
+      parametric by design (a deliberate scope cut in the spec).
+
+**Verified against §13.4's reference shape — `check_board.py` PASSES:**
+
+- 145 of 428 clear replacement against a league that rosters exactly 144
+- Top five are Jokić $108 / SGA $93 / Wembanyama $91 / Dončić $73 / Tatum $54
+- Tail bottoms out at $1; $3,057 allocated against $3,056 spendable
+- Replacement rank calibrated to 47; the naive "one starter per position" rank of 16
+  reaches under 60% of the target on the same pool
+- Reference-pool G-scores average to zero in all nine categories
+- τ inflates denominators 1.29× (AST) to 2.15× (STL) over a plain Z-score
+
+**Observation:** VOR is deliberately **not** monotone in baseline value. Nembhard carries
+positive VOR off the thinner PG floor while higher-valued SF-eligible players do not.
+That is positional scarcity working, not an ordering bug.
+
+## Phase 2 — Draft state & position rules ⬜
+
+*Spec §9.1, §10. Small and self-contained; Model B needs a draft state to operate on.*
+
+- [ ] Event-sourced append-only log: `(kind, event_id, player, team, price)`, kinds
+      `record` / `edit` / `delete`, persisted as JSON lines
+- [ ] Rosters, budgets and every valuation **derived by replay**. Full re-derivation per
+      mutation — do *not* build incremental-update machinery
+- [ ] Undo, edit-any (amend a price 3 picks back without undoing the good ones), crash
+      recovery by replaying the file, export/import as one-button backup
+- [ ] Purchase validation: valid team, price ≥ $1, not already drafted, roster not full,
+      sufficient budget
+- [ ] **Position eligibility deliberately NOT enforced** — the real league lets you buy
+      whoever you want and sort the lineup out later. Eligibility is *advice*, surfaced
+      as position gaps
+- [ ] Position coverage as **bipartite matching** (Kuhn's, 5 positions × ≤9 players). A
+      naive per-position count over-credits: a dual-eligible swingman fills only one slot
+- [ ] Max-3-C as a count of C-eligible rostered players
+- [ ] Cheap sequential heuristic for steering imputation toward legal rosters; exact
+      matching only where an exact verdict matters
+
+**Checkpoint:** record → undo → replay roundtrip is exact (a §13.1 required test).
+
+## Phase 3 — Live layer, Model B ⬜
+
+*Spec §4.1–4.2, §5, §16.3. The core of the engine.*
+
+- [ ] Category win probability via **vectorised** `scipy.special.ndtr`; guard `var == 0`
+      by returning a neutral 0.5; flip the sign for TO
+- [ ] **Poisson-binomial DP** for `P(≥5 of 9)`, vectorised over a
+      `(candidates, opponents, 9)` batch — 9 vectorised steps, not C×O separate DPs
+- [ ] Opponent imputation: every team projected to a final 9-man roster, unfilled slots
+      filled with the **real undrafted player nearest the budget-appropriate target**
+- [ ] Stand-in targets converted at the **frozen** pre-draft rate — using the live rate
+      is circular
+- [ ] Imputation **per-team independent** — this is what makes Phase 5's WTP lookahead cheap
+- [ ] Contributing lineup = top 7 of 9 by baseline value
+- [ ] Top-team weighting: z-score projected strengths, softmax β = 1.5, ranked by the
+      **G-score baseline** (ranking by Model B would be circular)
+- [ ] Marginal value with **both sides imputed**; de-dupe the candidate against the base
+- [ ] `excluded_categories` argument, zeroing those p_c **before** the DP — this one
+      parameter is how Phase 4 reuses this function instead of forking a second engine
+- [ ] Multi-exclusion-set variant: build lineup stats and Φ once, re-mask per strategy
+- [ ] The neutral pre-draft baseline state (every team fully imputed at full budget),
+      cached — it is draft-independent
+
+**Checkpoint:** **fit delta is exactly 0 at pick 0.** This is the single most important
+verification in the project — it is what proves landmines 1 and 2 are both fixed, and
+`live ≡ baseline` at pick 0 falls out of using the projected roster as your own base.
+
+Also required (§13.1): `P(A beats B) + P(B beats A) = 1` per category; the
+Poisson-binomial tail matches brute-force enumeration; a zero-stat player's marginal
+value ≤ 0.
+
+## Phase 4 — Punt ensemble ⬜
+
+*Spec §6. Reuses Model B via `excluded_categories`; it is not a second engine.*
+
+- [ ] ~9-strategy menu, single and double punts only
+- [ ] Viability from three z-scored components: roster fit **0.70**, remaining supply
+      0.15, opponent contestedness 0.15. Keep `FIT + 2·REST = 1`
+- [ ] Roster fit evaluated at a **strategy-consistent projected FINAL roster** — not the
+      current roster, which is mechanically anti-punt (zeroing categories can only lower
+      `P(≥5)`, so Balanced would always win)
+- [ ] **Slope normalisation** by (Balanced slope / strategy slope) before blending —
+      without it the whole board underbids and leaves ~$150 unspent
+- [ ] Temperature-annealed softmax, 3.0 → 0.4 in league-wide fill fraction
+- [ ] Manual punt lock as a hard superset filter, renormalised
+- [ ] Opponent build inference from **real picks only**, ≥3 picks plus a ~1.0 margin
+- [ ] Expose unsummed **normalised** per-strategy marginals for UI chips
+
+**Why 0.70/0.15/0.15 and not equal thirds:** roster fit is the only component that is a
+function of *your* roster. Equal weighting lets two roster-agnostic signals outvote the
+one personalised one — and TOV's G-score correlates strongly negatively with everything
+else, so supply for any TOV-punting build is mechanically inflated on every draft.
+Validated on 4 hand-built rosters; equal weighting got 2 of 4 wrong.
+
+## Phase 5 — Bids & highlighting ⬜
+
+*Spec §7.3, §8.*
+
+- [ ] **Opponent bids — additive λ**, pooled **globally**, never per-player
+- [ ] **Your own bid — price-aware WTP curve**, max bid = where it crosses zero
+- [ ] Re-impute **only your own team** at `budget − P` per trial price
+- [ ] **Fixed 9-point grid + isotonic regression**, then interpolate the crossing. **Do
+      not bisect** — the curve hops at value-tier boundaries where a different real
+      stand-in swaps in, and bisection returns $0 for obviously valuable players
+- [ ] Run the lookahead for your seat only
+- [ ] Two caps: budget feasibility, and opponent-budget ceiling
+- [ ] **Fit delta** (⭐) and **market bargain** (green) as two separate signals, never blended
+- [ ] Bargain threshold **≥ $3**, not > $0 — the ceiling hands back a `+$1` artifact on
+      ~every player you out-value
+- [ ] Star threshold = 90th percentile of positive fit deltas among **visible** rows
+- [ ] UI must say **walk-away price, not a bidding policy**
+
+**Generation 1 is forbidden.** Multiplicative fit (`market × mv_you / mv_avg`) is
+ill-conditioned: it priced Steph Curry's max bid at $5 against a $45 market.
+
+## Phase 6 — API ⬜
+
+*Spec §9.2–9.3, §15. Single user, one client ⇒ no WebSockets, no realtime infra.*
+
+- [ ] **One snapshot endpoint** — board, teams, strategy standings, category strengths,
+      history, both exchange rates. A per-endpoint split previously ran the 9-strategy
+      ensemble twice and the pool pipeline three times per refresh
+- [ ] Mutations: purchase / undo / edit / delete / settings / overrides
+- [ ] **What-if preview** `(person_id, price)` overlaying team state for one computation,
+      never touching the log
+- [ ] Cache draft-state-independent work; key everything else on a draft-log version counter
+- [ ] Category-strengths panel uses the projected roster and one synthetic average
+      opponent — **display only, never let it touch pricing**
+
+**Budget:** sub-second full re-derive after every event. ~150 players × 9 strategies × 15
+opponents × (9 Φ + a 9-step DP) is a few million cheap float ops.
+
+## Phase 7 — Frontend ⬜
+
+*Spec §9.5, §15. Plain JS/JSX, no TypeScript, no state library.*
+
+Five tabs: My Team, Draft Helper, League Board, Trade Analyzer, League Settings.
+
+- [ ] **Live entry is load-bearing, not polish** — you must never fall behind the room
+- [ ] Typeahead on 2–3 chars with **accent-folded matching on both sides** ("jokic" must
+      match "Nikola Jokić" — a guaranteed mid-auction fumble otherwise)
+- [ ] Team selector defaulting to the nominating team, price field, one-key confirm,
+      prominent hotkey undo
+- [ ] **Clicking a board row stages that player into the entry slot**
+- [ ] Recent-picks list with edit/delete; my-roster strip; position filter chips
+- [ ] Default board filter to VOR > 0 (~144 rows, not 428)
+- [ ] Board shows **raw per-game stats**, not z-scores — z-scores mean nothing to a human
+      scanning mid-auction
+- [ ] ESPN feed auto-ingest is an **optional accelerator, never a dependency**
+
+## Phase 8 — Self-play harness ⬜
+
+*Spec §13.2–13.3, §16.4. **Must exist before any tuning.***
+
+- [ ] 15 price-taking bots with noise, stars-early premium, position-need premium, punt lean
+- [ ] **Paired seeds by default** (common random numbers isolating the delta from
+      seed-to-seed pool variance)
+- [ ] N ≥ 50, preferably N ≥ 200; report SEM and 95% CI on every number
+- [ ] **An independent resample scorer** that does not share the engine's variance model —
+      resample real player-weeks from game logs and count category wins directly. This is
+      the only thing that breaks the circularity of an optimiser grading its own homework
+- [ ] Per-draft logging of punt standings, nomination order, and purchases
+
+## Phase 9 — The open problem ⬜
+
+*Spec §12, §16.5. **This is what the rebuild is for.***
+
+The engine has been measured against self-play and **it currently loses**, at N=200 paired
+trials, under two independent scorers that agree in sign and magnitude:
+
+| Scorer | Mean delta | SEM | 95% CI |
+|---|---|---|---|
+| Parametric | −0.0295 | 0.0103 | [−0.0496, −0.0094] |
+| Resample | −0.0338 | 0.0078 | [−0.0491, −0.0185] |
+
+**Already ruled out:** budget passivity. The engine spends $198–200 of $200 in effectively
+every draft. What diagnostics show instead is a **wide, somewhat bimodal final-rank
+distribution** (1/16 to 16/16, 3 of 20 dead last, mean 9.4/16) — the failure mode looks
+like *"occasionally drafts a genuinely bad roster"*, not *"reliably slightly worse"*.
+
+**Already ruled out:** knob tuning. Every swept value produced a CI straddling zero.
+
+- [ ] Diagnose the **mechanism** before changing pricing
+- [ ] Form a hypothesis, test it cheaply, *then* decide scoped patch vs redesign
+
+Suspects, as ranked before the regression was confirmed: (1) the 9-point WTP grid, never
+validated as sufficient; (2) harness bot realism interacting with walk-away semantics;
+(3) category correlations — measured at ~±0.02–0.03, real but small, ranked *below*
+fixing marginal distributions; (4) the first-order slope-normalisation proxy; (5) the
+bimodality itself, suggesting a *tail* pathology — diagnose the tail, don't average it away.
+
+Rebuilding a piece of §5–§7 differently is explicitly allowed. Declaring victory on
+intuition is not.
+
+---
+
+## Corrections to the spec
+
+Places where the code deliberately departs from `REBUILD_PROMPT.md`.
+
+**§7.2, inflation direction.** The prose says "if the room overpays early, `$/unit` rises".
+Its own formula says the opposite, and the formula is right: overpaying drains the
+numerator faster than the denominator, so the rate **falls** and remaining players get
+cheaper. Inflation is the **underpaying** case — a thrifty room leaves more money chasing
+less talent — which is also the standard fantasy-auction meaning. The self-consistency
+check that settles it: a room paying exactly par moves the rate by 0.0%, measured.
+`test_pricing.py` pins all three directions. **The UI ticker copy must follow the formula,
+not the prose**, or it will read backwards.
+
+---
+
+## Sequencing notes
+
+**Phases 2→5 are a chain** — each needs the one before it. Phases 6 and 7 could in
+principle come earlier, and there is a real tension about where they go:
+
+- The spec's §16 puts the harness at step 4, before attacking §12, and doesn't number the
+  API or frontend at all.
+- But §13.4 insists on eyeballing real output after every structural change, and
+  **landmines 1, 2 and 3 were all caught that way** — by looking at `/board` JSON, not by
+  tests. The live layer is where those bugs live.
+- And draft day is a hard deadline. An unusable tool on draft day is a total loss; an
+  untuned one is a partial one.
+
+**Recommendation: API and a minimal board view right after Phase 3**, not after Phase 5 —
+early enough to eyeball Model B's output while building Phases 4–5 on top of it. Then the
+harness, then §12.
+
+**Hard rule regardless of order: no constant gets tuned until Phase 8 exists.** Everything
+in `constants.py` marked GUESS stays exactly where it is until there is a paired-seed
+harness with confidence intervals to judge a change by.
+
+**Open question for the human:** how close is draft day? If it is weeks away, the order
+above is right. If it is days away, skip to Phases 6–7 on top of the Phase 1 static board
+— market prices alone are a usable draft aid, and the live layer is the part currently
+known to be worse than nothing.
