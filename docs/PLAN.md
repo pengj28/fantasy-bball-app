@@ -195,7 +195,7 @@ That is positional scarcity working, not an ordering bug.
 
 ## Phase 2 — Draft state & position rules ✅
 
-*Commit `TBD`. Spec §9.1, §10.*
+*Commit `3da1822`. Spec §9.1, §10.*
 
 - [x] Event-sourced append-only log, JSON lines, `record` / `edit` / `delete`
 - [x] Rosters and budgets **derived by replay**; full re-derivation per mutation, no
