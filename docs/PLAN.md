@@ -329,7 +329,7 @@ keeps the two roster-agnostic components from outvoting roster fit.
 
 ## Phase 5 — Bids & highlighting ✅ built, with one finding open
 
-*Commit `PENDING`. Spec §7.3, §8.*
+*Commit `f16ecca`. Spec §7.3, §8.*
 
 - [x] **Opponent bids — additive λ**, pooled **globally**, never per-player
 - [x] Opponents priced as the build they are **inferred** to be drafting, each rescaled
