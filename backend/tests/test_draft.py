@@ -1,0 +1,364 @@
+"""The event log, replay, and the rules a purchase must satisfy.
+
+Section 13.1 names the record -> undo -> replay roundtrip as a required test. The rest of
+this file exists because event sourcing's payoff -- edit anything, replay, get a correct
+answer -- is only real if editing an OLD event is genuinely safe, which is where the
+interesting failure modes live.
+"""
+from __future__ import annotations
+
+import pytest
+
+from backend.fbb.league.events import (
+    DraftEvent, DraftLog, DraftLogError, replay,
+)
+from backend.fbb.league.state import Draft, DraftError, derive, validate_purchase
+from backend.fbb.settings import get_settings, reset_settings, update_settings
+
+
+@pytest.fixture(autouse=True)
+def clean_settings():
+    reset_settings()
+    yield
+    reset_settings()
+
+
+@pytest.fixture
+def log(tmp_path):
+    return DraftLog(tmp_path / "draft_log.jsonl")
+
+
+@pytest.fixture
+def draft(log):
+    return Draft(log)
+
+
+# -- the log ------------------------------------------------------------------
+
+def test_record_then_replay_gives_back_the_purchase(log):
+    log.record(person_id=203999, team="Me", price=60)
+    (purchase,) = log.purchases()
+    assert (purchase.person_id, purchase.team, purchase.price) == (203999, "Me", 60)
+
+
+def test_record_undo_replay_roundtrip(log):
+    """Section 13.1's required roundtrip."""
+    log.record(203999, "Me", 60)
+    log.record(1629029, "Team 2", 55)
+    before = log.purchases()
+
+    log.record(201939, "Team 3", 44)
+    log.undo()
+
+    assert log.purchases() == before
+
+
+def test_undo_appends_rather_than_truncating(log):
+    """The log stays append-only, so the undo is itself part of the audit trail."""
+    log.record(203999, "Me", 60)
+    log.undo()
+    assert len(log.events) == 2
+    assert [e.kind for e in log.events] == ["record", "delete"]
+    assert log.purchases() == ()
+
+
+def test_undo_removes_the_most_recent_purchase_not_the_most_recent_event(log):
+    """After editing an old pick, undo must still drop the newest PURCHASE."""
+    log.record(203999, "Me", 60)
+    log.record(1629029, "Team 2", 55)
+    log.edit(1, price=58)                     # amend the first pick
+    log.undo()
+
+    (remaining,) = log.purchases()
+    assert remaining.person_id == 203999
+    assert remaining.price == 58
+
+
+def test_undo_on_an_empty_draft_raises(log):
+    with pytest.raises(DraftLogError, match="nothing to undo"):
+        log.undo()
+
+
+def test_edit_updates_in_place_and_preserves_draft_order(log):
+    """"That was $34, not $43" must not reorder the draft."""
+    log.record(203999, "Me", 60)
+    log.record(1629029, "Team 2", 43)
+    log.record(201939, "Team 3", 20)
+
+    log.edit(2, price=34)
+
+    ids = [p.person_id for p in log.purchases()]
+    assert ids == [203999, 1629029, 201939]
+    assert log.purchases()[1].price == 34
+
+
+def test_edit_can_change_player_and_team_too(log):
+    log.record(203999, "Me", 60)
+    log.edit(1, person_id=1629029, team="Team 2")
+    (purchase,) = log.purchases()
+    assert (purchase.person_id, purchase.team, purchase.price) == (1629029, "Team 2", 60)
+
+
+def test_edit_must_change_something(log):
+    log.record(203999, "Me", 60)
+    with pytest.raises(DraftLogError, match="at least one"):
+        log.edit(1)
+
+
+def test_editing_or_deleting_a_dead_purchase_raises(log):
+    log.record(203999, "Me", 60)
+    log.delete(1)
+    with pytest.raises(DraftLogError, match="no live purchase"):
+        log.edit(1, price=10)
+    with pytest.raises(DraftLogError, match="no live purchase"):
+        log.delete(1)
+
+
+def test_event_ids_are_never_reused(log):
+    """A retired id must stay retired -- the log persists ids, and reuse would make an
+    old edit event silently apply to a different player."""
+    log.record(203999, "Me", 60)
+    log.delete(1)
+    log.record(1629029, "Me", 55)
+    assert log.purchases()[0].event_id == 2
+
+
+def test_deleting_any_past_purchase_leaves_the_rest_intact(log):
+    """Without edit-any, a mis-entered price three picks back costs three good entries."""
+    for i, pid in enumerate([1, 2, 3, 4], start=1):
+        log.record(pid, "Me", 10 * i)
+    log.delete(2)
+    assert [p.person_id for p in log.purchases()] == [1, 3, 4]
+
+
+# -- persistence and recovery --------------------------------------------------
+
+def test_crash_recovery_is_just_replaying_the_file(tmp_path):
+    """There is no separate recovery path: replay IS how state is built."""
+    path = tmp_path / "draft_log.jsonl"
+    first = DraftLog(path)
+    first.record(203999, "Me", 60)
+    first.record(1629029, "Team 2", 55)
+    first.edit(1, price=58)
+
+    recovered = DraftLog(path)
+    assert [(p.person_id, p.price) for p in recovered.purchases()] == [
+        (203999, 58), (1629029, 55),
+    ]
+
+
+def test_every_mutation_is_flushed_immediately(tmp_path):
+    """Appended and fsynced per entry -- a crash mid-draft must not lose the last pick."""
+    path = tmp_path / "draft_log.jsonl"
+    log = DraftLog(path)
+    log.record(203999, "Me", 60)
+    assert path.read_text().count("\n") == 1
+    assert DraftLog(path).purchases()[0].price == 60
+
+
+def test_export_import_roundtrip(log, tmp_path):
+    log.record(203999, "Me", 60)
+    log.record(1629029, "Team 2", 55)
+    backup = log.export_text()
+
+    restored = DraftLog(tmp_path / "restored.jsonl")
+    restored.import_text(backup)
+    assert restored.purchases() == log.purchases()
+
+
+def test_a_corrupt_backup_cannot_destroy_a_working_draft(log):
+    log.record(203999, "Me", 60)
+    with pytest.raises((DraftLogError, ValueError)):
+        log.import_text('{"kind": "edit", "event_id": 99, "price": 5}\n')
+    # The live draft survived the failed import.
+    assert len(log.purchases()) == 1
+
+
+def test_a_malformed_line_names_the_line_number(tmp_path):
+    path = tmp_path / "draft_log.jsonl"
+    path.write_text('{"kind": "record", "event_id": 1, "person_id": 1, '
+                    '"team": "Me", "price": 5}\nnot json\n')
+    with pytest.raises(DraftLogError, match=r":2:"):
+        DraftLog(path)
+
+
+def test_unknown_event_fields_raise(tmp_path):
+    """Same rule as settings and overrides: a silently ignored field is the worst
+    possible failure mode on draft day."""
+    path = tmp_path / "draft_log.jsonl"
+    path.write_text('{"kind": "record", "event_id": 1, "person_id": 1, '
+                    '"team": "Me", "prcie": 5}\n')
+    with pytest.raises(DraftLogError, match="unknown field"):
+        DraftLog(path)
+
+
+def test_replay_rejects_an_edit_with_no_target():
+    with pytest.raises(DraftLogError, match="not a live purchase"):
+        replay([DraftEvent(kind="edit", event_id=7, price=5)])
+
+
+# -- derived state -------------------------------------------------------------
+
+def test_budgets_and_rosters_are_derived_not_stored(draft):
+    draft.record(203999, "Me", 60)
+    draft.record(1629029, "Me", 55)
+    state = draft.state()
+
+    me = state.team("Me")
+    assert me.spent == 115
+    assert me.budget_remaining == 85
+    assert me.filled == 2 and me.unfilled == 7
+
+
+def test_max_bid_reserves_a_dollar_for_every_other_unfilled_slot(draft):
+    """A team with $85 and 7 spots to fill cannot spend $85 on one player."""
+    draft.record(203999, "Me", 60)
+    draft.record(1629029, "Me", 55)
+    me = draft.state().team("Me")
+    assert me.max_bid == 85 - 6
+
+
+def test_a_full_roster_cannot_bid(draft):
+    for pid in range(1, 10):
+        draft.record(pid, "Me", 1)
+    me = draft.state().team("Me")
+    assert me.is_full
+    assert me.max_bid == 0
+
+
+def test_fill_fraction_tracks_the_whole_league(draft):
+    assert draft.state().fill_fraction() == 0.0
+    draft.record(203999, "Me", 60)
+    assert draft.state().fill_fraction() == pytest.approx(1 / 144)
+
+
+def test_state_version_follows_the_log(draft):
+    """Section 9.2 keys draft-dependent caches on this counter."""
+    before = draft.state().version
+    draft.record(203999, "Me", 60)
+    assert draft.state().version > before
+
+
+# -- the five hard constraints -------------------------------------------------
+
+def test_unknown_team_is_rejected(draft):
+    with pytest.raises(DraftError, match="unknown team"):
+        draft.record(203999, "Nobody", 10)
+
+
+def test_price_below_the_minimum_is_rejected(draft):
+    with pytest.raises(DraftError, match="below the .1 minimum"):
+        draft.record(203999, "Me", 0)
+
+
+def test_a_player_cannot_be_bought_twice(draft):
+    draft.record(203999, "Me", 60)
+    with pytest.raises(DraftError, match="already bought by Me"):
+        draft.record(203999, "Team 2", 30)
+
+
+def test_a_full_roster_cannot_buy(draft):
+    for pid in range(1, 10):
+        draft.record(pid, "Me", 1)
+    with pytest.raises(DraftError, match="all 9 roster spots"):
+        draft.record(99, "Me", 1)
+
+
+def test_a_team_cannot_spend_money_it_must_reserve(draft):
+    """$200 and 9 spots: the most they can spend on the first player is $192."""
+    with pytest.raises(DraftError, match=r"most they can spend on one player is \$192"):
+        draft.record(203999, "Me", 193)
+    draft.record(203999, "Me", 192)
+
+
+def test_position_eligibility_is_deliberately_not_enforced(draft):
+    """Section 9.1. The real league lets you buy whoever you want and sort the lineup
+    out later, so eligibility is advice, never a refusal. Nine centres is legal."""
+    for pid in range(1, 10):
+        draft.record(pid, "Me", 1)
+    assert draft.state().team("Me").filled == 9
+
+
+# -- editing an old event is where the interesting failures live ----------------
+
+def test_an_edit_that_would_break_a_budget_is_rejected(draft):
+    """Raising a price three picks back can break a budget that was fine at the time.
+    An incremental check would not see it; deriving the whole candidate state does."""
+    draft.record(203999, "Me", 100)
+    draft.record(1629029, "Me", 90)
+    with pytest.raises(DraftError, match="exceeds the .200 budget"):
+        draft.edit(1, price=195)
+
+    # Rejected cleanly: the log is untouched and the draft still works.
+    assert draft.state().team("Me").spent == 190
+    draft.edit(1, price=95)
+    assert draft.state().team("Me").spent == 185
+
+
+def test_an_edit_that_duplicates_a_player_is_rejected(draft):
+    draft.record(203999, "Me", 60)
+    draft.record(1629029, "Team 2", 55)
+    with pytest.raises(DraftError, match="owned twice"):
+        draft.edit(2, person_id=203999)
+
+
+def test_deleting_never_needs_validation(draft):
+    """Removing a purchase only frees resources, so it cannot make a state illegal."""
+    draft.record(203999, "Me", 192)
+    draft.delete(1)
+    assert draft.state().team("Me").spent == 0
+
+
+# -- what-if preview (section 9.3) ---------------------------------------------
+
+def test_preview_overlays_state_without_touching_the_log(draft):
+    draft.record(203999, "Me", 60)
+    previewed = draft.preview(1629029, "Me", 50)
+
+    assert previewed.team("Me").spent == 110
+    assert previewed.team("Me").filled == 2
+    # The real state and the file are unchanged.
+    assert draft.state().team("Me").spent == 60
+    assert len(draft.log.events) == 1
+
+
+def test_preview_validates_like_a_real_purchase(draft):
+    draft.record(203999, "Me", 60)
+    with pytest.raises(DraftError, match="already bought"):
+        draft.preview(203999, "Team 2", 10)
+
+
+# -- settings are read at call time --------------------------------------------
+
+def test_league_resize_changes_derived_state_without_a_restart(draft):
+    draft.record(203999, "Me", 60)
+    assert draft.state().team("Me").unfilled == 8
+
+    # 7 is the floor here: settings refuse a roster smaller than the 7 contributors.
+    update_settings(roster_spots=7)
+    assert draft.state().team("Me").unfilled == 6
+
+
+def test_renaming_a_team_mid_draft_is_reported_not_swallowed(draft):
+    """Reachable by editing settings while a draft is live. Silently dropping somebody's
+    roster would be far worse than saying so."""
+    draft.record(203999, "Me", 60)
+    names = list(get_settings().team_names)
+    names[0] = "Renamed"
+    update_settings(team_names=names, my_team="Renamed")
+
+    with pytest.raises(DraftError, match="unknown team 'Me'"):
+        draft.state()
+
+
+def test_derive_is_pure(draft):
+    """Same purchases in, same state out -- no hidden accumulation between calls."""
+    draft.record(203999, "Me", 60)
+    purchases = draft.log.purchases()
+    assert derive(purchases).team("Me").spent == derive(purchases).team("Me").spent
+
+
+def test_validate_purchase_does_not_mutate(draft):
+    state = draft.state()
+    validate_purchase(state, 203999, "Me", 60)
+    assert state.total_spent == 0

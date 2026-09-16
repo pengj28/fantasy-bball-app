@@ -114,7 +114,7 @@ Plus two invariants this build established that the spec states only implicitly:
 |---|---|---|---|
 | 0 | Data layer | §16.1, §3 | ✅ done |
 | 1 | Static layer | §16.2, §4, §7.1–7.2 | ✅ done |
-| 2 | Draft state & position rules | §9.1, §10 | ⬜ |
+| 2 | Draft state & position rules | §9.1, §10 | ✅ done |
 | 3 | Live layer (Model B) | §16.3, §4.1–4.2, §5 | ⬜ |
 | 4 | Punt ensemble | §6 | ⬜ |
 | 5 | Bids & highlighting | §7.3, §8 | ⬜ |
@@ -123,7 +123,7 @@ Plus two invariants this build established that the spec states only implicitly:
 | 8 | Self-play harness | §16.4, §13.2–13.3 | ⬜ |
 | 9 | The open problem | §16.5, §12 | ⬜ |
 
-**95 tests passing.** Nothing is runnable in a browser yet — `frontend/` is empty and
+**146 tests passing.** Nothing is runnable in a browser yet — `frontend/` is empty and
 `backend/fbb/api/` has no app in it. The only interfaces today are the two CLI scripts.
 
 ---
@@ -193,28 +193,41 @@ NBA static list's own spelling changes between package versions.
 positive VOR off the thinner PG floor while higher-valued SF-eligible players do not.
 That is positional scarcity working, not an ordering bug.
 
-## Phase 2 — Draft state & position rules ⬜
+## Phase 2 — Draft state & position rules ✅
 
-*Spec §9.1, §10. Small and self-contained; Model B needs a draft state to operate on.*
+*Commit `TBD`. Spec §9.1, §10.*
 
-- [ ] Event-sourced append-only log: `(kind, event_id, player, team, price)`, kinds
-      `record` / `edit` / `delete`, persisted as JSON lines
-- [ ] Rosters, budgets and every valuation **derived by replay**. Full re-derivation per
-      mutation — do *not* build incremental-update machinery
-- [ ] Undo, edit-any (amend a price 3 picks back without undoing the good ones), crash
-      recovery by replaying the file, export/import as one-button backup
-- [ ] Purchase validation: valid team, price ≥ $1, not already drafted, roster not full,
-      sufficient budget
-- [ ] **Position eligibility deliberately NOT enforced** — the real league lets you buy
-      whoever you want and sort the lineup out later. Eligibility is *advice*, surfaced
-      as position gaps
-- [ ] Position coverage as **bipartite matching** (Kuhn's, 5 positions × ≤9 players). A
-      naive per-position count over-credits: a dual-eligible swingman fills only one slot
-- [ ] Max-3-C as a count of C-eligible rostered players
-- [ ] Cheap sequential heuristic for steering imputation toward legal rosters; exact
-      matching only where an exact verdict matters
+- [x] Event-sourced append-only log, JSON lines, `record` / `edit` / `delete`
+- [x] Rosters and budgets **derived by replay**; full re-derivation per mutation, no
+      incremental-update machinery
+- [x] Undo (appends a delete, so the log stays append-only and the undo is auditable)
+- [x] Edit-any — amend a price 3 picks back without undoing the good ones
+- [x] Crash recovery, which is just replaying the file; fsync per entry
+- [x] Export/import as one-button backup, validated before anything is written
+- [x] Purchase validation: valid team, price ≥ $1, not already drafted, roster not full,
+      sufficient budget (with the $1-per-other-unfilled-slot reserve)
+- [x] **Position eligibility deliberately NOT enforced** — surfaced as gaps, never a refusal
+- [x] Position coverage as **bipartite matching** (Kuhn's, exact)
+- [x] Max-3-C as a count of C-**eligible** rostered players
+- [x] Cheap sequential heuristic (`slot_guidance`) for steering imputation
+- [x] **What-if preview** (§9.3) — landed here rather than in Phase 6, because it is just
+      an overlaid `DraftState` and every consumer already reads one
 
-**Checkpoint:** record → undo → replay roundtrip is exact (a §13.1 required test).
+**Checkpoint met:** record → undo → replay roundtrip is exact.
+
+**Verified end to end** on the real pool: budget and max-bid track correctly through six
+purchases, a $90 bid is refused with "$48 left with 5 spots to fill, so the most they can
+spend on one player is $44", an edit to pick 1 preserves draft order, and reloading from
+disk after an undo agrees exactly with in-memory state.
+
+**Design note — `event_id` identifies the purchase, not the log line.** A record creates
+it; edits and deletes name the same id to act on it. That is what makes "an edit updates
+in place" work, and ids are never reused, so a retired id stays retired.
+
+**Bug caught by its own test:** `slot_guidance` could emit `require=('C',)` and
+`exclude=('C',)` together, so `accepts` rejected every candidate. A required position now
+outranks the centre cap — an illegal-by-count roster is recoverable, an uncoverable one
+is not.
 
 ## Phase 3 — Live layer, Model B ⬜
 
@@ -299,8 +312,8 @@ ill-conditioned: it priced Steph Curry's max bid at $5 against a $45 market.
       history, both exchange rates. A per-endpoint split previously ran the 9-strategy
       ensemble twice and the pool pipeline three times per refresh
 - [ ] Mutations: purchase / undo / edit / delete / settings / overrides
-- [ ] **What-if preview** `(person_id, price)` overlaying team state for one computation,
-      never touching the log
+- [x] **What-if preview** `(person_id, price)` overlaying team state for one computation,
+      never touching the log — done in Phase 2
 - [ ] Cache draft-state-independent work; key everything else on a draft-log version counter
 - [ ] Category-strengths panel uses the projected roster and one synthetic average
       opponent — **display only, never let it touch pricing**

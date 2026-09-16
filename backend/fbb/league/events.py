@@ -1,0 +1,320 @@
+"""The append-only draft log. The only source of truth in the system.
+
+Rosters, budgets, the board and every valuation are DERIVED BY REPLAY from this file.
+Nothing else holds draft state, and that single decision buys most of the live-draft
+requirements for free:
+
+  * undo          -- append a delete for the last live purchase, re-derive
+  * edit-any      -- amend or delete ANY past event and re-derive. A mis-entered price
+                     three picks back does not cost you three good entries
+  * crash recovery-- replay the file on restart, exactly where you were
+  * audit         -- a steppable draft history
+  * backup        -- export/import the log as one button
+
+An EDIT UPDATES A PURCHASE IN PLACE, so draft order is preserved: the log is ordered by
+when things were typed, but a purchase keeps the position it was first recorded at.
+`event_id` identifies the PURCHASE, not the line -- a record creates it, and later edits
+or deletes name the same id to act on it.
+
+This module deliberately knows nothing about league rules. It appends what it is told
+and replays what it has. Validation lives in `state.py`, which is where the rules are.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable, Iterator, Sequence
+
+DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
+
+RECORD, EDIT, DELETE = "record", "edit", "delete"
+KINDS = (RECORD, EDIT, DELETE)
+
+
+def draft_log_path() -> Path:
+    """Where the log lives. Resolved at CALL time, like every other path in this repo.
+
+    `FBB_DRAFT_LOG_PATH` redirects it, which is what keeps the test suite from writing
+    to the real draft. The settings module learned this lesson the hard way -- a test
+    run left its own value in the live config and nothing surfaced it.
+    """
+    override = os.environ.get("FBB_DRAFT_LOG_PATH")
+    return Path(override) if override else DATA_DIR / "draft_log.jsonl"
+
+
+class DraftLogError(Exception):
+    """A malformed or impossible log operation."""
+
+
+@dataclass(frozen=True, slots=True)
+class DraftEvent:
+    """One line of the log.
+
+    On an `edit`, the None fields mean "leave this alone" -- an edit that only corrects
+    a price carries only a price.
+    """
+
+    kind: str
+    event_id: int
+    person_id: int | None = None
+    team: str | None = None
+    price: int | None = None
+    ts: str | None = None
+
+    def to_dict(self) -> dict:
+        out: dict = {"kind": self.kind, "event_id": self.event_id}
+        for field in ("person_id", "team", "price", "ts"):
+            value = getattr(self, field)
+            if value is not None:
+                out[field] = value
+        return out
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> "DraftEvent":
+        kind = raw.get("kind")
+        if kind not in KINDS:
+            raise DraftLogError(f"unknown event kind {kind!r}; expected one of {KINDS}")
+        if "event_id" not in raw:
+            raise DraftLogError(f"event is missing event_id: {raw}")
+        unknown = set(raw) - {"kind", "event_id", "person_id", "team", "price", "ts"}
+        if unknown:
+            # Same rule as settings and overrides: a silently ignored field is the worst
+            # possible failure mode on draft day.
+            raise DraftLogError(f"unknown field(s) in draft event: {sorted(unknown)}")
+        return cls(
+            kind=kind,
+            event_id=int(raw["event_id"]),
+            person_id=raw.get("person_id"),
+            team=raw.get("team"),
+            price=raw.get("price"),
+            ts=raw.get("ts"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Purchase:
+    """A live purchase, after replay. Ordered by when it was first recorded."""
+
+    event_id: int
+    person_id: int
+    team: str
+    price: int
+
+
+def replay(events: Iterable[DraftEvent]) -> tuple[Purchase, ...]:
+    """Fold the log into the purchases that currently stand.
+
+    Insertion order is draft order. An edit mutates the value and leaves the key where
+    it was, which is what keeps "that was $34, not $43" from reordering the draft.
+    """
+    live: dict[int, Purchase] = {}
+    for event in events:
+        if event.kind == RECORD:
+            if event.person_id is None or event.team is None or event.price is None:
+                raise DraftLogError(
+                    f"record event {event.event_id} is missing player, team or price"
+                )
+            live[event.event_id] = Purchase(
+                event_id=event.event_id,
+                person_id=int(event.person_id),
+                team=event.team,
+                price=int(event.price),
+            )
+        elif event.kind == EDIT:
+            current = live.get(event.event_id)
+            if current is None:
+                raise DraftLogError(
+                    f"edit targets event {event.event_id}, which is not a live purchase"
+                )
+            live[event.event_id] = replace(
+                current,
+                person_id=int(event.person_id) if event.person_id is not None
+                else current.person_id,
+                team=event.team if event.team is not None else current.team,
+                price=int(event.price) if event.price is not None else current.price,
+            )
+        elif event.kind == DELETE:
+            if event.event_id not in live:
+                raise DraftLogError(
+                    f"delete targets event {event.event_id}, which is not a live purchase"
+                )
+            del live[event.event_id]
+    return tuple(live.values())
+
+
+class DraftLog:
+    """An append-only JSON-lines log, with its events held in memory.
+
+    Every mutation appends one line and flushes. The file is the durable copy; the list
+    is the working one. They are written in that order so a crash mid-write cannot leave
+    memory ahead of disk.
+    """
+
+    def __init__(self, path: str | Path | None = None, *, load: bool = True):
+        self._explicit_path = Path(path) if path is not None else None
+        self._events: list[DraftEvent] = []
+        self._lock = threading.RLock()
+        self._version = 0
+        if load:
+            self.reload()
+
+    @property
+    def path(self) -> Path:
+        return self._explicit_path if self._explicit_path is not None else draft_log_path()
+
+    @property
+    def events(self) -> tuple[DraftEvent, ...]:
+        with self._lock:
+            return tuple(self._events)
+
+    @property
+    def version(self) -> int:
+        """Bumped on every mutation. Section 9.2 keys draft-dependent caches on this."""
+        with self._lock:
+            return self._version
+
+    def purchases(self) -> tuple[Purchase, ...]:
+        with self._lock:
+            return replay(self._events)
+
+    # -- reading ---------------------------------------------------------------
+
+    def reload(self) -> None:
+        """Re-read the file from disk. This is also crash recovery: there is no separate
+        recovery path, because replaying the log IS the normal way state is built."""
+        with self._lock:
+            self._events = list(_read(self.path))
+            self._version += 1
+
+    # -- mutation --------------------------------------------------------------
+
+    def append(self, event: DraftEvent) -> DraftEvent:
+        with self._lock:
+            stamped = event if event.ts else replace(event, ts=_now())
+            _append_line(self.path, stamped)
+            self._events.append(stamped)
+            self._version += 1
+            return stamped
+
+    def next_event_id(self) -> int:
+        """Ids are never reused, so a deleted purchase's id stays retired."""
+        with self._lock:
+            return max((e.event_id for e in self._events), default=0) + 1
+
+    def record(self, person_id: int, team: str, price: int) -> DraftEvent:
+        with self._lock:
+            return self.append(DraftEvent(
+                kind=RECORD, event_id=self.next_event_id(),
+                person_id=int(person_id), team=team, price=int(price),
+            ))
+
+    def edit(self, event_id: int, *, person_id: int | None = None,
+             team: str | None = None, price: int | None = None) -> DraftEvent:
+        if person_id is None and team is None and price is None:
+            raise DraftLogError("edit must change at least one of player, team or price")
+        with self._lock:
+            self._require_live(event_id)
+            return self.append(DraftEvent(
+                kind=EDIT, event_id=event_id,
+                person_id=person_id, team=team, price=price,
+            ))
+
+    def delete(self, event_id: int) -> DraftEvent:
+        with self._lock:
+            self._require_live(event_id)
+            return self.append(DraftEvent(kind=DELETE, event_id=event_id))
+
+    def undo(self) -> DraftEvent:
+        """Drop the most recent live purchase.
+
+        Appends a delete rather than truncating the file: the log stays append-only, so
+        the undo itself is part of the audit trail.
+        """
+        with self._lock:
+            live = self.purchases()
+            if not live:
+                raise DraftLogError("nothing to undo")
+            return self.delete(live[-1].event_id)
+
+    def _require_live(self, event_id: int) -> None:
+        if event_id not in {p.event_id for p in self.purchases()}:
+            raise DraftLogError(f"no live purchase with event_id {event_id}")
+
+    # -- backup ----------------------------------------------------------------
+
+    def export_text(self) -> str:
+        """The log as JSON lines. Crash insurance beyond the append-only file itself."""
+        return "".join(json.dumps(e.to_dict()) + "\n" for e in self.events)
+
+    def import_text(self, text: str) -> None:
+        """Replace the log wholesale from an export. Validated before anything is
+        written, so a corrupt backup cannot destroy a working draft."""
+        events = [DraftEvent.from_dict(json.loads(line))
+                  for line in text.splitlines() if line.strip()]
+        replay(events)                      # raises before we touch the file
+        with self._lock:
+            path = self.path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("".join(json.dumps(e.to_dict()) + "\n" for e in events))
+            self._events = events
+            self._version += 1
+
+    def clear(self) -> None:
+        """Wipe the draft. Used by tests and by a 'new draft' button."""
+        with self._lock:
+            path = self.path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("")
+            self._events = []
+            self._version += 1
+
+
+def _read(path: Path) -> Iterator[DraftEvent]:
+    if not path.exists():
+        return
+    for number, line in enumerate(path.read_text().splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            yield DraftEvent.from_dict(json.loads(line))
+        except (json.JSONDecodeError, DraftLogError) as exc:
+            raise DraftLogError(f"{path}:{number}: {exc}") from exc
+
+
+def _append_line(path: Path, event: DraftEvent) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(event.to_dict()) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+# -- the process-wide log ---------------------------------------------------------
+# Same reasoning as the settings singleton: one user, one local draft. Threading a log
+# object through every call signature would add ceremony without buying isolation.
+
+_lock = threading.RLock()
+_current: DraftLog | None = None
+
+
+def get_draft_log() -> DraftLog:
+    global _current
+    with _lock:
+        if _current is None:
+            _current = DraftLog()
+        return _current
+
+
+def reset_draft_log(log: DraftLog | None = None) -> DraftLog:
+    global _current
+    with _lock:
+        _current = log if log is not None else DraftLog()
+        return _current

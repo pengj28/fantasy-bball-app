@@ -16,6 +16,12 @@ os.environ["FBB_SETTINGS_PATH"] = str(
     Path(tempfile.mkdtemp(prefix="fbb-test-settings-")) / "settings.json"
 )
 
+# Same rule for the draft log, and for the same reason. A test that appends to the real
+# log corrupts a live draft, which is strictly worse than a stale setting.
+os.environ["FBB_DRAFT_LOG_PATH"] = str(
+    Path(tempfile.mkdtemp(prefix="fbb-test-draft-")) / "draft_log.jsonl"
+)
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 HEADERS = ["R#", "PLAYER", "ADP", "POS", "TEAM", "GP", "MPG", "FG%", "FT%",
