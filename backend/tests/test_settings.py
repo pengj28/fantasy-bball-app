@@ -2,6 +2,8 @@
 every later edit, and the failure only surfaces mid-draft."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from backend.fbb.settings import (
@@ -80,3 +82,31 @@ def test_settings_snapshot_is_frozen():
 def test_from_dict_rejects_unknown_fields():
     with pytest.raises(ValueError, match="unknown settings field"):
         LeagueSettings.from_dict({"teams": 16, "bogus": 1})
+
+
+def test_tests_never_write_to_the_real_settings_file():
+    """Regression: a prior run of this suite left roster_spots=13 in the live config.
+
+    reset_settings() restored memory but not disk, so the file and the process
+    disagreed -- and the next real run silently loaded a 13-spot league. Settings now
+    persist on reset, and the suite is redirected to a temp path via FBB_SETTINGS_PATH.
+    """
+    import os
+    from pathlib import Path
+    from backend.fbb.settings import DATA_DIR, settings_path
+
+    assert os.environ.get("FBB_SETTINGS_PATH"), "conftest must redirect settings"
+    assert settings_path() != DATA_DIR / "settings.json"
+    update_settings(roster_spots=13, contributors=13)
+    assert not (DATA_DIR / "settings.json").exists() or \
+        __import__("json").loads((DATA_DIR / "settings.json").read_text())["roster_spots"] != 13
+
+
+def test_reset_persists_so_disk_and_memory_agree():
+    import json
+    from backend.fbb.settings import settings_path
+
+    update_settings(roster_spots=13, contributors=13)
+    reset_settings()
+    on_disk = json.loads(Path(settings_path()).read_text())
+    assert on_disk["roster_spots"] == get_settings().roster_spots == 9

@@ -12,13 +12,25 @@ Consumers therefore call `get_settings()` inside the function that needs a value
 from __future__ import annotations
 
 import json
+import os
 import threading
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Mapping
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-SETTINGS_PATH = DATA_DIR / "settings.json"
+
+
+def settings_path() -> Path:
+    """Where settings persist. Resolved at CALL time, like everything else here.
+
+    `FBB_SETTINGS_PATH` redirects it, which is what keeps the test suite from writing
+    to the real league config. That is not hypothetical tidiness: an earlier run of
+    these tests left `roster_spots: 13` in the live file, and nothing said so -- the
+    in-memory reset restored defaults while the file on disk kept the test's value.
+    """
+    override = os.environ.get("FBB_SETTINGS_PATH")
+    return Path(override) if override else DATA_DIR / "settings.json"
 
 MAIN_POSITIONS: tuple[str, ...] = ("PG", "SG", "SF", "PF", "C")
 
@@ -205,16 +217,23 @@ def settings_version() -> int:
 
 
 def _load_from_disk() -> LeagueSettings:
-    if SETTINGS_PATH.exists():
+    path = settings_path()
+    if path.exists():
         try:
-            loaded = LeagueSettings.from_dict(json.loads(SETTINGS_PATH.read_text()))
+            loaded = LeagueSettings.from_dict(json.loads(path.read_text()))
             loaded.validate()
             return loaded
         except (ValueError, json.JSONDecodeError) as exc:
             # Fall back to defaults rather than refusing to boot, but say so loudly --
             # silently drafting against the wrong league shape would be far worse.
-            print(f"WARNING: ignoring invalid {SETTINGS_PATH}: {exc}")
+            print(f"WARNING: ignoring invalid {path}: {exc}")
     return LeagueSettings()
+
+
+def _persist(settings: LeagueSettings) -> None:
+    path = settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings.to_dict(), indent=2))
 
 
 def update_settings(**changes) -> LeagueSettings:
@@ -250,17 +269,21 @@ def update_settings(**changes) -> LeagueSettings:
         candidate.validate()
         _current = candidate
         _version += 1
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        SETTINGS_PATH.write_text(json.dumps(candidate.to_dict(), indent=2))
+        _persist(candidate)
         return candidate
 
 
 def reset_settings(settings: LeagueSettings | None = None) -> LeagueSettings:
-    """Replace settings wholesale. Used by tests and by a 'restore defaults' button."""
+    """Replace settings wholesale. Used by tests and by a 'restore defaults' button.
+
+    Persists, so the file on disk and the value in memory can never disagree. An
+    in-memory-only reset is what let a test's value survive in the real config file.
+    """
     global _current, _version
     with _lock:
         candidate = settings or LeagueSettings()
         candidate.validate()
         _current = candidate
         _version += 1
+        _persist(candidate)
         return candidate

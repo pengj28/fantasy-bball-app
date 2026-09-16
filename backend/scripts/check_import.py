@@ -37,8 +37,9 @@ def main(argv: list[str]) -> int:
     path = Path(argv[1]) if len(argv) > 1 else _default_path()
     print(f"\nprojections: {path}\n" + "=" * 72)
 
+    skipped: list[str] = []
     try:
-        players = parse_projections(path)
+        players = parse_projections(path, skipped=skipped)
     except ProjectionSourceError as exc:
         print(f"{BAD}  {exc}")
         return 1
@@ -74,6 +75,10 @@ def main(argv: list[str]) -> int:
     else:
         print(f"{OK}  per-game averages confirmed (top scorer {peak.name} "
               f"{peak.pts} PPG)")
+
+    if skipped:
+        print(f"{OK}  dropped {len(skipped)} player(s) with no position eligibility "
+              f"(unrosterable): {', '.join(skipped)}")
 
     # -- positions -----------------------------------------------------------
     depth = Counter()

@@ -59,6 +59,12 @@ _MAKES_ATTEMPTS = re.compile(r"\(\s*([0-9]*\.?[0-9]+)\s*/\s*([0-9]*\.?[0-9]+)\s*
 #: ESPN writes `PG,SG`; the default provider writes `PF/C`. Accept either.
 _POSITION_SPLIT = re.compile(r"[,/]")
 
+#: A blank POS cell on a handful of deep-fringe players is normal in a full-depth
+#: export -- a two-way player at 8 MPG may have no eligibility assigned yet. Above this
+#: fraction it is not stragglers, it is a broken POS column (usually the wrong Pos & ADP
+#: provider), and that must fail loudly rather than quietly shrink the pool.
+MAX_BLANK_POSITION_FRACTION = 0.05
+
 #: The Show filter defaults to Top 30. A 30-row table parses perfectly and silently
 #: destroys every replacement level and therefore every price on the board.
 MIN_PLAYERS = 200
@@ -183,11 +189,17 @@ def _parse_makes_attempts(raw: str, *, field: str, player: str) -> tuple[float, 
     return float(match.group(1)), float(match.group(2))
 
 
-def parse_projections(path: str | Path) -> list[PlayerProjection]:
+def parse_projections(
+    path: str | Path, *, skipped: list[str] | None = None
+) -> list[PlayerProjection]:
     """Parse a saved Hashtag page into canonical projections.
 
     Person IDs are NOT assigned here -- identity resolution is a separate concern and
     lives in `identity.py`. Records come back with `person_id=0` as a placeholder.
+
+    Pass `skipped` to receive the names of players dropped for having no position
+    eligibility. They are genuinely unrosterable rather than mis-parsed, but dropping
+    anything silently is how a pool quietly shrinks, so the names stay available.
     """
     path = Path(path)
     if not path.exists():
@@ -222,6 +234,7 @@ def parse_projections(path: str | Path) -> list[PlayerProjection]:
 
     players: list[PlayerProjection] = []
     seen_names: set[str] = set()
+    no_position: list[str] = []
 
     for row in parser.rows[1:]:
         texts = [c.text for c in row]
@@ -257,10 +270,10 @@ def parse_projections(path: str | Path) -> list[PlayerProjection]:
             if tok.strip()
         )
         if not positions:
-            raise ProjectionSourceError(
-                f"no position tokens for {name!r} (cell: "
-                f"{texts[index['positions']]!r}). Set Pos & ADP to ESPN and re-save."
-            )
+            # Cannot fill any roster slot, so carrying them would only pollute the
+            # reference pool and the per-position replacement search.
+            no_position.append(name)
+            continue
 
         adp_raw = texts[optional["adp"]].strip() if "adp" in optional else ""
         players.append(
@@ -284,6 +297,17 @@ def parse_projections(path: str | Path) -> list[PlayerProjection]:
                 team=texts[optional["team"]].strip() if "team" in optional else None,
             )
         )
+
+    total = len(players) + len(no_position)
+    if total and len(no_position) / total > MAX_BLANK_POSITION_FRACTION:
+        raise ProjectionSourceError(
+            f"{len(no_position)} of {total} rows have an empty POS cell "
+            f"({100 * len(no_position) / total:.0f}%). That is a broken POS column, not "
+            f"stragglers -- set Pos & ADP to ESPN and re-save. "
+            f"Examples: {no_position[:5]}"
+        )
+    if skipped is not None:
+        skipped.extend(no_position)
 
     _assert_usable(players, path)
     return players

@@ -2,10 +2,19 @@
 the real (paywalled, gitignored) saved page."""
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
+
+# Redirect settings persistence BEFORE anything imports the settings module, so the
+# suite can never write to the real league config. A prior run left roster_spots=13
+# in backend/data/settings.json and nothing surfaced it.
+os.environ["FBB_SETTINGS_PATH"] = str(
+    Path(tempfile.mkdtemp(prefix="fbb-test-settings-")) / "settings.json"
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
