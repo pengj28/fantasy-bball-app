@@ -1,0 +1,53 @@
+# Working rules for this repo
+
+## Git: commit freely, never push
+
+**Claude commits. The human pushes.**
+
+- Commit automatically at any sensible checkpoint — a passing phase, a bug fix, a
+  verified finding. No need to ask first.
+- **Never run `git push`.** The human pushes from GitHub Desktop, and that is the only
+  way commits reach the remote.
+- Never run `git pull`, `git fetch`, or anything else that touches the remote either,
+  unless explicitly asked. Local history is Claude's; the remote is the human's.
+- Write real commit messages: what changed, and *why* — especially the reasoning behind
+  a non-obvious decision. This repo's history is part of its documentation.
+- End commit messages with `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`.
+
+Note: commits `de43a0d`, `d213a1c` and `c6f45ac` were pushed before this rule existed.
+
+## Never commit
+
+- `backend/data/hashtag_projections.html` — paid Patreon content, do not redistribute.
+- ESPN cookies (`SWID`, `espn_s2`), `.env`, any credential.
+- `backend/data/draft_log.jsonl`, `settings.json`, `overrides.json` — personal state.
+
+All of the above are gitignored. Verify with `git ls-files` before committing if a
+change touched `.gitignore`.
+
+## Settings are read at call time
+
+Never capture a league setting at import time. A module doing
+`TEAMS = get_settings().teams` at module scope bakes in whatever the config was at
+first import and silently ignores every later edit from the League Settings tab — a bug
+that only surfaces mid-draft. Call `get_settings()` inside the function that needs it.
+
+Tests must never write to `backend/data/settings.json`; `conftest.py` redirects
+persistence via `FBB_SETTINGS_PATH`. This has already caused one real bug where a test
+left `roster_spots: 13` in the live config.
+
+## Before trusting a new projections file
+
+```bash
+.venv/bin/python backend/scripts/check_import.py
+```
+
+A wrong page filter mostly still *parses* — that is the danger. See README for the
+required filter settings.
+
+## Constants have provenance
+
+`backend/fbb/constants.py` groups constants as FITTED / STRUCTURAL / GUESS. Do not
+"tune" a FITTED constant — there is a data fit behind it. Do not tune a GUESS constant
+against a small sample either; a prior sweep of every guess produced only confidence
+intervals straddling zero, so tuning them against noise is placebo.
