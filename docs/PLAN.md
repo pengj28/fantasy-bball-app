@@ -280,7 +280,7 @@ than "fixed", because §12 forbids tuning without the harness.
 
 ## Phase 4 — Punt ensemble ✅
 
-*Commit `TBD`. Spec §6.*
+*Commit `a0b3ed9`. Spec §6.*
 
 - [x] 9-strategy menu, single and double punts only
 - [x] Viability from three z-scored components: fit **0.70**, supply 0.15, contestedness
