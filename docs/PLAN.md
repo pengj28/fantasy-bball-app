@@ -231,7 +231,7 @@ is not.
 
 ## Phase 3 — Live layer, Model B ✅
 
-*Commit `TBD`. Spec §4.1–4.2, §5, §16.3.*
+*Commit `bd13493`. Spec §4.1–4.2, §5, §16.3.*
 
 - [x] Category win probability via vectorised `scipy.special.ndtr`; `var == 0` → 0.5;
       sign flipped for TO at a named step
