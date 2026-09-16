@@ -17,8 +17,10 @@ papers explicitly leave as future work. `REBUILD_PROMPT.md` is the specification
 [`docs/PLAN.md`](docs/PLAN.md) is the build plan — project rules, what is done, what is
 left, and where this build deliberately departs from the spec.
 
-**Build state: the static layer works, the live layer does not exist yet.** The board
-prices every player pre-draft, but there is nothing to run in a browser — see the plan.
+**Build state: the engine is complete through pricing; there is no UI yet.** The board
+prices every player live — market price, personal max bid, punt standings, fit-delta and
+bargain highlights — but nothing runs in a browser, and one measured weakness in the
+max-bid curve is documented in the plan. See [`docs/PLAN.md`](docs/PLAN.md).
 
 [arXiv:2307.02188]: https://arxiv.org/abs/2307.02188
 [arXiv:2409.09884]: https://arxiv.org/abs/2409.09884
@@ -82,6 +84,22 @@ It also prints each category's week-to-week noise as denominator inflation over 
 Z-score. If any category shows ~1.00 there, units have slipped somewhere and the
 G-scores have silently collapsed into Z-scores.
 
+## Checking the live board
+
+Phases 3-5 add everything that depends on draft state. The third check script prices the
+whole board for your seat and reports the reference shape:
+
+```bash
+.venv/bin/python backend/scripts/check_bids.py
+```
+
+It verifies that fit delta is exactly zero before the first pick, that the inflation
+ticker reads 0%, and that the `+$1` opponent-ceiling artifact is never highlighted as a
+bargain. It also prints the **noise floor of the willingness-to-pay curve**, measured on
+candidates who cannot affect your lineup and whose curves must therefore be identical.
+That floor is currently large relative to the signal — read it before trusting any single
+max bid, and see the Phase 5 section of the plan for what is known about why.
+
 ## Tests
 
 ```bash
@@ -98,14 +116,14 @@ backend/fbb/
   constants.py      built    constants by provenance: fitted / structural / guess
   settings.py       built    runtime-mutable league config, read at call time
   projections/      built    source adapters, identity resolution, overrides, pool
-  model/            partial  variance + G-scores built; win prob, objective,
-                             punt layer are phases 3-4
-  pricing/          partial  replacement, VOR, exchange rate, market price built;
-                             additive-lambda bids and max bid are phase 5
-  league/           empty    event-sourced draft log, roster derivation, matching
+  model/            built    variance, G-scores, win prob, Poisson-binomial objective,
+                             imputation, marginal value, punt ensemble
+  pricing/          built    replacement, VOR, both exchange rates, market price,
+                             additive-lambda opponent bids, the WTP curve, highlighting
+  league/           built    event-sourced draft log, roster derivation, matching
   api/              empty    FastAPI snapshot + mutation endpoints
 frontend/           empty    Vite + React
-backend/scripts/    built    check_import.py, check_board.py
+backend/scripts/    built    check_import.py, check_board.py, check_bids.py
 ```
 
 ## Notes

@@ -76,12 +76,12 @@ invisible to unit tests and to reading the formulas. Current state:
 | 11 | Durability linear in **both** layers | ✅ Phase 1 |
 | 1 | Fit-delta baseline must be the NEUTRAL fully-imputed state | ✅ Phase 3 |
 | 2 | Marginal value vs an *empty slot* is the wrong counterfactual | ✅ Phase 3 |
-| 3 | Zero real picks ≠ zero willingness to pay | ⬜ Phase 5 |
-| 4 | The 0/0 fit ratio — pool λ globally, never per-player | ⬜ Phase 5 |
+| 3 | Zero real picks ≠ zero willingness to pay | ⚠️ Phase 5 — see below |
+| 4 | The 0/0 fit ratio — pool λ globally, never per-player | ✅ Phase 5 |
 | 5 | Punt marginals deflate the blend's scale — slope-normalise | ✅ Phase 4 |
 | 6 | Current-roster punt fit is mathematically anti-punt | ✅ Phase 4 |
-| 13 | The WTP curve is not smooth — don't bisect it | ⬜ Phase 5 |
-| 14 | The `+$1` bargain artifact | ⬜ Phase 5 |
+| 13 | The WTP curve is not smooth — don't bisect it | ✅ Phase 5 |
+| 14 | The `+$1` bargain artifact | ✅ Phase 5 |
 
 Plus two invariants this build established that the spec states only implicitly:
 
@@ -97,7 +97,8 @@ Plus two invariants this build established that the spec states only implicitly:
 
 - **Eyeball the board after every structural change.** Three of this system's worst bugs
   were invisible to unit tests and obvious within 30 seconds of looking at real output.
-  `check_import.py` for the pool, `check_board.py` for the prices.
+  `check_import.py` for the pool, `check_board.py` for the prices, `check_bids.py`
+  for the live board and the WTP noise floor.
 - **Stand up the harness before tuning anything.** A knob sweep has already been run and
   produced nothing: every 95% CI straddled zero at N=10/config. **Tuning constants
   against under-powered noise is indistinguishable from placebo.**
@@ -117,14 +118,14 @@ Plus two invariants this build established that the spec states only implicitly:
 | 2 | Draft state & position rules | §9.1, §10 | ✅ done |
 | 3 | Live layer (Model B) | §16.3, §4.1–4.2, §5 | ✅ done |
 | 4 | Punt ensemble | §6 | ✅ done |
-| 5 | Bids & highlighting | §7.3, §8 | ⬜ |
+| 5 | Bids & highlighting | §7.3, §8 | ✅ built, one finding open |
 | 6 | API | §9.2–9.3, §15 | ⬜ |
 | 7 | Frontend | §9.5, §15 | ⬜ |
 | 8 | Self-play harness | §16.4, §13.2–13.3 | ⬜ |
 | 9 | The open problem | §16.5, §12 | ⬜ |
 
-**222 tests passing.** Nothing is runnable in a browser yet — `frontend/` is empty and
-`backend/fbb/api/` has no app in it. The only interfaces today are the two CLI scripts.
+**256 tests passing.** Nothing is runnable in a browser yet — `frontend/` is empty and
+`backend/fbb/api/` has no app in it. The only interfaces today are the three CLI scripts.
 
 ---
 
@@ -326,26 +327,93 @@ that TOV's G-score correlates strongly negatively with the sum of every other ca
 high-usage ones who also turn it over. It is also precisely why `VIABILITY_FIT_WEIGHT`
 keeps the two roster-agnostic components from outvoting roster fit.
 
-## Phase 5 — Bids & highlighting ⬜
+## Phase 5 — Bids & highlighting ✅ built, with one finding open
 
-*Spec §7.3, §8.*
+*Commit `PENDING`. Spec §7.3, §8.*
 
-- [ ] **Opponent bids — additive λ**, pooled **globally**, never per-player
-- [ ] **Your own bid — price-aware WTP curve**, max bid = where it crosses zero
-- [ ] Re-impute **only your own team** at `budget − P` per trial price
-- [ ] **Fixed 9-point grid + isotonic regression**, then interpolate the crossing. **Do
-      not bisect** — the curve hops at value-tier boundaries where a different real
-      stand-in swaps in, and bisection returns $0 for obviously valuable players
-- [ ] Run the lookahead for your seat only
-- [ ] Two caps: budget feasibility, and opponent-budget ceiling
-- [ ] **Fit delta** (⭐) and **market bargain** (green) as two separate signals, never blended
-- [ ] Bargain threshold **≥ $3**, not > $0 — the ceiling hands back a `+$1` artifact on
-      ~every player you out-value
-- [ ] Star threshold = 90th percentile of positive fit deltas among **visible** rows
-- [ ] UI must say **walk-away price, not a bidding policy**
+- [x] **Opponent bids — additive λ**, pooled **globally**, never per-player
+- [x] Opponents priced as the build they are **inferred** to be drafting, each rescaled
+      to the Balanced scale at their own roster (landmine 5, applied per team — an
+      inferred punter would otherwise read as a soft bidder for structural reasons)
+- [x] **Your own bid — price-aware WTP curve**, max bid = where it crosses zero
+- [x] Re-impute **only your own team** at `budget − P` per trial price
+- [x] **Fixed 9-point grid + isotonic regression** (PAVA), then interpolate the crossing
+- [x] Run the lookahead for your seat only, and only over the rosterable tier
+- [x] Two caps: budget feasibility, and opponent-budget ceiling
+- [x] **Fit delta** (⭐) and **market bargain** (green) as two separate signals
+- [x] Bargain threshold **≥ $3**, not > $0
+- [x] Star threshold = 90th percentile of positive fit deltas among **visible** rows
+- [x] The live exchange rate and the inflation ticker (§7.2's second rate, which phase 1
+      left unbuilt — imputation still converts with the frozen one)
+- [x] `check_bids.py`
 
-**Generation 1 is forbidden.** Multiplicative fit (`market × mv_you / mv_avg`) is
-ill-conditioned: it priced Steph Curry's max bid at $5 against a $45 market.
+**Generation 1 stayed forbidden.** `test_a_substitutable_player_bids_market_however_small_the_marginals`
+pins the reason: at marginals of 1e-4, 1e-1 and 1e-8 alike, a team whose marginal equals
+the board average bids *exactly* market. That is the regime where the multiplicative form
+priced Curry at $5 against a $45 market.
+
+**CHECKPOINT MET: fit delta is still exactly `0.0` at pick 0**, now routed through nine
+strategies, nine slope normalisations and an annealed softmax. It stays bitwise zero
+because both sides of the subtraction take the *same* weights, so the phase 3 identity
+survives the blend rather than being re-established by luck.
+
+**Landmine 14, counted rather than assumed.** At pick 0 exactly **1 of 145** rows sits at
+the ceiling's `+$1`, and **0** rows are tinted green. The $3 threshold is doing visible
+work.
+
+**Landmine 13, demonstrated both ways.** A hopped curve is run through bisection and
+through grid+isotonic side by side. Bisection samples the midpoint, believes it, and
+never looks right of it again; on the shape this board actually produces — a slightly
+negative $0 sample followed by strongly positive ones — bisection returns **$0** for a
+player worth most of the budget, while the isotonic fit pools that one sample and keeps
+the crossing above $100.
+
+### The finding: the WTP curve's noise floor is larger than its signal
+
+This is the honest state of the phase, and it is measured, not suspected.
+
+| Quantity, at pick 0 on the real pool | Value |
+|---|---|
+| Raw curves that are **not** already non-increasing | **145 of 145** |
+| Rosterable rows whose max bid collapses to **$0** | **118 of 145** |
+| `wtp($0)` over candidates who **cannot** crack the lineup | mean −0.032, sd 0.013 |
+| `wtp($0)` over candidates who **can** | median −0.015, max +0.174 |
+| `max_bid − market_price` across the 145 | mean **−$15**, median −$13 |
+
+A candidate who cannot crack the top 7 has no effect on the lineup, so every one of them
+should return the *same* number — whatever having one fewer slot to fill is worth. They
+do not: they spread over a band of ±0.013 and sit systematically **negative**, when
+buying a free player who also enriches every remaining slot should be positive.
+
+**Mechanism, as far as it has been traced.** The hops are not random and not per-player:
+every candidate's curve bends at the *same* grid indices, because the stand-in set is a
+function of the budget, not of the candidate. Two contributors are identified:
+
+1. **A discrete stand-in swap**, exactly as §7.3 describes. At $96 the imputed roster
+   holds a gp-25 player whose static baseline (0.21) earns him a lineup spot he cannot
+   repay in live production; by $120 the price tier has dropped below him and healthy
+   70–80 GP players replace him, so **win probability rises as roster baseline falls**.
+2. **A selection-slack asymmetry.** The base fills 9 slots and contributes its best 7,
+   discarding 2. Any priced alternative fills 8 and contributes 7, discarding 1. The base
+   therefore gets more chances to discard a badly-balanced stand-in, and measures better
+   for a reason that has nothing to do with the candidate. This one is inferred from the
+   sign and the size, not proven.
+
+Symmetry at pick 0 is *not* the whole explanation: with the base objective pushed to
+0.408 by 45 opponent picks, 80 of 82 inert candidates are still negative (mean −0.021).
+
+**What was deliberately not done.** No constant was tuned and no formula was bent to make
+the board look better — rule D and the hard rule below both forbid it, and §12 records
+that the last sweep produced nothing but CIs straddling zero. §12 already ranks "the
+9-point grid, never validated as sufficient" as suspect #1 for why the engine loses; this
+is the first direct measurement of that suspicion, and it belongs to phase 9 with a
+harness to judge a fix by, not to phase 5 on intuition.
+
+**Landmine 3 is closed in the mechanism the spec names, and recurs through another.** The
+opponent-budget **ceiling** is healthy: at pick 0 it reads market + $1 for every row, not
+the collapse that once capped Curry at $5. But Curry's *own* max bid comes out $0.00 —
+the same symptom arriving through generation 3's crossing rather than generation 1's
+ratio. Ticking the box would be dishonest, hence ⚠️ in the table above.
 
 ## Phase 6 — API ⬜
 
@@ -417,8 +485,16 @@ like *"occasionally drafts a genuinely bad roster"*, not *"reliably slightly wor
 - [ ] Diagnose the **mechanism** before changing pricing
 - [ ] Form a hypothesis, test it cheaply, *then* decide scoped patch vs redesign
 
+**Phase 5 turned suspect #1 from a suspicion into a measurement.** The WTP curve's noise
+floor exceeds its signal for roughly 80% of the rosterable board: 118 of 145 max bids
+collapse to $0, all 145 raw curves are non-monotone, and candidates who cannot affect the
+lineup at all — whose curves must be identical — spread over ±0.013 and sit systematically
+negative. Two mechanisms are traced in the Phase 5 section: a discrete stand-in swap at
+value-tier boundaries, and a selection-slack asymmetry between filling 9 slots and filling
+8. Start here, with the harness in place to judge a fix.
+
 Suspects, as ranked before the regression was confirmed: (1) the 9-point WTP grid, never
-validated as sufficient; (2) harness bot realism interacting with walk-away semantics;
+validated as sufficient — **now measured, see above**; (2) harness bot realism interacting with walk-away semantics;
 (3) category correlations — measured at ~±0.02–0.03, real but small, ranked *below*
 fixing marginal distributions; (4) the first-order slope-normalisation proxy; (5) the
 bimodality itself, suggesting a *tail* pathology — diagnose the tail, don't average it away.

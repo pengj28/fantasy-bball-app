@@ -124,7 +124,7 @@ def objective_for(
     )
 
     weights = opponent_weights(np.array([o.strength for o in opponents]))
-    masks = _exclusion_masks(excluded, layout.categories)
+    masks = exclusion_masks(excluded, layout.categories)
     return np.array([
         float((matchup_win_probability(p, mask) * weights).sum()) for mask in masks
     ])
@@ -149,7 +149,7 @@ def marginal_values(
     layout = live_contributions(board)
     projection = projection or project_rosters(board, state)
     candidates = tuple(candidates)
-    masks = _exclusion_masks(excluded, layout.categories)
+    masks = exclusion_masks(excluded, layout.categories)
 
     opponents = projection.opponents_of(team)
     # An empty candidate list is NOT short-circuited: the base objective is a real
@@ -286,7 +286,7 @@ def fit_delta(
     return live.values - neutral.values
 
 
-def _exclusion_masks(
+def exclusion_masks(
     excluded: Sequence[Sequence[str]], categories: Sequence[str]
 ) -> list[np.ndarray | None]:
     masks: list[np.ndarray | None] = []

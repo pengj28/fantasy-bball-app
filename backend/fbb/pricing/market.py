@@ -103,3 +103,30 @@ def predraft_rate(vor: np.ndarray) -> ExchangeRate:
         unfilled_slots=settings.total_roster_spots,
         remaining_vor=positive_vor_total(vor),
     )
+
+
+def live_rate(board, state) -> ExchangeRate:
+    """The rate the board is priced with RIGHT NOW: what the room has left, over what
+    is left to buy.
+
+    Only the numerator and the denominator move. Replacement levels -- and therefore
+    every player's VOR -- are static, so this is the whole of the inflation model: after
+    each purchase the money and the talent both shrink, and the rate re-solves itself.
+
+    `board.frozen_rate` is the other half of section 7.2's pair and is NOT
+    interchangeable with this one. Imputation converts with the frozen rate forever,
+    because using this one there would be circular: this rate needs remaining VOR, which
+    needs to know who is imputed onto which roster, which needs a rate.
+    """
+    index_by_id = board.scored.index_by_id()
+    drafted = [
+        index_by_id[pid] for pid in state.drafted_ids if pid in index_by_id
+    ]
+    undrafted = np.ones(len(board.scored), dtype=bool)
+    undrafted[drafted] = False
+
+    return exchange_rate(
+        remaining_budget=float(state.total_budget_remaining),
+        unfilled_slots=state.unfilled_slots,
+        remaining_vor=positive_vor_total(board.replacement.vor[undrafted]),
+    )

@@ -158,7 +158,7 @@ def punt_ensemble(
         excluded=[s.punts for s in active], projection=projection,
     )
 
-    normalization = _slope_normalization(board, projection, team, active)
+    normalization = slope_normalization(board, projection, team, active)
     normalized = result.values * normalization[:, None]
 
     fit = np.array([
@@ -396,7 +396,7 @@ def _opponent_contestedness(
 
 # -- slope normalisation (landmine 5) ------------------------------------------
 
-def _slope_normalization(
+def slope_normalization(
     board, projection: Projection, team: str, menu: Sequence[Strategy]
 ) -> np.ndarray:
     """(n_strategies,) Balanced slope / strategy slope, at your CURRENT projected roster.

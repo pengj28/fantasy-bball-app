@@ -75,23 +75,80 @@ class Projection:
         return tuple(t for name, t in self.teams.items() if name != team)
 
 
-def project_rosters(board, state: DraftState) -> Projection:
-    """Fill every team's empty slots with budget-appropriate real undrafted players."""
-    settings = get_settings()
-    players = board.pool.players
-    index_by_id = board.scored.index_by_id()
-    baseline = board.scored.baseline_value
-    price = board.market_price
+@dataclass(frozen=True)
+class AvailablePool:
+    """Undrafted players, sorted ascending by FROZEN price, for the bisect search.
 
-    drafted = {
-        index_by_id[pid] for pid in state.drafted_ids if pid in index_by_id
-    }
-    # Value-sorted undrafted list, ascending by FROZEN price, for the bisect below.
-    available = sorted(
-        (i for i in range(len(players)) if i not in drafted),
+    Built once per draft state and handed to every `project_team` call. The
+    willingness-to-pay lookahead re-imputes one team ~1,300 times per refresh (a
+    candidate x price grid), and re-sorting the pool inside each of those would be the
+    whole cost of the phase.
+    """
+
+    indices: tuple[int, ...]
+    prices: tuple[float, ...]
+
+
+def available_pool(board, state: DraftState) -> AvailablePool:
+    index_by_id = board.scored.index_by_id()
+    price = board.market_price
+    drafted = {index_by_id[pid] for pid in state.drafted_ids if pid in index_by_id}
+    order = sorted(
+        (i for i in range(len(board.pool.players)) if i not in drafted),
         key=lambda i: (price[i], i),
     )
-    available_prices = [price[i] for i in available]
+    return AvailablePool(
+        indices=tuple(order), prices=tuple(float(price[i]) for i in order)
+    )
+
+
+def project_team(
+    board,
+    *,
+    name: str,
+    real: Sequence[int],
+    unfilled: int,
+    budget_remaining: float,
+    pool: AvailablePool,
+) -> ProjectedTeam:
+    """Complete ONE team's roster. The unit of work; `project_rosters` is a loop.
+
+    Exposed because imputation is per-team independent, which is what lets the
+    willingness-to-pay curve ask "what would my roster look like if I bought C at $P"
+    by re-imputing a single team at `budget - P` while every opponent stays put. That
+    independence is stated in this module's docstring as a property of the design; this
+    function is where phase 5 spends it.
+
+    `real` is taken as given, so a caller can hand in "my actual picks plus the
+    candidate". Anyone in `real` is automatically excluded from being drawn as their own
+    stand-in, because `_impute_slots` treats the existing roster as taken.
+    """
+    settings = get_settings()
+    standins = _impute_slots(
+        real=real,
+        unfilled=unfilled,
+        budget_remaining=budget_remaining,
+        min_bid=settings.min_bid,
+        players=board.pool.players,
+        price=board.market_price,
+        available=pool.indices,
+        available_prices=pool.prices,
+    )
+    baseline = board.scored.baseline_value
+    full = tuple(real) + standins
+    return ProjectedTeam(
+        name=name,
+        real=tuple(real),
+        standins=standins,
+        lineup=top_contributors(full, baseline, settings.contributors),
+        strength=float(baseline[list(full)].sum()) if full else 0.0,
+    )
+
+
+def project_rosters(board, state: DraftState) -> Projection:
+    """Fill every team's empty slots with budget-appropriate real undrafted players."""
+    index_by_id = board.scored.index_by_id()
+    pool = available_pool(board, state)
 
     teams: dict[str, ProjectedTeam] = {}
     for name, roster in state.teams.items():
@@ -99,24 +156,13 @@ def project_rosters(board, state: DraftState) -> Projection:
             index_by_id[p.person_id] for p in roster.purchases
             if p.person_id in index_by_id
         )
-        standins = _impute_slots(
+        teams[name] = project_team(
+            board,
+            name=name,
             real=real,
             unfilled=roster.unfilled,
             budget_remaining=roster.budget_remaining,
-            min_bid=settings.min_bid,
-            players=players,
-            price=price,
-            available=available,
-            available_prices=available_prices,
-        )
-        full = real + standins
-        lineup = top_contributors(full, baseline, settings.contributors)
-        teams[name] = ProjectedTeam(
-            name=name,
-            real=real,
-            standins=standins,
-            lineup=lineup,
-            strength=float(baseline[list(full)].sum()) if full else 0.0,
+            pool=pool,
         )
     return Projection(teams=teams)
 
@@ -125,7 +171,7 @@ def _impute_slots(
     *,
     real: Sequence[int],
     unfilled: int,
-    budget_remaining: int,
+    budget_remaining: float,
     min_bid: int,
     players,
     price: np.ndarray,
