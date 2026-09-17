@@ -3,13 +3,13 @@
 A local, single-user tool for a 16-team, $200 auction, 9-category **Head-to-Head Most
 Categories** league. Five tabs:
 
-| Tab | What it does |
-|---|---|
-| **My Team** | Roster, projected stats, category strengths, position coverage |
-| **Draft Helper** | Live auction pricing — market price, personal max bid, punt standings |
-| **League Board** | All-pairs matchup win probabilities across every team |
-| **Trade Analyzer** | How a proposed trade moves the league board |
-| **League Settings** | Team count, roster spots, budget, position rules — all live-editable |
+| Tab | What it does | State |
+|---|---|---|
+| **Draft Helper** | Live auction pricing — market price, walk-away bid, punt standings | built |
+| **League Settings** | Team count, roster spots, budget, position rules — live-editable | built |
+| **My Team** | Roster, projected stats, category strengths, position coverage | folded into the draft helper's sidebar — switching tabs mid-auction is the one thing you cannot afford |
+| **League Board** | All-pairs matchup win probabilities across every team | not built (post-draft) |
+| **Trade Analyzer** | How a proposed trade moves the league board | not built (post-draft) |
 
 The modelling rests on Rosenof's G-score ([arXiv:2307.02188]) and H-score
 ([arXiv:2409.09884]) papers, extended with a per-player weekly variance model that the
@@ -17,10 +17,12 @@ papers explicitly leave as future work. `REBUILD_PROMPT.md` is the specification
 [`docs/PLAN.md`](docs/PLAN.md) is the build plan — project rules, what is done, what is
 left, and where this build deliberately departs from the spec.
 
-**Build state: the backend is complete and serves over localhost REST; the UI is next.**
-The board prices every player live — market price, personal max bid, punt standings,
-fit-delta and bargain highlights — and one measured weakness in the max-bid curve is
-documented in the plan. See [`docs/PLAN.md`](docs/PLAN.md).
+**Build state: usable. One command, one URL, keyboard-driven live entry.** The board
+prices every player live — market price, walk-away bid, punt standings, fit-delta and
+bargain highlights. What is *not* settled is how much to trust the walk-away number: it
+has a measured weakness documented in the plan, which is why the UI leads with market
+price and says so on screen. Still to come: the self-play harness (Phase 8) and the open
+problem it exists to attack (Phase 9). See [`docs/PLAN.md`](docs/PLAN.md).
 
 [arXiv:2307.02188]: https://arxiv.org/abs/2307.02188
 [arXiv:2409.09884]: https://arxiv.org/abs/2409.09884
@@ -100,7 +102,35 @@ candidates who cannot affect your lineup and whose curves must therefore be iden
 That floor is currently large relative to the signal — read it before trusting any single
 max bid, and see the Phase 5 section of the plan for what is known about why.
 
-## Running the API
+## Running it
+
+Build the frontend once, then everything is one process on one port:
+
+```bash
+cd frontend && npm install && npm run build && cd ..
+.venv/bin/python -m uvicorn backend.fbb.api.app:app --port 8000
+```
+
+Open <http://localhost:8000>. FastAPI mounts `frontend/dist` at `/` when it exists —
+mounted last, so it can never shadow an `/api` route. Draft day needs one command
+deliberately: a dev server that has to be started alongside the backend is one more
+thing that can break at the moment it matters.
+
+For frontend work, run Vite instead and let it proxy the API:
+
+```bash
+.venv/bin/python -m uvicorn backend.fbb.api.app:app --reload --port 8000   # one shell
+cd frontend && npm run dev                                                 # another
+```
+
+**Live entry is keyboard-first**, because falling behind the room makes every number on
+screen stale. Type 2+ characters of a name, arrow to the row, Enter stages the player and
+moves the cursor to the price, type the price, Enter records it. `/` refocuses search from
+anywhere, `⌘Z`/`Ctrl-Z` undoes. Clicking any board row stages that player. Typeahead is
+accent-folded on both sides, so `sengun` finds *Alperen Sengün* and `jokić` finds the
+pool's bare *Nikola Jokic*.
+
+### The API
 
 ```bash
 .venv/bin/python -m uvicorn backend.fbb.api.app:app --reload --port 8000
@@ -129,8 +159,12 @@ copy than any code the API could invent.
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest backend/tests/ -q
+.venv/bin/python -m pytest backend/tests/ -q   # 281 tests
+cd frontend && npm test                        # 7 tests, node's built-in runner
 ```
+
+The frontend tests cover accent folding against real pool spellings, which is the one
+piece of frontend logic that is a correctness problem rather than a layout problem.
 
 ## Layout
 
@@ -148,7 +182,8 @@ backend/fbb/
                              additive-lambda opponent bids, the WTP curve, highlighting
   league/           built    event-sourced draft log, roster derivation, matching
   api/              built    one snapshot endpoint, mutations, strengths panel
-frontend/           empty    Vite + React
+frontend/           partial  Vite + React: draft helper and settings built;
+                             three post-draft tabs not started
 backend/scripts/    built    check_import.py, check_board.py, check_bids.py
 ```
 

@@ -1,0 +1,45 @@
+// The thin fetch layer. Section 15: component state plus this, no state library.
+//
+// Every mutation returns the FULL snapshot, so the caller's job is always the same --
+// hand the result to setState and let one render happen. That is the whole reason
+// there is no realtime layer: submit, re-derive, re-render.
+
+const BASE = '/api'
+
+async function call(path, options) {
+  const response = await fetch(BASE + path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...options,
+  })
+  if (!response.ok) {
+    // Domain errors arrive as their own sentence -- "Me cannot bid $999: $100 left
+    // with 8 spots to fill..." -- which is what we want on screen verbatim.
+    let detail = `${response.status} ${response.statusText}`
+    try {
+      const body = await response.json()
+      if (body && body.detail) detail = body.detail
+    } catch {
+      /* a non-JSON failure keeps the status line */
+    }
+    throw new Error(detail)
+  }
+  return response.json()
+}
+
+const post = (path, body) =>
+  call(path, { method: 'POST', body: JSON.stringify(body || {}) })
+
+export const getSnapshot = (locked = []) =>
+  call(`/snapshot?locked=${encodeURIComponent(locked.join(','))}`)
+
+export const purchase = (person_id, team, price) =>
+  post('/purchase', { person_id, team, price })
+
+export const preview = (person_id, team, price) =>
+  post('/preview', { person_id, team, price })
+
+export const undo = () => post('/undo')
+export const editPick = (body) => post('/edit', body)
+export const deletePick = (event_id) => post('/delete', { event_id })
+export const saveSettings = (changes) => post('/settings', changes)
+export const exportLog = () => call('/export')

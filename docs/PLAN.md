@@ -120,12 +120,12 @@ Plus two invariants this build established that the spec states only implicitly:
 | 4 | Punt ensemble | §6 | ✅ done |
 | 5 | Bids & highlighting | §7.3, §8 | ✅ built, one finding open |
 | 6 | API | §9.2–9.3, §15 | ✅ done |
-| 7 | Frontend | §9.5, §15 | ⬜ |
+| 7 | Frontend | §9.5, §15 | ✅ draft helper; 3 tabs deferred |
 | 8 | Self-play harness | §16.4, §13.2–13.3 | ⬜ |
 | 9 | The open problem | §16.5, §12 | ⬜ |
 
-**281 tests passing.** The backend is complete and serves over localhost REST; `frontend/`
-is still empty, so the interfaces today are three CLI scripts and the API.
+**281 backend tests + 7 frontend tests passing.** The tool is usable: one command, one
+URL, keyboard-driven live entry. Three of the five planned tabs are not built.
 
 ---
 
@@ -460,23 +460,84 @@ caching a preview would be *correct* — but the memo is one slot deep, so a pre
 evict the real board and make the next genuine read pay full price, mid-auction. Two tests
 pin that it touches neither the log nor the cache.
 
-## Phase 7 — Frontend ⬜
+## Phase 7 — Frontend ✅ the draft helper; three tabs deferred
 
-*Spec §9.5, §15. Plain JS/JSX, no TypeScript, no state library.*
+*Commit `PENDING`. Spec §9.5, §15. Plain JS/JSX, no TypeScript, no state library.*
 
-Five tabs: My Team, Draft Helper, League Board, Trade Analyzer, League Settings.
+**Draft day needs one command and one URL.** `npm run build` emits `frontend/dist`, which
+the FastAPI app mounts at `/` when it exists — mounted last, so it can never shadow an
+`/api` route. A dev server that has to be started alongside the backend is one more thing
+that can break at the moment it matters; the spec's own rule about the ESPN feed
+(accelerator, never a dependency) applies to build steps too. `npm run dev` still proxies
+`/api` for development.
 
-- [ ] **Live entry is load-bearing, not polish** — you must never fall behind the room
-- [ ] Typeahead on 2–3 chars with **accent-folded matching on both sides** ("jokic" must
-      match "Nikola Jokić" — a guaranteed mid-auction fumble otherwise)
-- [ ] Team selector defaulting to the nominating team, price field, one-key confirm,
-      prominent hotkey undo
-- [ ] **Clicking a board row stages that player into the entry slot**
-- [ ] Recent-picks list with edit/delete; my-roster strip; position filter chips
-- [ ] Default board filter to VOR > 0 (~144 rows, not 428)
-- [ ] Board shows **raw per-game stats**, not z-scores — z-scores mean nothing to a human
-      scanning mid-auction
-- [ ] ESPN feed auto-ingest is an **optional accelerator, never a dependency**
+```bash
+cd frontend && npm install && npm run build
+.venv/bin/python -m uvicorn backend.fbb.api.app:app --port 8000
+```
+
+### Built
+
+- [x] **Live entry, keyboard-first** — type 2+ chars → arrows → Enter stages → price →
+      Enter records. Enter on a suggestion moves focus to the price field by itself, so
+      the whole purchase is one uninterrupted run of keystrokes. `/` refocuses search
+      from anywhere.
+- [x] **Accent-folded typeahead, both directions** — `src/fold.js` mirrors
+      `identity.py::normalize_name`, minus the suffix stripping (a human typing "jr"
+      means it as a search term). Verified against real pool spellings: `sengun` →
+      *Alperen Sengün*, `schroder` → *Dennis Schröder*, `krejci` → *Vít Krejcí*, and the
+      direction that is easy to forget — `jokić` → the pool's bare *Nikola Jokic*.
+- [x] **Clicking a board row stages that player**, killing the see-them-then-retype loop
+- [x] Prominent hotkey undo (`⌘Z`/`Ctrl-Z`) plus a header button
+- [x] Recent-picks list with **edit and delete** — the backend supports edit-any, and
+      without UI a mis-typed price three picks back costs the three good entries after it
+- [x] My-roster strip: budget, slots, max single bid, uncovered positions, centre-cap warning
+- [x] Position filter chips, a board filter, and **VOR > 0 on by default** (144 rows, not 428)
+- [x] **Raw per-game stats on the board**, never z-scores
+- [x] ⭐ and green tint as **two separate signals**, never collapsed into one number
+- [x] Per-strategy chips, strategy standings with a click-to-lock punt filter
+- [x] Category-strengths panel with a midline at even money
+- [x] What-if preview with a banner saying the view is hypothetical and was not recorded
+- [x] League settings modal
+- [x] **"Walk-away price, not a bidding policy"** stated in the UI, as §7.3 requires — and
+      when most WTP curves are not cleanly declining the footer says so and tells the
+      reader to lead with market price. Phase 5's finding is surfaced, not buried.
+
+### Deliberately not built
+
+- **My Team, League Board and Trade Analyzer tabs.** The roster, budget, coverage and
+  strengths that "My Team" would hold are in the draft-helper sidebar instead, because
+  switching tabs mid-auction is the one thing you cannot afford to do. All-pairs matchup
+  probabilities and the trade analyser are post-draft tools and need no draft-day deadline.
+- **ESPN feed auto-ingest.** §9.5 calls it an optional accelerator and forbids it being a
+  dependency. Manual entry is the mandatory core and it is done.
+- **Team selector defaulting to the nominating team.** Nomination order is not tracked
+  anywhere in the system, so there is nothing to default to. It is a plain selector.
+
+### Verified in a real browser, not just by tests
+
+Driven end to end with Playwright against the built bundle: typing `sengun` surfaced
+*Alperen Sengün*, Enter staged him and moved the cursor to price, `26` + Enter recorded
+the purchase, and the whole screen re-derived — budget $200 → $174, slots 9 → 8, max bid
+$192 → $167, C dropped off the uncovered list.
+
+**The strengths panel moves with the right sign per category.** After buying Şengün, REB
+went to 76% and BLK to 64% while FT% and 3PM fell to 32% — which is exactly his profile,
+not merely a number that changed.
+
+**Three bugs the browser caught that no test would have.**
+
+1. The entry row was a flex row of five controls in a 300px column, and the player
+   search collapsed to **18px** — unusable, at exactly the moment that field is the
+   entire point of the screen. Now wraps, search gets a full row.
+2. The FT% strength bar rendered **red at "50%"** before the first pick. The number is
+   `0.4999999999999981`: the synthetic opponent is a weighted sum of identical rows,
+   which is not bitwise identical to the row itself, and a percentage category divides
+   that residue by summed attempts. Eight bars come back exactly 0.5 and the ninth does
+   not. Telling the reader they are losing free throws when every team is identical is
+   the same failure `safe_zscore` was written for in Phase 4, one layer up, so the fix is
+   the same shape: a named tolerance, drawn neutral inside it.
+3. A `/favicon.ico` 404 on every load, now an inline SVG.
 
 ## Phase 8 — Self-play harness ⬜
 

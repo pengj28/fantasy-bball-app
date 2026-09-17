@@ -17,10 +17,12 @@ later. Gaps are surfaced in the snapshot's `uncovered_positions`; they never blo
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Sequence
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ..league.events import DraftLogError, get_draft_log
@@ -207,3 +209,18 @@ def import_log(body: ImportBody, team: str | None = None) -> dict:
 def health() -> dict:
     board = static_board()
     return {"ok": True, "players": len(board.scored)}
+
+
+# -- the built frontend --------------------------------------------------------
+# Mounted LAST so it can never shadow an /api route. When `frontend/dist` exists,
+# draft day is one process and one URL: `uvicorn backend.fbb.api.app:app`, then open
+# the port. A dev server that has to be started alongside the backend is one more
+# thing that can be broken at the moment it matters, and the spec's own rule about
+# the ESPN feed -- an accelerator, never a dependency -- applies to build steps too.
+#
+# During development `npm run dev` proxies /api here instead, and this mount is simply
+# absent until someone runs `npm run build`.
+_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+
+if _DIST.is_dir():
+    app.mount("/", StaticFiles(directory=_DIST, html=True), name="frontend")

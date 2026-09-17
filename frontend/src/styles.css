@@ -1,0 +1,314 @@
+/* Dense, dark, and readable at a glance -- this is read while someone is shouting
+   numbers at you. Nothing here is decorative: the colour budget is spent on the two
+   highlight signals (star, green tint) and the sign of a number. */
+
+:root {
+  --bg: #12141a;
+  --panel: #191c24;
+  --line: #262b37;
+  --text: #e6e9f0;
+  --dim: #8a93a6;
+  --accent: #6ea8fe;
+  --good: #4ec9a0;
+  --bad: #e5736b;
+  --money: #e8c46a;
+  --star: #ffd166;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 ui-sans-serif, -apple-system, "Segoe UI", system-ui, sans-serif;
+}
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: #232838;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.ghost { background: transparent; }
+button.link {
+  background: none; border: none; color: var(--accent);
+  padding: 0 4px; cursor: pointer;
+}
+button.link:disabled { color: var(--dim); }
+
+input, select {
+  font: inherit;
+  color: var(--text);
+  background: #0f1117;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 6px 8px;
+}
+input:focus, select:focus { outline: none; border-color: var(--accent); }
+
+kbd {
+  font: 11px ui-monospace, monospace;
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+
+.loading { padding: 40px; color: var(--dim); }
+.dim { color: var(--dim); }
+.pos { color: var(--good); }
+.neg { color: var(--bad); }
+.money { color: var(--money); }
+.grow { flex: 1; }
+.right { margin-left: auto; }
+.left { text-align: left; }
+
+.error {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 5px;
+  background: #3a1f1f;
+  border: 1px solid #6d3230;
+  color: #ffc9c4;
+}
+
+/* -- header ------------------------------------------------------------- */
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; flex-direction: column; }
+.brand strong { font-size: 15px; }
+.brand .dim { font-size: 11px; }
+.stat { display: flex; flex-direction: column; }
+.stat label { font-size: 10px; text-transform: uppercase; color: var(--dim); letter-spacing: .05em; }
+.stat span { font-size: 16px; font-variant-numeric: tabular-nums; }
+.header-actions { margin-left: auto; display: flex; gap: 8px; }
+
+.preview-banner {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 16px;
+  background: #2a2340;
+  border-bottom: 1px solid #453a66;
+}
+
+/* -- layout ------------------------------------------------------------- */
+
+.layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr) 280px;
+  gap: 12px;
+  padding: 12px;
+  align-items: start;
+}
+aside { display: flex; flex-direction: column; gap: 12px; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 10px 12px;
+}
+.panel h2 {
+  display: flex; align-items: center;
+  margin: 0 0 8px;
+  font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--dim);
+}
+.note { margin: 8px 0 0; font-size: 11px; color: var(--dim); }
+
+/* -- entry -------------------------------------------------------------- */
+
+.entry {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 10px 12px;
+}
+/* Wraps, and the search keeps a usable minimum. A flex row of five controls in a
+   300px column collapsed the search input to 18px -- unusable, and unusable at exactly
+   the moment this field is the whole point of the screen. */
+.entry-row {
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.typeahead { position: relative; flex: 1 1 100%; }
+.search { width: 100%; }
+.price { flex: 0 0 62px; width: 62px; }
+.entry-row select { flex: 1 1 88px; min-width: 0; }
+.entry-row button { flex: 0 0 auto; }
+
+.suggestions {
+  position: absolute; z-index: 20; top: 100%; left: 0; right: 0;
+  margin: 3px 0 0; padding: 0; list-style: none;
+  background: #0f1117;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.5);
+  overflow: hidden;
+}
+.suggestions li {
+  display: flex; justify-content: space-between; gap: 8px;
+  padding: 6px 9px; cursor: pointer;
+}
+.suggestions li.active { background: #23293a; }
+.sug-meta { color: var(--dim); font-size: 11px; }
+
+.staged {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 8px; padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.staged span { color: var(--dim); }
+.staged .walkaway { color: var(--accent); }
+
+/* -- my roster / history ------------------------------------------------ */
+
+.roster-stats { display: flex; gap: 16px; margin-bottom: 8px; }
+.roster-stats div { display: flex; flex-direction: column; }
+.roster-stats .big { font-size: 18px; font-variant-numeric: tabular-nums; }
+.roster-stats label { font-size: 10px; text-transform: uppercase; color: var(--dim); }
+
+.gaps {
+  margin-bottom: 8px; padding: 5px 7px;
+  font-size: 11px;
+  background: #23283a; border-radius: 4px; color: var(--dim);
+}
+.gaps.warn { background: #3a2a1f; color: #f0c48a; }
+
+.roster, .history, .standings, .strengths {
+  list-style: none; margin: 0; padding: 0;
+}
+.roster li, .history li {
+  display: flex; align-items: center; gap: 7px;
+  padding: 3px 0;
+  border-bottom: 1px solid #1f2430;
+}
+.roster li span:first-child, .history li .grow { flex: 1; }
+.edit-row { display: flex; gap: 5px; align-items: center; width: 100%; }
+.edit-row input { width: 56px; }
+
+/* -- standings / strengths ---------------------------------------------- */
+
+.standings li, .strengths li {
+  display: flex; align-items: center; gap: 7px; padding: 3px 0;
+}
+.standings li .link { flex: 1; text-align: left; }
+.strengths .cat { width: 34px; color: var(--dim); font-size: 11px; }
+.bar {
+  position: relative;
+  flex: 1; height: 7px;
+  background: #0f1117; border-radius: 4px; overflow: hidden;
+}
+.bar .fill { height: 100%; background: var(--accent); }
+.bar .fill.good { background: var(--good); }
+.bar .fill.bad { background: var(--bad); }
+.bar .midline {
+  position: absolute; top: 0; bottom: 0; left: 50%;
+  width: 1px; background: rgba(255,255,255,.25);
+}
+.pct {
+  width: 30px; text-align: right;
+  font-variant-numeric: tabular-nums; color: var(--dim); font-size: 11px;
+}
+
+/* -- board -------------------------------------------------------------- */
+
+.board {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.board-filters {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.board-search { width: 180px; }
+.chip {
+  padding: 3px 9px; border-radius: 11px;
+  font-size: 11px; color: var(--dim);
+}
+.chip.on { background: var(--accent); border-color: var(--accent); color: #0d1018; }
+.count { margin-left: auto; color: var(--dim); font-size: 11px; }
+
+.board-scroll { max-height: calc(100vh - 220px); overflow: auto; }
+table { width: 100%; border-collapse: collapse; }
+thead th {
+  position: sticky; top: 0; z-index: 2;
+  background: #1d212c;
+  padding: 6px 7px;
+  text-align: left;
+  font-size: 10px; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--dim);
+  border-bottom: 1px solid var(--line);
+}
+tbody td {
+  padding: 4px 7px;
+  border-bottom: 1px solid #1b1f29;
+  font-variant-numeric: tabular-nums;
+}
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: #20263a; }
+/* Section 8: green tint is the market-bargain signal, the star is fit delta. Two
+   signals, never blended -- a row can be either, both or neither. */
+tbody tr.bargain { background: rgba(78, 201, 160, .09); }
+tbody tr.bargain:hover { background: rgba(78, 201, 160, .16); }
+tbody tr.staged-row { box-shadow: inset 2px 0 0 var(--accent); }
+th.num, td.num { text-align: right; }
+td.name { white-space: nowrap; }
+.star { color: var(--star); margin-right: 4px; }
+.chips { margin-left: 6px; }
+.mini {
+  margin-left: 3px; padding: 1px 5px;
+  font-size: 10px; border-radius: 3px;
+  background: #2a3145; color: var(--dim);
+}
+td.walkaway { color: var(--accent); }
+
+.caveat {
+  margin-top: 10px; padding: 8px 12px;
+  font-size: 11px; color: var(--dim);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+/* -- settings modal ------------------------------------------------------ */
+
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 50;
+  display: grid; place-items: center;
+  background: rgba(0,0,0,.6);
+}
+.modal {
+  width: 340px; padding: 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.modal h2 { margin: 0 0 12px; font-size: 14px; }
+.modal label {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 8px;
+}
+.modal label input, .modal label select { width: 120px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+@media (max-width: 1200px) {
+  .layout { grid-template-columns: 260px minmax(0, 1fr); }
+  aside.right { grid-column: 1 / -1; flex-direction: row; }
+  aside.right .panel { flex: 1; }
+}
