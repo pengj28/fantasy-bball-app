@@ -462,7 +462,7 @@ pin that it touches neither the log nor the cache.
 
 ## Phase 7 — Frontend ✅ the draft helper; three tabs deferred
 
-*Commit `PENDING`. Spec §9.5, §15. Plain JS/JSX, no TypeScript, no state library.*
+*Commit `fb891a1`. Spec §9.5, §15. Plain JS/JSX, no TypeScript, no state library.*
 
 **Draft day needs one command and one URL.** `npm run build` emits `frontend/dist`, which
 the FastAPI app mounts at `/` when it exists — mounted last, so it can never shadow an
