@@ -27,10 +27,12 @@ from pydantic import BaseModel, Field
 
 from ..league.events import DraftLogError, get_draft_log
 from ..league.state import Draft, DraftError, check_state, derive
+from ..model.imputation import project_rosters
 from ..projections.overrides import OverrideError
 from ..pricing.board import static_board
 from ..settings import get_settings, reset_settings, update_settings
 from . import snapshot as snapshot_module
+from .matchups import league_board_payload
 from .snapshot import snapshot
 
 app = FastAPI(title="Fantasy Basketball Auction Engine", version="0.5.0")
@@ -133,6 +135,30 @@ def preview(body: PurchaseBody, team: str | None = None) -> dict:
     # Never cached: an overlaid state carries the REAL log's version, so a memo entry
     # would serve this hypothetical board to the next genuine read.
     return _guard(lambda: _view(state, team=team, use_cache=False))
+
+
+# -- post-draft analysis -------------------------------------------------------
+# SEPARATE ENDPOINTS, DELIBERATELY. Section 9.2's "one snapshot" rule is about the
+# draft-day screen, where splitting the panels meant running the ensemble twice and the
+# pool pipeline three times per refresh. These are post-draft tools on their own tab,
+# and folding them into the snapshot would put code that nobody needs during the auction
+# on the critical path of the one request that has to work on the night. They also cost
+# a fraction of a snapshot: the projection is a loop over sixteen teams and the
+# contributions matrix is already cached, so there is no pipeline here to run twice.
+
+
+@app.get("/api/matchups")
+def read_matchups(team: str | None = None) -> dict:
+    """The league board: all-pairs weekly matchup win probabilities.
+
+    Mid-draft this is a forecast -- every team is filled to nine by imputation -- so the
+    payload carries its own real/imputed counts rather than presenting a projection as a
+    standing.
+    """
+    board = static_board()
+    return _guard(lambda: league_board_payload(
+        board, project_rosters(board, _draft().state()), team=team
+    ))
 
 
 # -- mutations -----------------------------------------------------------------
