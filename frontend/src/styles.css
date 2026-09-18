@@ -312,3 +312,79 @@ td.walkaway { color: var(--accent); }
   aside.right { grid-column: 1 / -1; flex-direction: row; }
   aside.right .panel { flex: 1; }
 }
+
+/* -- tabs and the two post-draft views ----------------------------------- */
+/* The draft screen keeps its own layout untouched above; everything here is on a tab
+   nobody opens while the room is bidding. */
+
+.tabs { display: flex; gap: 4px; }
+.tab {
+  background: transparent;
+  border-color: transparent;
+  color: var(--dim);
+  padding: 5px 11px;
+}
+.tab.on { background: #232838; border-color: var(--line); color: var(--text); }
+
+.tab-body {
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 12px;
+}
+
+/* These tables are read, not clicked. The board's row cursor and hover tint are
+   deliberately not inherited: a pointer on a row that does nothing is a promise the
+   page does not keep. */
+.standings-table tbody tr, .pairs tbody tr { cursor: default; }
+.standings-table tbody tr:hover, .pairs tbody tr:hover { background: none; }
+
+.standings-table td.name { font-weight: 500; }
+.standings-table tr.mine, .pairs tr.mine { box-shadow: inset 2px 0 0 var(--accent); }
+.standings-table tr.traded td { background: rgba(110, 168, 254, .07); }
+
+/* The tint IS the reading at a glance, so the number stays quiet next to it. */
+.heat { font-variant-numeric: tabular-nums; }
+.heat.self { color: #3a4152; }
+
+.grid-scroll { overflow: auto; max-height: calc(100vh - 260px); }
+.pairs { font-size: 11px; }
+.pairs th.row-head {
+  position: sticky; left: 0; z-index: 3;
+  background: var(--panel);
+  padding: 3px 9px 3px 2px;
+  text-align: left; white-space: nowrap;
+  font-weight: 500; font-size: 11px; color: var(--text);
+  text-transform: none; letter-spacing: 0;
+}
+.pairs thead th { padding: 5px 5px; }
+.pairs td { padding: 3px 5px; min-width: 32px; }
+
+/* -- trade analyzer ------------------------------------------------------ */
+
+.trade-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.trade-side { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.trade-side select { flex: 0 1 auto; }
+.trade-roster { list-style: none; margin: 4px 0 0; padding: 0; width: 100%; }
+.trade-roster li { border-bottom: 1px solid #1f2430; }
+.trade-roster label {
+  display: flex; align-items: center; gap: 7px;
+  padding: 3px 0; cursor: pointer;
+}
+.trade-roster input { width: auto; margin: 0; }
+.trade-actions {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.trade-summary { margin: 0 0 10px; }
+
+@media (max-width: 900px) {
+  .trade-sides { grid-template-columns: 1fr; }
+}
+
+/* The sticky row head paints over the row's own left accent, so my row is marked on
+   the head itself or the marker is invisible at exactly the column it belongs to. */
+.pairs tr.mine th.row-head {
+  box-shadow: inset 2px 0 0 var(--accent);
+  padding-left: 8px;
+  font-weight: 600;
+}

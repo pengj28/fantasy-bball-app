@@ -7,6 +7,27 @@ hands the current leader a star has hurt you. Every row of the board is recomput
 every team's delta is reported, including the fourteen that were not in the room. That
 also makes the tool useful for a trade you are not part of.
 
+THE TWO DELTA COLUMNS BEHAVE DIFFERENTLY, AND THE SECOND ONE SURPRISES PEOPLE.
+
+`vs_field` is conserved: every matchup that got easier for one team got harder for
+another, so the sixteen deltas sum to zero and the test asserts it.
+
+`top_weighted` is NOT conserved and must not be "fixed" into being. It is a weighted
+average whose weights are a softmax over projected team STRENGTH, so a trade that
+concentrates talent re-points every team's weighting at a different opponent, and a team
+whose own matchups barely moved can still see its objective move a lot. Measured on a
+real case rather than reasoned about: trading Jokic from `Me` to `Team 2` left bystander
+`Team 7` up +0.49 on `vs_field` and down **-5.03** on `top_weighted`, because the
+strongest team in the league changed identity underneath it -- `Team 7` had been putting
+72.8% of its weight on `Me`, whom it beat 51% of the time, and afterwards put 58.8% on
+`Team 2`, whom it beats 40.2% of the time. The league-wide strength spread doubled, 0.28
+to 0.57.
+
+That is section 4.2's objective working exactly as specified -- "beat the top teams" has
+to notice when the top team gets scarier -- but a column of negative numbers on rows that
+were not in the trade looks like a bug, so the panel says outright which column is
+conserved and which is not.
+
 NO LOG, NO STATE, NO TRACE. The same rule as the what-if preview in section 9.3: this
 builds a modified projection, scores it, and throws it away. Nothing is written and the
 snapshot memo is never touched -- `test_trades.py` pins both, because a hypothetical that
@@ -194,10 +215,17 @@ def _deltas(
 
 
 def _warnings(state: DraftState, trade: Trade) -> list[str]:
-    """Roster-size consequences, in the sentence the UI prints.
+    """Roster-size consequences OF THE TRADE, in the sentence the UI prints.
 
-    Not errors. A lopsided trade is a legal proposal in most leagues and an illegal one
-    in some; the tool says what would happen and lets the human apply their own rules.
+    Only what the trade CHANGES. The first version of this said "Me would be down to 5
+    real players against a 7-man lineup" on an even one-for-one swap, which is a true
+    sentence about a draft that is 80 picks in and a false implication about the trade --
+    the roster is exactly the size it was. A panel that cries wolf on the harmless case
+    is a panel nobody reads on the harmful one. How much of a row is imputed is the
+    league board's note to make, and it makes it.
+
+    Not errors either. A lopsided trade is legal in most leagues and illegal in some; the
+    tool says what would happen and lets the human apply their own rules.
     """
     settings = get_settings()
     messages = []
@@ -206,31 +234,36 @@ def _warnings(state: DraftState, trade: Trade) -> list[str]:
         (trade.team_a, trade.a_sends, trade.b_sends),
         (trade.team_b, trade.b_sends, trade.a_sends),
     ):
-        size = len(state.team(name).purchases) - len(sends) + len(receives)
-        if size > settings.roster_spots:
+        before = len(state.team(name).purchases)
+        after = before - len(sends) + len(receives)
+        if after == before:
+            continue
+
+        if after > settings.roster_spots:
+            over = after - settings.roster_spots
             messages.append(
-                f"{name} would carry {size} players, {size - settings.roster_spots} "
-                f"over the {settings.roster_spots}-man limit. They are all kept here, "
-                f"and the extra bodies change almost nothing: only the top "
+                f"{name} would carry {after} players, {over} over the "
+                f"{settings.roster_spots}-man limit. They are all kept here, and the "
+                f"extra bodies change almost nothing: only the top "
                 f"{settings.contributors} contribute to a weekly total."
             )
-        elif size < settings.contributors:
-            # Stronger than the plain "short" case below and worth saying differently:
-            # the replacements are not filling the bench any more, they are filling the
-            # LINEUP, so the row is mostly a statement about the undrafted pool.
-            messages.append(
-                f"{name} would be down to {size} real players against a "
-                f"{settings.contributors}-man lineup, so most of that row is imputed "
-                f"replacement rather than roster."
+        elif after < before:
+            short = before - after
+            players = "player" if short == 1 else "players"
+            slots = "slot is" if short == 1 else "slots are"
+            sentence = (
+                f"{name} gives up {short} more {players} than it gets back. The empty "
+                f"{slots} filled from the undrafted pool at their remaining budget — "
+                f"post-draft that is a minimum-bid player, i.e. the waiver wire, which "
+                f"may be generous."
             )
-        elif size < settings.roster_spots:
-            short = settings.roster_spots - size
-            slots = "slot" if short == 1 else "slots"
-            messages.append(
-                f"{name} is left {short} {slots} short, filled from the undrafted pool "
-                f"at their remaining budget — post-draft that is a minimum-bid player, "
-                f"i.e. the waiver wire, which may be generous."
-            )
+            if after < settings.contributors <= before:
+                sentence += (
+                    f" That also drops them below a full {settings.contributors}-man "
+                    f"lineup, so the replacements are filling the LINEUP, not the bench."
+                )
+            messages.append(sentence)
+
     return messages
 
 

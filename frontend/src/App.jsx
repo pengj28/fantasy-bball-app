@@ -2,13 +2,28 @@ import { useCallback, useEffect, useState } from 'react'
 import * as api from './api'
 import Board from './components/Board'
 import EntryBar from './components/EntryBar'
+import LeagueBoard from './components/LeagueBoard'
 import Settings from './components/Settings'
 import SidePanel from './components/SidePanel'
 import TeamPanel from './components/TeamPanel'
+import TradeAnalyzer from './components/TradeAnalyzer'
 
 // One screen, one snapshot, component state only (section 15). Every mutation returns
 // the whole new view, so there is exactly one setState in the app and no cache to keep
 // coherent with the server.
+//
+// THREE TABS, AND THE DRAFT ONE IS UNCHANGED BY THEM. The other two are post-draft
+// tools with their own endpoints and their own error state; the draft view renders
+// exactly what it rendered before they existed, and nothing they do can blank it.
+// Switching tabs mid-auction is still the one thing you cannot afford, which is why
+// the roster, budget and coverage that a "My Team" tab would hold stay in this screen's
+// sidebar rather than moving behind a click.
+
+const TABS = [
+  ['draft', 'Draft'],
+  ['board', 'League board'],
+  ['trade', 'Trades'],
+]
 
 export default function App() {
   const [snap, setSnap] = useState(null)
@@ -18,6 +33,7 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [previewOf, setPreviewOf] = useState(null)
+  const [tab, setTab] = useState('draft')
 
   // Any call that returns a snapshot funnels through here: one place that sets the
   // view, one place that turns a domain error into a string on screen.
@@ -100,7 +116,22 @@ export default function App() {
           </span>
         </div>
         <div className="stat"><label>Build</label><span>{signals.leading_strategy}</span></div>
-        <div className="stat"><label>Picks</label><span>{snap.draft.picks_made}/144</span></div>
+        <div className="stat">
+          <label>Picks</label>
+          <span>{snap.draft.picks_made}/{league.teams * league.roster_spots}</span>
+        </div>
+
+        <nav className="tabs">
+          {TABS.map(([key, label]) => (
+            <button
+              key={key}
+              className={`tab ${tab === key ? 'on' : ''}`}
+              onClick={() => setTab(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
 
         <div className="header-actions">
           <button className="ghost" disabled={busy} onClick={() => run(api.undo)}>
@@ -118,6 +149,7 @@ export default function App() {
         </div>
       )}
 
+      {tab === 'draft' && (
       <div className="layout">
         <aside className="left">
           <EntryBar
@@ -169,6 +201,10 @@ export default function App() {
           />
         </aside>
       </div>
+      )}
+
+      {tab === 'board' && <LeagueBoard version={snap.draft.version} />}
+      {tab === 'trade' && <TradeAnalyzer snap={snap} />}
 
       {showSettings && (
         <Settings

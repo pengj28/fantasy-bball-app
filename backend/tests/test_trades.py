@@ -235,7 +235,75 @@ def test_a_two_for_one_is_analysed_and_the_consequence_is_stated():
     warnings = " ".join(payload["warnings"])
     assert "Team 3 would carry 10 players" in warnings
     assert "over the 9-man limit" in warnings
-    assert "Team 2 is left 1 slot short" in warnings and "waiver wire" in warnings
+    assert "Team 2 gives up 1 more player than it gets back" in warnings
+    assert "waiver wire" in warnings
+
+
+def test_an_even_trade_mid_draft_warns_about_nothing(client, drafted):
+    """The bug a browser caught and no test would have.
+
+    Every roster is five deep 80 picks in, which is below the seven-man lineup, so the
+    roster-size check fired on a one-for-one swap and told the reader that "Me would be
+    down to 5 real players" -- a true sentence about the draft and a false implication
+    about the trade, which changed the roster size by exactly zero. A panel that cries
+    wolf on the harmless case is a panel nobody reads on the harmful one. How much of a
+    row is imputed is the league board's note to make, and it makes it.
+    """
+    mine = _roster(drafted, "Team 2")[0]["person_id"]
+    theirs = _roster(drafted, "Team 3")[0]["person_id"]
+
+    status, payload = _analyse(
+        client, team_a="Team 2", team_b="Team 3", a_sends=[mine], b_sends=[theirs],
+    )
+    assert status == 200
+    assert payload["warnings"] == []
+
+
+def test_giving_more_than_you_get_says_so_even_mid_draft(client, drafted):
+    """The other half of the same rule: a size change IS the trade's doing, and is said."""
+    two = [p["person_id"] for p in _roster(drafted, "Team 2")[:2]]
+    one = [_roster(drafted, "Team 3")[0]["person_id"]]
+
+    _, payload = _analyse(
+        client, team_a="Team 2", team_b="Team 3", a_sends=two, b_sends=one,
+    )
+    warnings = " ".join(payload["warnings"])
+    assert "Team 2 gives up 1 more player than it gets back" in warnings
+    # Team 3 ends up SIX deep on a nine-man roster, which is not over any limit and not
+    # the trade making them short. Nothing to say about them.
+    assert "Team 3" not in warnings
+
+
+def test_the_top_weighted_column_is_not_conserved_and_must_not_be_made_to_be():
+    """A measured surprise, pinned so nobody "fixes" it later.
+
+    `vs_field` is zero-sum by complementarity. `top_weighted` is a weighted average whose
+    weights are a softmax over projected strength, so a trade that concentrates talent
+    re-points every team's weighting at a different opponent -- and a bystander whose own
+    matchups barely moved can lose several points because the strongest team in the
+    league changed identity underneath it. Documented with the measurement in trades.py.
+    """
+    board = static_board()
+    state = _completed_draft(board)
+    rosters = {name: team.person_ids for name, team in state.teams.items()}
+
+    # Move the best player on the board from one team to another: a big, one-sided
+    # concentration of talent, which is the case that moves the weighting furthest.
+    payload = trade_payload(
+        board, state, Trade("Me", "Team 2", rosters["Me"][:1], ()),
+    )
+    deltas = payload["deltas"]
+
+    assert sum(d["vs_field"] for d in deltas) == pytest.approx(0.0, abs=1e-9)
+    assert abs(sum(d["top_weighted"] for d in deltas)) > 1e-3
+
+    bystanders = [d for d in deltas if not d["traded"]]
+    moved_more_under_weighting = [
+        d for d in bystanders if abs(d["top_weighted"]) > abs(d["vs_field"])
+    ]
+    assert moved_more_under_weighting, (
+        "the reweighting effect should dominate a bystander's own matchup change"
+    )
 
 
 def test_a_completed_draft_trades_without_any_warning_at_all():

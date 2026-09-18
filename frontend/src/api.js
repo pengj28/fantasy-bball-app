@@ -43,3 +43,9 @@ export const editPick = (body) => post('/edit', body)
 export const deletePick = (event_id) => post('/delete', { event_id })
 export const saveSettings = (changes) => post('/settings', changes)
 export const exportLog = () => call('/export')
+
+// The two post-draft tabs, on their own endpoints rather than as snapshot fields. They
+// are not on the draft-day path and must not be able to slow down or break the one
+// request that has to work on the night -- see the comment in api/app.py.
+export const getMatchups = () => call('/matchups')
+export const analyseTrade = (trade) => post('/trade', trade)
