@@ -106,6 +106,47 @@ candidates who cannot affect your lineup and whose curves must therefore be iden
 That floor is currently large relative to the signal — read it before trusting any single
 max bid, and see the Phase 5 section of the plan for what is known about why.
 
+## Draft day
+
+**The night before:**
+
+1. Re-save the Hashtag page (projections move right up to opening night) and verify it —
+   a wrong filter mostly still *parses*, which is the danger:
+   ```bash
+   .venv/bin/python backend/scripts/check_import.py
+   .venv/bin/python backend/scripts/check_board.py
+   ```
+2. Set your league up in the Settings tab, and **rename the teams to the real managers'
+   names**. They default to `Team 2`…`Team 16`, and a purchase is recorded against a team
+   by name — picking the right row out of fifteen generic labels while the room is
+   bidding is an avoidable mistake.
+3. Rebuild the frontend and confirm the app comes up:
+   ```bash
+   cd frontend && npm run build && cd ..
+   .venv/bin/python -m uvicorn backend.fbb.api.app:app --port 8000
+   ```
+
+**On the day** it is one command and one URL — see [Running it](#running-it). Type 2+
+characters of a name, arrow to the row, Enter, type the price, Enter.
+
+**If something goes wrong:**
+
+| Problem | What to do |
+|---|---|
+| Typed the wrong price, three picks ago | Edit it in Recent Picks. You do not have to undo the good picks after it. |
+| Last entry was wrong | `⌘Z` / `Ctrl-Z`, or the Undo button. |
+| App crashed or the machine rebooted | Just start it again. State is an append-only log replayed on boot; you are exactly where you left off. |
+| Screen shows a red error | It is the domain error's own sentence and it says what is wrong (who, how much, why it is refused). Fix the input and re-enter. |
+| Want a backup mid-draft | Export from Settings. Import validates against your league before it writes, so a backup from a different league or an older budget is refused rather than applied. |
+
+**What to trust on the board, and what not to.** Market price is the reliable column.
+The **walk-away** column is a ceiling, not an opening bid, and it is the number with a
+measured weakness: before the first pick, 118 of 145 curves come back flat and render as
+`—`. **A `—` means no signal, not "worth nothing"** — use market price for those players.
+Phase 8 measured a seat that reads those blanks as valuations losing by 0.038 win rate,
+so this is not a theoretical caveat. The ⭐ (fits your build) and green tint (cheap
+relative to your own valuation) are separate signals and stay useful.
+
 ## The self-play harness
 
 Phase 8. **This exists so that nothing else gets tuned without it** — every constant in
@@ -203,7 +244,7 @@ copy than any code the API could invent.
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest backend/tests/ -q   # 306 tests
+.venv/bin/python -m pytest backend/tests/ -q   # 309 tests
 cd frontend && npm test                        # 7 tests, node's built-in runner
 ```
 
