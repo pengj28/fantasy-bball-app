@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from backend.fbb.league.events import DraftLog
-from backend.fbb.league.state import Draft, derive
+from backend.fbb.league.state import Draft, DraftError, derive
 from backend.fbb.model.imputation import (
     opponent_weights, project_rosters,
 )
@@ -47,6 +47,29 @@ def _rows(board):
 def _buy(draft, board, name, team):
     row = _rows(board)[name]
     draft.record(row["person_id"], team, int(round(row["market_price"])))
+
+
+def _stockpile(draft, board, category, team, count):
+    """Buy the `count` best players in `category` this team can legally afford.
+
+    Named players used to be listed here, and the three best shot-blockers used to fit
+    inside $200. They stopped fitting when the league went to eleven categories, because
+    the FGMI re-weighting concentrates value at the top of the board -- the same three
+    now cost $221. The test's subject is roster COMPOSITION, not those three names, so it
+    picks greedily against the live board and the live rules instead of re-pinning a
+    price that will move again.
+    """
+    bought = []
+    for row in sorted(board.rows(), key=lambda r: -r["gscores"][category]):
+        if len(bought) == count:
+            break
+        try:
+            draft.record(row["person_id"], team, int(round(row["market_price"])))
+        except DraftError:
+            continue        # unaffordable, or the centre cap -- try the next one down
+        bought.append(row["name"])
+    assert len(bought) == count, f"could not assemble {count} {category} buys"
+    return bought
 
 
 # -- THE CHECKPOINT ------------------------------------------------------------
@@ -107,9 +130,7 @@ def test_fit_delta_steers_away_from_what_you_already_have(board, draft):
     """The signal has to be the right SIGN, not merely non-zero. After stockpiling
     elite shot-blockers, other shot-blockers must become worth less to me, and the
     categories I am thin in must become worth more."""
-    _buy(draft, board, "Victor Wembanyama", "Me")
-    _buy(draft, board, "Chet Holmgren", "Me")
-    _buy(draft, board, "Anthony Davis", "Me")
+    _stockpile(draft, board, "blk", "Me", 3)
 
     state = draft.state()
     candidates = undrafted_candidates(board, state)[:145]
@@ -262,25 +283,45 @@ def test_projected_strength_carries_positional_composition_noise(board, draft):
     acquire essentially the same total VOR -- the market is fair in VOR terms -- yet
     their strengths differ by the positional term.
 
-    Concretely: buying Jokic at his fair $108 leaves a team with PG-heavy stand-ins at
-    the deepest replacement level (-1.121), so its projected strength comes out BELOW an
-    unspent team's, despite both converting $200 into the same VOR.
+    THE DIRECTION OF THE GAP IS NOT THE PROPERTY, and this test used to assert that it
+    was. Under nine categories, buying Jokic at $108 left a team of PG-heavy stand-ins
+    sitting at a replacement level of -1.121, and the positional offset was large enough
+    to drag its projected strength BELOW an unspent team's. Under eleven the positional
+    levels compress: measured on the same pool the spread across the five positions goes
+    from 0.544 (PG -1.121 to SG -0.576) to 0.231 (SG -0.673 to C -0.442), so the offset no
+    longer outweighs Jokic himself and the sign flips. Nothing broke -- the wart got
+    smaller. What is invariant, and what is pinned here, is the IDENTITY that produces it.
     """
     from backend.fbb.league.state import derive as _derive
 
-    unspent = project_rosters(board, _derive(())).teams["Me"].strength
+    unspent_team = project_rosters(board, _derive(())).teams["Me"]
     _buy(draft, board, "Nikola Jokic", "Team 2")
     spent = project_rosters(board, draft.state()).teams["Team 2"]
 
     acquired_vor = board.replacement.vor[list(spent.roster)].sum()
-    unspent_vor = board.replacement.vor[
-        list(project_rosters(board, _derive(())).teams["Me"].roster)
-    ].sum()
+    unspent_vor = board.replacement.vor[list(unspent_team.roster)].sum()
 
     # Equal money buys equal VOR: the pricing layer is internally consistent.
     assert acquired_vor == pytest.approx(unspent_vor, rel=0.10)
-    # But the baseline-summed strength diverges, purely via replacement levels.
-    assert spent.strength < unspent
+
+    # The wart itself: strength is baseline-summed, and baseline = VOR + the replacement
+    # level of the position each player was measured against. So the gap between two
+    # teams that bought the same VOR is EXACTLY the difference in those levels, and it
+    # moves with roster composition rather than with anything anyone paid for.
+    levels = board.replacement.levels
+    positions = board.replacement.player_position
+
+    def offset(roster):
+        return sum(levels[positions[i]] for i in roster)
+
+    gap = spent.strength - unspent_team.strength
+    assert gap == pytest.approx(
+        (acquired_vor - unspent_vor) + (offset(spent.roster) - offset(unspent_team.roster)),
+        abs=1e-9,
+    )
+    # And it is not a rounding artefact -- the positional term is a real, visible
+    # fraction of the difference between two supposedly equal teams.
+    assert abs(offset(spent.roster) - offset(unspent_team.roster)) > 0.01
 
 
 # -- marginal value ------------------------------------------------------------

@@ -86,16 +86,25 @@ def make_player(name: str | None = None, *, positions: tuple[str, ...] = ("PG",)
                 ftm: float = 4.0, fta: float = 5.0, fg3m: float = 2.0,
                 pts: float = 20.0, reb: float = 5.0, ast: float = 4.0,
                 stl: float = 1.0, blk: float = 0.5, tov: float = 2.0,
+                pf: float = 2.2, mpg: float = 28.0,
+                pf_source: str = "logs_test",
                 person_id: int | None = None) -> PlayerProjection:
     """One projection record. Every stat defaults to a plausible mid-pool line so a
-    test only has to state the field it actually cares about."""
+    test only has to state the field it actually cares about.
+
+    `pf` defaults to a real number rather than the schema's 0.0 for a reason worth
+    keeping: the schema default is deliberately a VISIBLE wrong answer, so a pool of
+    zero-foul players has no spread in PF at all, and a category with zero spread divides
+    by zero on its way to a nan. That is correct behaviour on real data -- it would mean
+    the PF table never got attached -- but in a fixture it is just an unset field, and it
+    should not look like a modelling failure."""
     if person_id is None:
         _NEXT_ID[0] += 1
         person_id = _NEXT_ID[0]
     return PlayerProjection(
         person_id=person_id, name=name or f"Player {person_id}", positions=positions,
         gp=gp, fgm=fgm, fga=fga, ftm=ftm, fta=fta, fg3m=fg3m, pts=pts, reb=reb,
-        ast=ast, stl=stl, blk=blk, tov=tov,
+        ast=ast, stl=stl, blk=blk, tov=tov, pf=pf, mpg=mpg, pf_source=pf_source,
     )
 
 
@@ -118,5 +127,10 @@ def spread_pool(n: int = 250, positions: tuple[str, ...] = ("PG", "SG", "SF", "P
             fg3m=0.5 + 3.0 * t, pts=6.0 + 22.0 * t, reb=2.0 + 8.0 * t,
             ast=1.0 + 7.0 * t, stl=0.4 + 1.2 * t, blk=0.2 + 1.3 * t,
             tov=0.8 + 2.8 * t,
+            # Fouls do NOT track talent -- a fringe big fouls more than a star guard --
+            # so this gradient runs the other way on purpose. A PF column that rose with
+            # every other stat would let a test pass by accident on a pool where "good at
+            # everything" and "good at fouls" were the same thing.
+            mpg=12.0 + 24.0 * t, pf=2.9 - 0.8 * t,
         ))
     return players

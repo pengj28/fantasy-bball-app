@@ -59,6 +59,9 @@ import numpy as np
 from ..league.state import DraftState
 from ..settings import NEGATED_CATEGORIES, PERCENTAGE_COMPONENTS, get_settings
 from .gamelogs import CATEGORY_COLUMNS, DEFAULT_SEASON, WeeklyLogs, load_weekly_logs
+
+#: Categories the scorer derives from other columns rather than reading: `left - right`.
+DERIVED_CATEGORIES: dict[str, tuple[str, str]] = {"fgmi": ("fga", "fgm")}
 from .scorer import LeagueScores, lineups
 
 #: Real weeks a player needs before they can be their own donor.
@@ -288,11 +291,19 @@ def _category_values(totals: np.ndarray, categories: Sequence[str]) -> np.ndarra
     Percentages are ratios of sums, exactly as everywhere else in this codebase: a team's
     FG% for the week is its made shots over its attempts, so a high-volume 45% shooter
     outweighs a low-volume 60% one without anyone having to weight anything by hand.
+
+    FGMI is a difference of sums for the same reason, and taking it here rather than
+    caching it is what keeps the scorer self-consistent: a week's misses are that week's
+    simulated attempts minus that week's simulated makes, so FGMI can never disagree with
+    the FG% computed from the very same two numbers.
     """
     column = {name: i for i, name in enumerate(CATEGORY_COLUMNS)}
     out = np.empty(totals.shape[:2] + (len(categories),))
     for i, category in enumerate(categories):
-        if category in PERCENTAGE_COMPONENTS:
+        if category in DERIVED_CATEGORIES:
+            left, right = DERIVED_CATEGORIES[category]
+            out[..., i] = totals[..., column[left]] - totals[..., column[right]]
+        elif category in PERCENTAGE_COMPONENTS:
             makes, attempts = PERCENTAGE_COMPONENTS[category]
             numerator = totals[..., column[makes]]
             denominator = totals[..., column[attempts]]

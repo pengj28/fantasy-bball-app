@@ -130,12 +130,13 @@ Plus two invariants this build established that the spec states only implicitly:
 | 7b | League Board + Trade Analyzer | §9.5 | ✅ done — the two deferred tabs |
 | 8 | Self-play harness | §16.4, §13.2–13.3 | ✅ done — the regression reproduces |
 | 9 | The open problem | §16.5, §12 | ⬜ diagnosed, not fixed |
-| 10 | **The league added two categories** | §2–§4 amendments | 🔬 researched, not built |
+| 10 | **The league added two categories** | §2–§4 amendments | ✅ built — harness not re-run |
 
-**345 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
+**355 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
 URL, keyboard-driven live entry. Four of the five planned tabs are built; "My Team" stays
 folded into the draft sidebar on purpose, because switching tabs mid-auction is the one
-thing you cannot afford.
+thing you cannot afford. **The engine prices the real eleven-category league** as of the
+Phase 10 build.
 
 **The harness now exists, and the engine loses to it** — −0.0381 [−0.0549, −0.0213] under
 an independent scorer at N=200 paired trials, reproducing §12's regression on code that
@@ -143,13 +144,23 @@ shares none of its lineage. The mechanism is measured rather than suspected: the
 bids **$0 on 57% of lots** and spends **$144 of $200**, and spend correlates with outcome
 at +0.535. Constants stay frozen; phase 9 is where a fix gets decided.
 
-⚠️ **The league changed underneath all of this on 2026-09-18** — PF and FGMI were added,
-making it an 11-category league at `≥6` to win. The docs and the threshold now reflect
-that; **the engine's category set does not yet.** Phase 10 holds the research, which found
-that FGMI is ~99% collinear with PTS and FG% (so the change is closer to *deleting points*
-than to adding a category), that the Poisson-binomial DP survives and in fact gets more
-accurate, and that every Phase 8/9 measurement will have to be re-run because the league's
-achievable win-rate spread shrinks by ~30%.
+✅ **The league changed underneath all of this on 2026-09-18** — PF and FGMI were added,
+making it an 11-category league at `≥6` to win, **and Phase 10 has now built it.** The
+research found that FGMI is ~99% collinear with PTS and FG% (so the change is closer to
+*deleting points* than to adding a category), that the Poisson-binomial DP survives and
+in fact gets more accurate, and that every Phase 8/9 measurement will have to be re-run
+because the league's achievable win-rate spread shrinks by ~30%.
+
+**Fouls had to be modelled, because nothing projects them** — not Hashtag, not DARKO, and
+not ESPN, who run this league's scoring. A shrunk per-minute rate times projected minutes
+covers 90% of the pool from real history and all but five of the rostered tier; the rest
+fall back to a positional average that is flagged on screen.
+
+⚠️ **Two things are outstanding.** The harness has not been re-measured under eleven
+categories — it runs, but every Phase 8/9 number is still a nine-category number. And the
+top of the board got sharply more expensive ($108 → $140 for the most expensive player),
+which is Finding 1's warning arriving rather than a bug, and is worth a human decision
+before draft night. Both are written up in Phase 10.
 
 ---
 
@@ -905,10 +916,12 @@ intuition is not.
 
 ---
 
-## Phase 10 — The league added two categories 🔬 researched, not built
+## Phase 10 — The league added two categories ✅ built
 
 **The league now scores PF (personal fouls) and FGMI (field goals missed), both negative.
-Eleven categories, `≥6` to win.** This section is the research. The build is not started.
+Eleven categories, `≥6` to win.** Findings 1–8 below are the research that preceded the
+build; "The build" at the end of the section records what shipped and what the build
+itself measured.
 
 ### What is done
 
@@ -923,10 +936,15 @@ Eleven categories, `≥6` to win.** This section is the research. The build is n
       would make drawn matchups real and break every complementarity invariant).
       345 tests pass; the DP tests are parameterised over both 9 and 11.
 
+- [x] **The categories themselves.** Built — see "The build" at the end of this section.
+      `COUNTING_CATEGORIES` is now the eleven and the engine prices the real league.
+
 ### What is NOT done
 
-The categories themselves. `COUNTING_CATEGORIES` is still the nine, so the engine still
-prices a 9-category league. Everything below is measured and waiting.
+**Step 9 of the build order: the harness re-run.** Every Phase 8 and 9 number was measured
+under nine categories and none of them carries over. The harness *runs* under eleven
+(verified, including the resample scorer reading the new PF column), but a measurement at
+N ≥ 200 has not been taken.
 
 ### Finding 1 — FGMI is not a new category, it is a re-weighting of two old ones
 
@@ -1198,6 +1216,149 @@ should be re-measured by the harness once the categories are actually in.
 8. Frontend: two columns on the board, two bars in the side panel.
 9. **Re-run the harness.** Every Phase 8/9 number was measured under 9 categories and
    none of them carries over.
+
+### The build
+
+*Steps 1–8 of the build order above. 355 backend tests and 13 frontend tests pass; the
+board, the strengths panel and the harness all run on eleven categories.*
+
+**What shipped**, beyond the mechanical category additions:
+
+- `projections/pf.py` and a **committed `backend/data/pf_rates.json`** (~37 kB, 556
+  players), fitted by `backend/scripts/build_pf_rates.py`. The decision recorded in
+  Finding 6 held: the fit needs two seasons of gitignored game logs and a network call,
+  so it happens ahead of time and draft day reads the repo.
+- `MPG` now parses (it was in the saved page and discarded), and is **required** — it is
+  the only input the foul model has, and a save without it would price a pool of
+  zero-foul saints while parsing perfectly.
+- `pf_source` rides on every board row and the positional-prior rows render with a `?`
+  plus a footer count, the same discipline as the collapsed walk-away price.
+- `overrides.py` accepts `pf` and `mpg`, and setting `pf` re-tags the source to
+  `override` so the board stops flagging the row. `fgmi` is deliberately NOT overridable:
+  it is `fga - fgm`.
+- `gamelogs.py` gained the `PF` column **and a guard**: the cache stores its own column
+  names and `load_weekly_logs` refuses one written for a different category set. Without
+  that, a stale cache is the exact "silently grades 9 of 11" failure the build order
+  warned about — and the cache on disk *was* stale, so the guard fired for real.
+- The punt menu is the Finding 7 menu: Punt FGMI, Punt FG%+FGMI, Punt PF and Punt TO+PF
+  added, Punt PTS retired, Punt REB still refused. Twelve builds.
+
+**What the build measured, and how it compares to the research.** The fit was re-derived
+from scratch rather than copied, which is what makes the following a check rather than a
+restatement:
+
+| Quantity | Research said | Build measured | |
+|---|---|---|---|
+| PF/36 carry-forward slope | 0.747 (the FITTED constant) | **0.742** | ✅ |
+| PF/36 year-over-year `r` | 0.786 | **0.761** | ✅ |
+| PF/game year-over-year `r` | 0.670 | **0.665** | ✅ |
+| league mean PF/36 | 3.09 | **3.117** | ✅ |
+| league sd PF/36 | 0.87 | **0.886** | ✅ |
+| cascade step 1 (last season) | 375 | **375** | ✅ |
+| cascade step 2 (season before) | +12 | **+12** | ✅ |
+
+`PF_RATE_SHRINKAGE = 0.747` therefore reproduces at 0.742 on an independent refit, which
+is the strongest available evidence that it belongs in the FITTED tier. `build_pf_rates.py`
+re-measures it on every run and prints a warning if the slope ever moves more than 0.05.
+
+**Where the build DIVERGES from the research, both times for a stated reason:**
+
+1. **Five players inside the rostered tier fall back to the positional prior, not three**
+   — Boozer, Lendeborg, Graves, Jefferson, Wilson, carrying $35 of board value. The
+   research counted three because it included the BBRef SPS rung, which adds ~5 players.
+   Worth noting as a check on the cascade rather than a caveat: all five resolve to
+   SYNTHETIC person ids, meaning they are absent from the NBA's static player list
+   entirely. The set the model cannot fit and the set no source *could* fit are the same
+   set, which is the only honest place for a positional guess to land.
+   That rung is implemented but **optional and unused**: BBRef agrees with this
+   construction at r = 0.965, so it is the same model independently built, and it is not
+   worth a scrape on the critical path. Dropping in a saved `backend/data/bbref_sps.csv`
+   (`person_id,pf36`) activates it.
+2. **The positional prior is slightly compressed** — PG 2.81 / SG 2.88 / SF 2.92 /
+   PF 3.08 / C 3.53 against the research's PG 2.73 / SG 2.80 / SF 2.84 / PF 3.08 /
+   C 3.61. The build averages *shrunk* rates, the research averaged raw ones. Shrinkage
+   pulls toward the 3.117 mean, so the compression is the expected direction and size.
+   The C−PG gap, which is the part that matters, survives at 0.72 against 0.88.
+
+### Finding 9 — value concentrates at the top, and it is worth deciding whether you believe it
+
+Measured on the same pool, same code, only the category set changed:
+
+| | top price | top 10 as a share of spendable | #4–#6 |
+|---|---|---|---|
+| 9 cats | $108 | 22% | Doncic $73, Tatum $54, Maxey $52 |
+| **11 cats** | **$140** | **25%** | Haliburton $73, Doncic $63, Tatum $61 |
+
+$140 of a $200 budget on one player is a strong claim for a tool to make. It is not an
+arithmetic fault — the board still allocates exactly the spendable budget, which
+`check_board.py` verifies — it is **Finding 1's warning arriving**: `aggregate` is a
+linear sum over the categories, adding two more widens its spread, and dollars are linear
+in VOR. The threshold objective that the live layer actually maximises does not behave
+that way, and Finding 4 measured the *opposite* direction for real matchup edges (they
+shrink ~30% at eleven categories). So the static seed and the live objective now disagree
+about the top of the board more than they used to.
+
+`test_pricing.py` keys its reference band on the live category count rather than carrying
+the nine-category `$75–115` forward, and the band is deliberately tight enough
+(`$115–155`) that further drift has to be looked at rather than absorbed.
+
+**A second-order consequence, pinned rather than fixed:** the positional replacement-level
+spread compresses from 0.544 to 0.231 (PG was the deep one at −1.121; now SG is, at
+−0.673). That flipped the sign of the documented wart in
+`test_projected_strength_carries_positional_composition_noise` — buying Jokic at fair
+value used to leave a team *below* an unspent one and now leaves it above. The test now
+pins the identity that produces the gap rather than its direction, because the direction
+was never the property.
+
+### Finding 10 — PF is the noisiest category in the pool, which corroborates the decision to model it loosely
+
+`check_board.py`'s denominator inflation, `sqrt(sigma^2 + kappa*tau^2) / sigma`, over the
+real pool. Higher means weekly noise dominates player spread:
+
+| PF | STL | TO | BLK | PTS | REB | 3PM | FGMI | AST |
+|---|---|---|---|---|---|---|---|---|
+| **2.286** | 2.055 | 1.508 | 1.496 | 1.396 | 1.373 | 1.359 | **1.340** | 1.262 |
+
+(The nine counting categories; the two percentage categories carry a different
+denominator and are not comparable on this scale.) PF is the **worst of them** and FGMI
+the second best, which is the ordering Finding 5 predicted. The absolute numbers do not match Finding 5's table (it reports PF at 0.612 of
+spread surviving, this implies 0.437) because these are measured against the bootstrapped
+top-200 anchors with kappa applied and Finding 5's were not — **the ordering replicates,
+the magnitudes do not**, and only the ordering was ever load-bearing.
+
+The practical consequence is reassuring rather than alarming: PF being unsourced costs
+little precisely because PF is nearly a coin flip for everyone. A modelled rate at
+r = 0.859 is more than good enough for a category this noisy.
+
+### Two bugs the browser caught, again
+
+Neither was visible to 355 passing tests, which is now the fifth and sixth time this has
+happened on this project.
+
+1. **The decision columns fell off the right edge.** Adding PF and FGMI pushed the table
+   to 973px inside an 882px pane, and what scrolled out of view was `$`, walk-away and
+   fit — the three columns the entire screen exists to produce. Every stat was visible
+   and every number correct. Fixed by tightening the gutters on the thirteen dense stat
+   columns and showing one strategy chip instead of two; the table now measures exactly
+   the pane width.
+2. **A CSS class name collision that collapsed the whole table.** The new
+   `.stat` class for stat cells was already in use for the header's stacked stat blocks,
+   where it sets `display: flex` — applied to a `<td>` that stacks every cell into its own
+   row. The board rendered as a vertical column of numbers. Renamed to `.statcol`, with
+   the reason recorded in the stylesheet.
+
+### The harness under eleven categories
+
+It runs. The resample scorer builds donors from the refreshed cache (366 self-donors + 62
+profile-matched) and grades all eleven categories.
+
+**No measurement has been taken.** A 6-trial smoke run returned
+`+0.018 [−0.072, +0.108]` under the resample scorer, which is noise and is recorded here
+only to say the pipeline is intact. One number from it is worth re-measuring properly,
+because spend is far less noisy than win rate: the engine spent **$188 of $200** against
+the **$144** Phase 8 measured under nine categories. If that holds at N ≥ 200 it would
+mean the budget passivity Phase 9 was convened to diagnose is substantially a
+nine-category artefact. It would be a mistake to believe that on six trials.
 
 ## Corrections to the spec
 

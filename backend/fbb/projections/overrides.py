@@ -21,9 +21,14 @@ OVERRIDES_PATH = DATA_DIR / "overrides.json"
 
 #: Fields an override may set. Excludes person_id (the join key) and the derived
 #: percentage properties, which are computed from makes/attempts and never stored.
+#: `pf` is here for a specific reason: it is the one category with no projection source,
+#: so for a genuine rookie the model can only offer a positional average. Overriding it
+#: is the intended fix, and doing so re-tags `pf_source` so the board stops flagging the
+#: row as a guess. `fgmi` is deliberately ABSENT -- it is `fga - fgm`, so correcting it
+#: means correcting one of those.
 OVERRIDABLE_FIELDS = frozenset({
-    "name", "positions", "gp", "fgm", "fga", "ftm", "fta",
-    "fg3m", "pts", "reb", "ast", "stl", "blk", "tov", "team",
+    "name", "positions", "gp", "mpg", "fgm", "fga", "ftm", "fta",
+    "fg3m", "pts", "reb", "ast", "stl", "blk", "tov", "pf", "team",
 })
 
 
@@ -43,14 +48,31 @@ def load_overrides(path: Path | None = None) -> dict[int, dict]:
             pid = int(key)
         except (TypeError, ValueError):
             raise OverrideError(f"override key {key!r} is not a person_id")
-        unknown = set(fields) - OVERRIDABLE_FIELDS
-        if unknown:
-            raise OverrideError(
-                f"override for person_id {pid} sets unknown field(s) {sorted(unknown)}; "
-                f"valid fields: {sorted(OVERRIDABLE_FIELDS)}"
-            )
+        _check_fields(pid, fields)
         out[pid] = dict(fields)
     return out
+
+
+def _check_fields(pid: int, fields: dict) -> None:
+    """Reject anything not in `OVERRIDABLE_FIELDS`, by name.
+
+    Lives in its own function because there are TWO ways in -- the file, and a dict passed
+    straight to `apply_overrides` -- and only the file path used to check. The direct path
+    fell through to `dataclasses.replace`, which raises a bare TypeError naming neither
+    the player nor the valid fields. Worse, it was silent about the one case this list
+    exists to catch: `fgmi` is derived from `fga - fgm` and must be corrected through one
+    of those, which is a sentence the TypeError cannot say.
+    """
+    unknown = set(fields) - OVERRIDABLE_FIELDS
+    if unknown:
+        hint = ""
+        if "fgmi" in unknown:
+            hint = (" `fgmi` is derived as `fga - fgm` and is never stored; "
+                    "override `fga` or `fgm` instead.")
+        raise OverrideError(
+            f"override for person_id {pid} sets unknown field(s) {sorted(unknown)}; "
+            f"valid fields: {sorted(OVERRIDABLE_FIELDS)}.{hint}"
+        )
 
 
 def apply_overrides(
@@ -61,6 +83,8 @@ def apply_overrides(
     overrides = load_overrides() if overrides is None else overrides
     if not overrides:
         return players
+    for pid, fields in overrides.items():
+        _check_fields(pid, fields)
 
     by_id = {p.person_id: p for p in players}
     missing = set(overrides) - set(by_id)
@@ -81,5 +105,7 @@ def apply_overrides(
             coerced["positions"] = tuple(str(p).upper() for p in coerced["positions"])
         if "gp" in coerced:
             coerced["gp"] = int(coerced["gp"])
+        if "pf" in coerced:
+            coerced["pf_source"] = "override"
         out.append(replace(player, **coerced))
     return out

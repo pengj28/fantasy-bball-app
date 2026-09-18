@@ -78,6 +78,11 @@ class StaticBoard:
                 "vor": float(self.replacement.vor[i]),
                 "replacement_position": self.replacement.player_position[i],
                 "market_price": float(self.market_price[i]),
+                # Which rung of the PF cascade this row's fouls came from. On the board
+                # so a positional guess is visibly a guess: PF is the one category with
+                # no projection source, and a row running on the positional prior is a
+                # different kind of number from the ten beside it.
+                "pf_source": player.pf_source,
                 "stats": {
                     "fg_pct": player.fg_pct,
                     "ft_pct": player.ft_pct,

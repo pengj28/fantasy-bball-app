@@ -17,8 +17,17 @@ from backend.fbb.model.winprob import (
     category_moments, category_win_probability, contributions,
     matchup_win_probability, negated_mask, poisson_binomial_tail,
 )
-from backend.fbb.settings import COUNTING_CATEGORIES, PERCENTAGE_CATEGORIES
+from backend.fbb.settings import (
+    ALL_CATEGORIES, COUNTING_CATEGORIES, PERCENTAGE_CATEGORIES, get_settings,
+)
 from backend.tests.conftest import make_player
+
+# Fixture width and threshold are DERIVED, never written as 9 and 5. These tests were
+# originally sized by hand, and when the league went to eleven categories the hand-sized
+# ones failed against a live threshold that had correctly moved to six -- the fixtures
+# were wrong, not the engine. Deriving them means the next category change is a settings
+# edit rather than a test-rewriting exercise.
+N_CATEGORIES = len(ALL_CATEGORIES)
 
 
 def _layout(players, availability=None):
@@ -132,23 +141,30 @@ def test_pushing_a_coin_flip_beats_padding_a_lock():
 
 
 def test_excluding_categories_concedes_them():
-    p = np.full(9, 0.8)
-    mask = np.array([True, True] + [False] * 7)
+    p = np.full(N_CATEGORIES, 0.8)
+    mask = np.array([True, True] + [False] * (N_CATEGORIES - 2))
     conceded = matchup_win_probability(p, mask)
 
     # Identical to zeroing those categories by hand.
-    by_hand = poisson_binomial_tail(np.where(mask, 0.0, p), 5)
+    by_hand = poisson_binomial_tail(
+        np.where(mask, 0.0, p), get_settings().categories_to_win
+    )
     assert conceded == pytest.approx(by_hand)
     assert conceded < matchup_win_probability(p, None)
 
 
-def test_five_of_contested_equals_five_of_nine_with_punts_zeroed():
-    """Section 6 says "P(>=5 of contested)"; section 5.3 says "zero them before the DP".
-    They are the same quantity, because a conceded category contributes zero wins."""
-    p = np.array([0.9] * 7 + [0.4, 0.4])
-    mask = np.array([False] * 7 + [True, True])
+def test_a_majority_of_contested_equals_the_same_majority_with_punts_zeroed():
+    """Section 6 says "P(>= majority of contested)"; section 5.3 says "zero them before
+    the DP". They are the same quantity, because a conceded category contributes zero
+    wins -- and note the threshold does NOT drop when you concede. Punting two of eleven
+    still needs six wins, out of nine categories instead of eleven. That is the whole
+    cost of a punt, and a test that lowered the threshold alongside the mask would assert
+    punting away for free."""
+    contested = N_CATEGORIES - 2
+    p = np.array([0.9] * contested + [0.4, 0.4])
+    mask = np.array([False] * contested + [True, True])
     assert matchup_win_probability(p, mask) == pytest.approx(
-        poisson_binomial_tail(p[:7], 5)
+        poisson_binomial_tail(p[:contested], get_settings().categories_to_win)
     )
 
 
@@ -161,15 +177,16 @@ def test_threshold_clamps_when_categories_are_reduced():
 
 def test_win_probabilities_are_complementary():
     """Section 13.1's named test: P(A beats B) + P(B beats A) = 1."""
-    mu_a = np.array([0.50, 0.80, 3.0, 110.0, 40.0, 25.0, 5.0, 3.0, 12.0])
-    mu_b = np.array([0.46, 0.75, 4.0, 95.0, 44.0, 20.0, 6.0, 4.0, 11.0])
-    var_a = np.full(9, 4.0)
-    var_b = np.full(9, 6.0)
+    rng = np.random.default_rng(0)
+    mu_a = rng.uniform(1.0, 100.0, N_CATEGORIES)
+    mu_b = rng.uniform(1.0, 100.0, N_CATEGORIES)
+    var_a = np.full(N_CATEGORIES, 4.0)
+    var_b = np.full(N_CATEGORIES, 6.0)
     negated = negated_mask(PERCENTAGE_CATEGORIES + COUNTING_CATEGORIES)
 
     forward = category_win_probability(mu_a, var_a, mu_b, var_b, negated)
     reverse = category_win_probability(mu_b, var_b, mu_a, var_a, negated)
-    assert forward + reverse == pytest.approx(np.ones(9))
+    assert forward + reverse == pytest.approx(np.ones(N_CATEGORIES))
 
 
 def test_equal_teams_are_coin_flips():
@@ -187,12 +204,20 @@ def test_turnovers_are_negated_in_the_matchup():
     negated = negated_mask(categories)
     j = categories.index("tov")
 
-    mu_a = np.zeros(9); mu_a[j] = 20.0        # I turn it over more
-    mu_b = np.zeros(9); mu_b[j] = 10.0
-    var = np.full(9, 4.0)
+    mu_a = np.zeros(N_CATEGORIES); mu_a[j] = 20.0        # I turn it over more
+    mu_b = np.zeros(N_CATEGORIES); mu_b[j] = 10.0
+    var = np.full(N_CATEGORIES, 4.0)
 
     p = category_win_probability(mu_a, var, mu_b, var, negated)
     assert p[j] < 0.5
+
+    # Every negated category flips the same way, at the same named step. Fouls and missed
+    # field goals joined TO in the 11-category league and none of them is special-cased.
+    for negative in ("pf", "fgmi"):
+        k = categories.index(negative)
+        more = np.zeros(N_CATEGORIES); more[k] = 20.0
+        less = np.zeros(N_CATEGORIES); less[k] = 10.0
+        assert category_win_probability(more, var, less, var, negated)[k] < 0.5
 
 
 def test_zero_variance_is_a_tie_not_a_division_by_zero():

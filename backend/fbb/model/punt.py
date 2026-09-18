@@ -69,6 +69,33 @@ class Strategy:
 
 #: The menu. Single and double punts only: research consensus is to stop at ~3 conceded
 #: categories, which this never reaches. MENU CONTENTS ARE A NAMED TUNING KNOB.
+#:
+#: REWRITTEN FOR 11 CATEGORIES, because punting got roughly seven times stronger. Two
+#: conceded of eleven is a far weaker commitment than two of nine, and the measurement
+#: says so: greedy 7-man builds scored on real joint weekly outcomes moved from a best
+#: single punt of +0.010 (spread 0.137) at nine categories to +0.072 (spread 0.278) at
+#: eleven. A menu tuned for the old league understates every build on it.
+#:
+#: THE ADDITIONS, and why each earns a slot:
+#:
+#: `Punt FGMI` (+0.058) is the important one. FGMI is ~99% a re-weighting of PTS and FG%
+#: rather than new information, so the category exists to tax inefficient volume --
+#: conceding it buys back precisely the high-usage scorers it was added to punish.
+#:
+#: `Punt FG%+FGMI` (+0.049) concedes both directions of the same (FGM, FGA) plane, which
+#: makes shot volume free outright. The most coherent double punt available.
+#:
+#: `Punt PF` and `Punt TO+PF` are the cheap concessions: PF has the second-lowest share
+#: of player spread surviving weekly noise (0.612), so it is near a coin flip for
+#: everyone and giving it up costs the least of any category.
+#:
+#: `Punt PTS` is RETIRED. FGMI already cancels ~93% of the points signal, so conceding
+#: PTS outright now surrenders a whole category for almost nothing -- it fell out of the
+#: top nine builds entirely. It is not "demoted pending evidence"; the evidence is why.
+#:
+#: NOT ADDED: `Punt REB`, which topped the table at BOTH nine and eleven categories. That
+#: makes it a property of this pool's rebounding depth, not a finding about the rule
+#: change, and a menu entry would dress up a pool artefact as a strategy.
 STRATEGIES: tuple[Strategy, ...] = (
     Strategy("Balanced", ()),
     Strategy("Punt FT%", ("ft_pct",)),
@@ -76,9 +103,12 @@ STRATEGIES: tuple[Strategy, ...] = (
     Strategy("Punt AST", ("ast",)),
     Strategy("Punt 3PM", ("fg3m",)),
     Strategy("Punt TO", ("tov",)),
-    Strategy("Punt PTS", ("pts",)),
+    Strategy("Punt PF", ("pf",)),
+    Strategy("Punt FGMI", ("fgmi",)),
     Strategy("Punt FT%+TO", ("ft_pct", "tov")),
     Strategy("Punt FG%+AST", ("fg_pct", "ast")),
+    Strategy("Punt FG%+FGMI", ("fg_pct", "fgmi")),
+    Strategy("Punt TO+PF", ("tov", "pf")),
 )
 
 BALANCED = STRATEGIES[0]

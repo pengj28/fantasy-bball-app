@@ -39,13 +39,20 @@ DEFAULT_SEASON = "2025-26"
 
 #: Column order of a weekly total row, after the three key columns. Deliberately the
 #: makes/attempts form -- percentages are never stored, here or anywhere else.
+#:
+#: `pf` joined this list when the league added it, and that edit is load-bearing rather
+#: than cosmetic: a category missing here is a category the independent scorer cannot
+#: see, so it would quietly grade 9 of 11 and report the result as if it had graded all
+#: of them. FGMI is deliberately NOT here -- it is `fga - fgm`, derived in
+#: `resample._category_values` from this row's own totals, for the same reason the schema
+#: refuses to store it.
 CATEGORY_COLUMNS: tuple[str, ...] = (
-    "fgm", "fga", "ftm", "fta", "fg3m", "pts", "reb", "ast", "stl", "blk", "tov",
+    "fgm", "fga", "ftm", "fta", "fg3m", "pts", "reb", "ast", "stl", "blk", "tov", "pf",
 )
 
 #: Source column per entry of CATEGORY_COLUMNS, in the NBA stats API's own names.
 _SOURCE_COLUMNS: tuple[str, ...] = (
-    "FGM", "FGA", "FTM", "FTA", "FG3M", "PTS", "REB", "AST", "STL", "BLK", "TOV",
+    "FGM", "FGA", "FTM", "FTA", "FG3M", "PTS", "REB", "AST", "STL", "BLK", "TOV", "PF",
 )
 
 
@@ -125,6 +132,22 @@ def load_weekly_logs(season: str = DEFAULT_SEASON) -> WeeklyLogs:
         rows = data["weeks"]
         team_weeks = data["team_week_games"]
         stored = str(data["season"])
+        cached_columns = tuple(str(c) for c in data["columns"])
+
+    # A cache written before a category was added has the right SHAPE for its own era and
+    # the wrong one for this code. The stored column names are the only thing that can
+    # tell the difference, so they are checked rather than trusted -- this is precisely
+    # how a scorer ends up silently grading ten of eleven categories.
+    expected_columns = ("person_id", "games", *CATEGORY_COLUMNS)
+    if cached_columns != expected_columns:
+        missing = [c for c in expected_columns if c not in cached_columns]
+        raise GameLogsUnavailable(
+            f"the cache at {path} was built for a different category set "
+            f"({len(cached_columns)} columns, missing {missing or 'nothing'}). Rebuild "
+            f"it:\n\n"
+            f"    .venv/bin/python backend/scripts/fetch_game_logs.py "
+            f"--season {stored}\n"
+        )
 
     weeks: dict[int, np.ndarray] = {}
     person_ids = rows[:, 0].astype(np.int64)

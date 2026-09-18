@@ -21,7 +21,7 @@ An average-opponent win rate can be inflated by farming the weak teams, which is
 engine does not optimise it -- but it is still the number that answers the question the
 tab is for, so both are shown rather than one being chosen.
 
-THE DIAGONAL IS NOT A READING. A team against itself comes out at exactly 0.5 -- nine
+THE DIAGONAL IS NOT A READING. A team against itself comes out at exactly 0.5 -- eleven
 categories at exactly even money, then P(>=6 of 11 fair coins) = 0.5 -- which is an
 artefact of the construction and not a fact about the team. It is emitted as `null` so
 the UI cannot paint it as a genuine coin flip, the same discipline the collapsed

@@ -87,6 +87,7 @@ export default function App() {
   // Phase 8 measured a seat that reads collapsed curves as valuations losing by 0.038
   // win rate, so the count of blanks is stated outright rather than left to be noticed.
   const collapsed = signals.wtp_collapsed ?? 0
+  const pfGuessed = signals.pf_prior_rows ?? 0
 
   const onPurchase = (person_id, team, price) =>
     run(() => api.purchase(person_id, team, price)).then((ok) => {
@@ -187,6 +188,12 @@ export default function App() {
               <> {signals.wtp_non_monotone} of {signals.wtp_curves} curves are
               not cleanly declining, so treat individual walk-away figures as soft and
               lead with market price.</>
+            )}
+            {pfGuessed > 0 && (
+              <> <strong>A “?” on PF is a positional average.</strong> No source projects
+              fouls, so {pfGuessed} rosterable {pfGuessed === 1 ? 'player has' : 'players have'}
+              {' '}no foul history to model — rookies, mostly. Check those before bidding
+              if they are bigs, since fouls move centres most.</>
             )}
           </footer>
         </main>

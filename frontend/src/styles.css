@@ -65,6 +65,17 @@ kbd {
 .pos { color: var(--good); }
 .neg { color: var(--bad); }
 .money { color: var(--money); }
+
+/* A modelled-from-nothing cell. Dimmed rather than coloured: the value is not GOOD or
+   BAD, it is less certain, and borrowing the good/bad palette for uncertainty would make
+   a guessed foul rate read as a verdict on the player. */
+.guessed { color: var(--dim); }
+.guess-mark {
+  color: var(--star);
+  font-size: 0.75em;
+  vertical-align: super;
+  margin-left: 1px;
+}
 .grow { flex: 1; }
 .right { margin-left: auto; }
 .left { text-align: left; }
@@ -268,6 +279,20 @@ tbody tr.bargain { background: rgba(78, 201, 160, .09); }
 tbody tr.bargain:hover { background: rgba(78, 201, 160, .16); }
 tbody tr.staged-row { box-shadow: inset 2px 0 0 var(--accent); }
 th.num, td.num { text-align: right; }
+
+/* THE DECISION COLUMNS MUST NOT SCROLL OFF. Adding PF and FGMI widened the table past
+   the board pane, and the first thing to fall off the right edge was $ / walk-away /
+   fit -- the three columns the entire screen exists to produce. Thirteen dense stat
+   columns get tighter gutters so those three stay visible; the stat cells are tabular
+   numerals of three or four characters and read fine at this spacing, while the columns
+   that decide a bid keep their room.
+
+   Measured rather than eyeballed: the table was 973px inside an 882px pane, so walk-away
+   was clipped and fit was entirely off-screen at 1512px wide. */
+/* NOT `.stat` -- that class already exists for the header's stacked stat blocks and
+   sets `display: flex`, which on a <td> collapses the entire table into one column per
+   cell. Caught in the browser within seconds of looking; invisible to every test. */
+th.statcol, td.statcol { padding-left: 3px; padding-right: 3px; }
 td.name { white-space: nowrap; }
 .star { color: var(--star); margin-right: 4px; }
 .chips { margin-left: 6px; }

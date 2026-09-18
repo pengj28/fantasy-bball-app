@@ -35,7 +35,18 @@ def settings_path() -> Path:
 MAIN_POSITIONS: tuple[str, ...] = ("PG", "SG", "SF", "PF", "C")
 
 #: Categories whose team total is a SUM over players (counting stats).
-COUNTING_CATEGORIES: tuple[str, ...] = ("fg3m", "pts", "reb", "ast", "stl", "blk", "tov")
+#:
+#: `fgmi` (field goals missed) is DERIVED, not sourced: it is `fga - fgm`, and
+#: `PlayerProjection` exposes it as a property so the two can never disagree. No
+#: projection source publishes it and none needs to.
+#:
+#: `pf` is sourced from neither -- no public projection system forecasts fouls (Hashtag,
+#: ESPN and DARKO were all checked). It is modelled in `projections/pf.py` from a
+#: shrunk per-minute rate times projected minutes, which measured at r = 0.859 against
+#: next-season PF/game.
+COUNTING_CATEGORIES: tuple[str, ...] = (
+    "fg3m", "pts", "reb", "ast", "stl", "blk", "tov", "pf", "fgmi",
+)
 
 #: Categories whose team total is a RATIO, sum(makes)/sum(attempts). A player's effect
 #: depends on attempt VOLUME, not their raw rate -- a 90% FT shooter at 2 FTA/game is
@@ -50,7 +61,7 @@ PERCENTAGE_COMPONENTS: Mapping[str, tuple[str, str]] = {
 }
 
 #: Categories where LOWER is better. Sign is flipped everywhere a difference is taken.
-NEGATED_CATEGORIES: frozenset[str] = frozenset({"tov"})
+NEGATED_CATEGORIES: frozenset[str] = frozenset({"tov", "pf", "fgmi"})
 
 ALL_CATEGORIES: tuple[str, ...] = PERCENTAGE_CATEGORIES + COUNTING_CATEGORIES
 
@@ -58,6 +69,7 @@ ALL_CATEGORIES: tuple[str, ...] = PERCENTAGE_CATEGORIES + COUNTING_CATEGORIES
 CATEGORY_LABELS: Mapping[str, str] = {
     "fg_pct": "FG%", "ft_pct": "FT%", "fg3m": "3PM", "pts": "PTS",
     "reb": "REB", "ast": "AST", "stl": "STL", "blk": "BLK", "tov": "TO",
+    "pf": "PF", "fgmi": "FGMI",
 }
 
 

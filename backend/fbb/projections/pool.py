@@ -1,8 +1,10 @@
-"""Load the projection pool: parse -> resolve identity -> apply overrides.
+"""Load the projection pool: parse -> resolve identity -> attach PF -> apply overrides.
 
-Cached on the projections file's mtime and the overrides file's mtime, because this
-whole pipeline is draft-state-independent: nothing here changes when a player is
-bought, so recomputing it on every purchase would be pure waste.
+Cached on the mtime of every file that feeds it -- projections, overrides, and the
+fitted PF rate table -- because this whole pipeline is draft-state-independent: nothing
+here changes when a player is bought, so recomputing it on every purchase would be pure
+waste. Every input has to be in the key or an edit to one of them goes unnoticed until
+the next restart.
 """
 from __future__ import annotations
 
@@ -14,6 +16,7 @@ from pathlib import Path
 from .hashtag import parse_projections
 from .identity import IdentityResolver
 from .overrides import OVERRIDES_PATH, apply_overrides
+from .pf import PF_RATES_PATH, attach_pf
 from .schema import PlayerProjection
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
@@ -41,7 +44,8 @@ def load_pool(path: str | Path | None = None) -> Pool:
     resolved = Path(path) if path else _default_path()
     proj_mtime = resolved.stat().st_mtime_ns if resolved.exists() else 0
     ovr_mtime = OVERRIDES_PATH.stat().st_mtime_ns if OVERRIDES_PATH.exists() else 0
-    return _load_cached(str(resolved), proj_mtime, ovr_mtime)
+    pf_mtime = PF_RATES_PATH.stat().st_mtime_ns if PF_RATES_PATH.exists() else 0
+    return _load_cached(str(resolved), proj_mtime, ovr_mtime, pf_mtime)
 
 
 def _default_path() -> Path:
@@ -57,22 +61,43 @@ def _default_path() -> Path:
     return DEFAULT_PROJECTIONS
 
 
-@lru_cache(maxsize=4)
-def _load_cached(path_str: str, _proj_mtime: int, _ovr_mtime: int) -> Pool:
-    path = Path(path_str)
-    parsed = parse_projections(path)
+def identified_players(
+    path: str | Path | None = None,
+) -> tuple[list[PlayerProjection], tuple[str, ...]]:
+    """Parse and resolve identity, and stop there -- no PF, no overrides.
 
+    This exists to break a bootstrap cycle rather than for tidiness. `build_pf_rates.py`
+    needs person ids and position eligibility to fit the positional prior, but the full
+    pool cannot load until the table it is fitting already exists. The prefix of the
+    pipeline that does not depend on PF is therefore a named step both callers share,
+    which is better than the script keeping its own copy of the parse that could drift.
+    """
+    resolved = Path(path) if path else _default_path()
+    parsed = parse_projections(resolved)
     resolver = IdentityResolver()
-    identified = [
-        replace(p, person_id=resolver.resolve(p.name)[0]) for p in parsed
-    ]
+    identified = [replace(p, person_id=resolver.resolve(p.name)[0]) for p in parsed]
+    return identified, tuple(resolver.unresolved)
+
+
+@lru_cache(maxsize=4)
+def _load_cached(
+    path_str: str, _proj_mtime: int, _ovr_mtime: int, _pf_mtime: int
+) -> Pool:
+    path = Path(path_str)
+    identified, unresolved = identified_players(path)
+
+    # PF is modelled rather than sourced, and it has to happen AFTER identity resolution
+    # because the fitted rate table is keyed on person_id -- the whole point of that key.
+    # It happens BEFORE overrides for the usual reason: an override is the operator's
+    # final word, including on a foul rate the model guessed at.
+    fouled = attach_pf(identified)
     # GP shrinkage sits between identity and overrides in the pipeline, but is OFF for
     # this source: Hashtag's GP column is already a forecast, so shrinking it again
     # double-counts the regression and flattens the durability spread we pay for.
-    final = apply_overrides(identified)
+    final = apply_overrides(fouled)
 
     return Pool(
         players=tuple(final),
-        unresolved=tuple(resolver.unresolved),
+        unresolved=unresolved,
         source_path=path,
     )

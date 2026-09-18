@@ -275,7 +275,12 @@ def test_a_lock_keeps_only_supersets_and_renormalises(board):
     ensemble = punt_ensemble(board, derive(()), "Me", [], locked=("tov",))
     names = {s.strategy.name for s in ensemble.standings}
 
-    assert names == {"Punt TO", "Punt FT%+TO"}
+    # Every build whose punt set CONTAINS turnovers, derived from the live menu rather
+    # than listed -- adding a strategy to the menu should not break this test, and when
+    # the 11-category menu added Punt TO+PF it correctly appeared here.
+    expected = {s.name for s in STRATEGIES if "tov" in s.punts}
+    assert names == expected
+    assert {"Punt TO", "Punt FT%+TO"} <= names
     assert sum(s.weight for s in ensemble.standings) == pytest.approx(1.0)
 
 

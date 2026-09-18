@@ -32,6 +32,18 @@ GAMES_PER_WEEK_VAR = 0.592
 #: Note PTS came out far noisier than the literature-informed guess (3.30 vs an
 #: assumed 2.0). That flips the naive intuition that high-volume categories are the
 #: most reliable to win, and that ordering drives the entire punt calculus.
+#:
+#: `pf` and `fgmi` were fitted the same way when the league went to 11 categories, and
+#: the method was validated before it was trusted: all seven numbers above were REFIT
+#: from scratch first and every one reproduced to three decimals at gp >= 15. Both are
+#: stable to ~1% across 10/15/20/30-game cutoffs.
+#:
+#: PF comes back UNDER-dispersed (phi < 1), which is not an artefact -- fouls are capped
+#: at 6 by rule, so the upper tail a Poisson would predict cannot happen. Low noise does
+#: NOT make PF winnable, though: what decides that is sigma/sqrt(sigma^2 + kappa*tau^2),
+#: the share of PLAYER spread surviving weekly noise, and PF is second-worst of the
+#: eleven at 0.612 (ast .824, pts .823, fgmi .816 ... pf .612, stl .571). Players barely
+#: differ in fouls relative to weekly bounce.
 DISPERSION = {
     "pts": 3.301,
     "reb": 1.490,
@@ -40,7 +52,24 @@ DISPERSION = {
     "stl": 1.093,
     "blk": 1.128,
     "tov": 1.050,
+    "pf": 0.945,
+    "fgmi": 1.207,
 }
+
+#: Shrinkage on a player's PF/36 deviation from the league mean, carrying one season
+#: forward: `shrunk = mean + 0.747 * (raw - mean)`.
+#:
+#: Fouls are a PER-MINUTE trait, and that is the whole reason this works. PF/min carries
+#: year to year at r = 0.786 while PF/GAME carries at only 0.670 -- the per-game number
+#: moves whenever MINUTES move, so it is the wrong thing to carry. Predicting next-season
+#: PF/game (n = 305): shrunk PF/36 x projected MPG gives RMSE 0.335 / r = 0.859, against
+#: 0.447 for a shrunk per-game carry-forward and 0.598 for the league mean.
+#:
+#: Independently corroborated: Basketball-Reference's own SPS 2026-27 foul projections
+#: agree with this construction at r = 0.965, with an implied shrinkage of ~0.85 against
+#: this 0.747. That is a second party arriving at the same model, which is why the BBRef
+#: file is optional rather than load-bearing -- see `projections/pf.py`.
+PF_RATE_SHRINKAGE = 0.747
 
 #: Slope of 2025-26 GP on 2024-25 GP (r=0.461, n=464): only ~49% of a player's
 #: deviation from league-mean GP carries to the next season. Used ONLY when a source

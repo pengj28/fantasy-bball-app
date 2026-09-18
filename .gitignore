@@ -8,6 +8,14 @@ backend/data/*.html
 #   .venv/bin/python backend/scripts/fetch_game_logs.py
 backend/data/game_logs_*.npz
 
+# NOT IGNORED, deliberately: backend/data/pf_rates.json
+#
+# Derived public data like the game logs above, but unlike them the DRAFT needs it -- PF
+# is a scored category no source projects, so the rate table is fitted ahead of time and
+# read from the repo on draft night. A blanket `backend/data/*` rule would silently break
+# that, which is why this note sits here rather than in a commit message.
+#   .venv/bin/python backend/scripts/build_pf_rates.py
+
 # Draft state (local, personal)
 backend/data/draft_log.jsonl
 backend/data/overrides.json

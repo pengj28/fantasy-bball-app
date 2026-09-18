@@ -118,6 +118,29 @@ def main(argv: list[str]) -> int:
               f"the pool may be truncated above replacement level")
         problems += 1
 
+    # -- PF provenance, inside the tier that actually gets drafted ------------
+    # The board-wide coverage number is the wrong one to look at: a guessed foul rate on
+    # a player nobody drafts costs nothing. What matters is guessed rates carrying real
+    # dollars, so this counts them over the rostered tier and prices them.
+    guessed = [
+        row for row in board.rows(rep.target) if row["pf_source"] == "prior"
+    ]
+    print(f"\n  PF provenance in the top {rep.target} (the rostered tier): "
+          f"{rep.target - len(guessed)} modelled, {len(guessed)} on a positional prior")
+    if guessed:
+        exposure = sum(row["market_price"] for row in guessed)
+        print(f"        ${exposure:,.0f} of board value rests on a guessed foul rate:")
+        for row in guessed:
+            big = "  <-- big, prior is widest here" if (
+                "C" in row["positions"] or "PF" in row["positions"]
+            ) else ""
+            print(f"        #{row['rank']:>3}  {row['name'][:24]:24} "
+                  f"${row['market_price']:>5.0f}{big}")
+        if exposure > 0.05 * settings.total_budget:
+            print(f"{WARN}  that is over 5% of the league's money on guessed fouls -- "
+                  f"hand-correct the expensive ones in overrides.json")
+            problems += 1
+
     # -- the actual board ----------------------------------------------------
     print("\n" + "=" * 72)
     print("TOP 20 -- these should be recognisable as the consensus top of the draft\n")

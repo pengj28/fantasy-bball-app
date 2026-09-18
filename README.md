@@ -27,13 +27,32 @@ shares no variance model with the engine, reproducing the regression the spec re
 The mechanism is measured rather than suspected: the seat bids $0 on 57% of lots and
 leaves $56 of its $200 unspent. Phase 9 is where a fix gets decided.
 
-> ⚠️ **The league added two categories on 2026-09-18: PF (fouls) and FGMI (field goals
-> missed), both negative. Eleven categories, `≥6` to win.** This README, the spec and the
-> matchup threshold now reflect that. **The engine's category set does not yet** — it still
-> prices nine. The research for the change is done and lives in
-> [`docs/PLAN.md`](docs/PLAN.md) Phase 10; the headline is that FGMI turns out ~99%
-> collinear with PTS and FG%, so the rule change is closer to *deleting points as a
-> category* than to adding one, and every number measured in Phases 8–9 will need re-running.
+> ✅ **The league added two categories on 2026-09-18: PF (fouls) and FGMI (field goals
+> missed), both negative. Eleven categories, `≥6` to win — and the engine now prices all
+> eleven.** The research behind the change is in [`docs/PLAN.md`](docs/PLAN.md) Phase 10.
+>
+> Two things about it are worth knowing before you read a price:
+>
+> - **FGMI is ~99% collinear with PTS and FG%**, so the rule change is closer to *deleting
+>   points as a category* than to adding one. In the linearised aggregate the effective
+>   weight on PTS falls to 0.07 and FG% rises to 1.56. The tax is on inefficient volume,
+>   not on volume: Durant at 16.8 FGA / 52.4% gains, Brandon Miller at 16.8 FGA / 42.9%
+>   loses 82 board places.
+> - **Value concentrates at the top.** On the same pool the most expensive player goes
+>   from $108 to $140 of a $200 budget, and the top ten from 22% to 25% of the room's
+>   money. That is the linearised seed doing what Finding 1 predicted, not an arithmetic
+>   fault — the board still allocates exactly the spendable budget — but it is a big
+>   number and it is worth deciding whether you believe it before draft night.
+>
+> **Every Phase 8–9 measurement still needs re-running**; all of them were taken under
+> nine categories and none carries over.
+
+> 🎲 **Fouls are modelled, not sourced.** No public projection system forecasts PF — not
+> Hashtag, not DARKO, and not ESPN, who run this league's scoring. The rate is fitted from
+> two seasons of real per-minute foul data into a committed
+> `backend/data/pf_rates.json`, and a player with no usable history falls back to a
+> positional average that is **flagged with a `?` on the board**. See
+> [Projected fouls](#projected-fouls).
 
 **The two post-draft tabs are now built** — the League Board scores all 240 ordered pairs
 of projected rosters, and the Trade Analyzer scores a proposal as a move of the whole
@@ -81,8 +100,50 @@ Save as HTML-only to `backend/data/hashtag_projections.html`.
 ```
 
 A wrong filter mostly still *parses* — that is the danger. The script reports row count,
-per-position depth, per-game vs totals, and every name that failed identity resolution,
-split into genuine rookies (expected) and probable spelling variants (need an alias).
+per-position depth, per-game vs totals, MPG coverage, PF provenance, and every name that
+failed identity resolution, split into genuine rookies (expected) and probable spelling
+variants (need an alias).
+
+**MPG is required**, and it is the one column above that is not a scored category. It is
+the input the foul model multiplies its per-minute rate by, so a save without it cannot
+price PF at all. It is in the default column set, so this is a guard rather than an extra
+step.
+
+## Projected fouls
+
+PF is the only scored category with no projection source. Hashtag does not publish it,
+DARKO does not offer it, and ESPN — the league's own provider, so the likeliest place to
+look — projects fifteen quantities for 2026-27 without fouls among them. So it is modelled:
+
+```
+pf/game  =  shrunk PF/36  ×  projected MPG / 36
+```
+
+Fouls are a **per-minute** trait, which is why the two halves are split. PF/36 carries
+year to year at r ≈ 0.76 while PF/*game* carries at only ≈ 0.67 — the per-game number
+moves whenever minutes move. Predicting the following season, this construction lands at
+RMSE 0.335 / r = 0.859, against 0.447 for a shrunk per-game carry-forward. That is better
+than TOV's own year-over-year carry (0.810), a category that *does* have a projection
+source.
+
+The table is **precomputed and committed** (`backend/data/pf_rates.json`, ~37 kB), because
+fitting it needs two seasons of gitignored game logs and a network call. Draft day reads
+the repo and nothing else — the same rule the ESPN feed lives under.
+
+```bash
+.venv/bin/python backend/scripts/build_pf_rates.py     # network; run once a season
+```
+
+Coverage on the current pool is 387/428 (90%): 375 from last season's logs, 12 from the
+season before for players who missed a year — that rung is what rescues returning stars
+like Haliburton — and 41 on a positional prior. Inside the 144-player rostered tier only
+**five** fall back to the prior, carrying $35 of board value between them — and all five
+turn out to have no NBA person id at all, i.e. they are players the league has never
+seen. That is a satisfying check on the cascade: the set it cannot model and the set no
+source *could* model are the same set. They render with a `?` on the board and are
+counted in the footer. Fouls move
+centres most (C 3.53 PF/36 against PG 2.81), so a guessed rate on a rookie big is the one
+worth correcting by hand in `overrides.json` — `pf` is an overridable field.
 
 ## Checking the board
 
@@ -327,7 +388,7 @@ backend/fbb/
 frontend/           built    Vite + React: draft helper, settings, league board
                              and trade analyser; "My Team" folded into the sidebar
 backend/scripts/    built    check_import.py, check_board.py, check_bids.py,
-                             fetch_game_logs.py, run_harness.py
+                             fetch_game_logs.py, build_pf_rates.py, run_harness.py
 ```
 
 ## Notes
@@ -335,4 +396,9 @@ backend/scripts/    built    check_import.py, check_board.py, check_bids.py,
 - The saved projections page is **gitignored** — it is paid content, don't redistribute it.
 - The harness's game-log cache is gitignored too, but for the opposite reason: it is
   public, derived and regenerable, so there is no point carrying it in the history.
+- `backend/data/pf_rates.json` **is** committed, and deliberately so. It is derived public
+  data like the game logs, but unlike them the *draft* needs it, and a draft-day
+  dependency on a gitignored cache plus a network call is exactly the failure this repo
+  keeps designing away from. Regenerate it with `build_pf_rates.py`, do not hand-edit it;
+  per-player corrections belong in `overrides.json`.
 - ESPN cookies (`SWID` / `espn_s2`) must never be committed. `.env` is gitignored.

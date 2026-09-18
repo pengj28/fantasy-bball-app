@@ -9,6 +9,18 @@ player's effect on a team's AGGREGATE percentage depends on their attempt volume
 the model needs volumes to attempt-weight correctly. Storing a bare percentage throws
 away exactly the information that makes the percentage categories tractable, and a
 source that cannot supply makes/attempts is disqualified from this system entirely.
+
+FGMI IS A PROPERTY FOR THE SAME REASON, one step further. Field goals missed is exactly
+`fga - fgm`; storing it as a field would create a second copy that an override, a blend
+or a hand-edited fixture could put out of step with the two numbers it is defined by. A
+derived property cannot disagree with its own definition.
+
+PF IS THE ONE FIELD NO SOURCE FILLS IN. Hashtag, ESPN and DARKO were all checked and
+none projects fouls, so `pf` arrives from `pf.py`'s own model rather than from the
+parser, and `pf_source` records which rung of that cascade produced it. The default of
+0.0 is deliberately a visible wrong answer rather than a plausible one: a player whose
+PF never got attached scores as a zero-foul saint, which shows up immediately on the
+board instead of hiding inside a league-average guess.
 """
 from __future__ import annotations
 
@@ -39,6 +51,18 @@ class PlayerProjection:
     blk: float
     tov: float
 
+    #: Personal fouls per game. Modelled rather than sourced -- see the module docstring.
+    pf: float = 0.0
+
+    #: Projected minutes per game. Not a category -- it is the INPUT to the PF model,
+    #: which predicts a per-MINUTE foul rate and multiplies by minutes. See `pf.py`.
+    mpg: float = 0.0
+
+    #: Which rung of the PF cascade produced `pf`. Carried to the board so a positional
+    #: prior -- a guess, on the category with the least data behind it -- is visible on
+    #: screen rather than indistinguishable from a real projection.
+    pf_source: str = "none"
+
     #: Source-provided ADP, purely informational -- never an input to valuation.
     adp: float | None = None
 
@@ -53,6 +77,12 @@ class PlayerProjection:
     @property
     def ft_pct(self) -> float:
         return self.ftm / self.fta if self.fta > 0 else 0.0
+
+    @property
+    def fgmi(self) -> float:
+        """Field goals MISSED per game, derived on read. A scored category since the
+        league went to 11, and never stored -- see the module docstring."""
+        return self.fga - self.fgm
 
     @property
     def availability(self) -> float:

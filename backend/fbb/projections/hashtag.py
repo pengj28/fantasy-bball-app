@@ -18,6 +18,11 @@ REQUIRED PAGE FILTERS (set these before saving, or the guards below will fire):
                                       genuinely differs between providers)
     Categories     -> all ticked
 Save as HTML-only.
+
+MPG IS REQUIRED, and it is the one column here that is not a scored category. Since the
+league added PF, projected minutes are the input the foul model multiplies its per-minute
+rate by, so a save without MPG cannot price fouls at all. It sits in the default column
+set, so this is a guard rather than an extra step.
 """
 from __future__ import annotations
 
@@ -37,6 +42,7 @@ _COLUMN_MAP = {
     "PLAYER": "name",
     "POS": "positions",
     "GP": "gp",
+    "MPG": "mpg",
     "FG%": "fg",
     "FT%": "ft",
     "3PM": "fg3m",
@@ -282,6 +288,7 @@ def parse_projections(
                 name=name,
                 positions=positions,
                 gp=int(_parse_float(texts[index["gp"]], field="GP", player=name)),
+                mpg=_parse_float(texts[index["mpg"]], field="MPG", player=name),
                 fgm=fgm,
                 fga=fga,
                 ftm=ftm,

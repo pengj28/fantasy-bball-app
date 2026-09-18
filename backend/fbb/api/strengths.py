@@ -11,7 +11,7 @@ is the thing a human actually wants to see mid-draft.
 The opponent here is ONE synthetic team: the top-weighted average of the fifteen
 projected opponent lineups. That is a simplification the pricing layer would never
 accept -- averaging opponents before the win probability is not the same as averaging
-win probabilities after, and the threshold objective is sharply non-linear -- but nine
+win probabilities after, and the threshold objective is sharply non-linear -- but eleven
 bars against fifteen opponents is not a readable panel.
 
 DISPLAY ONLY. Nothing in this module may be fed back into pricing, and nothing in

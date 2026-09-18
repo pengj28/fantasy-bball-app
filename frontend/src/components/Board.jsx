@@ -12,10 +12,40 @@ import { matches } from '../fold'
 
 const POSITIONS = ['PG', 'SG', 'SF', 'PF', 'C']
 
+// The three negatives sit together at the end so a scanning eye does not have to
+// remember which way each column points. FGMI is field goals MISSED (fga - fgm) and PF
+// is fouls; both were added when the league went to eleven categories, and for both,
+// lower is better.
 const COUNTING = [
   ['fg3m', '3PM'], ['pts', 'PTS'], ['reb', 'REB'], ['ast', 'AST'],
-  ['stl', 'STL'], ['blk', 'BLK'], ['tov', 'TO'],
+  ['stl', 'STL'], ['blk', 'BLK'],
+  ['tov', 'TO'], ['pf', 'PF'], ['fgmi', 'FGMI'],
 ]
+
+const LOWER_IS_BETTER = new Set(['tov', 'pf', 'fgmi'])
+
+// PF IS THE ONE COLUMN THAT CAN BE A GUESS. No public projection system forecasts fouls
+// -- not Hashtag, not DARKO, and not ESPN, who run this league's scoring -- so the rate
+// is modelled from the player's own per-minute history. A player with no usable history
+// (in practice: a genuine rookie) falls back to the average for their position, and that
+// is a materially weaker number than the ten beside it.
+//
+// It gets marked rather than footnoted because of WHERE the guessing lands. Centres are
+// the position group fouls actually move (3.53 PF/36 against 2.81 for a point guard), so
+// a positional average for a rookie big is a guess on exactly the axis where guessing
+// costs the most. Those are the rows worth a hand override.
+function pfHint(row) {
+  if (row.pf_source === 'prior') {
+    return 'Positional average, not this player\'s own history — no source projects '
+      + 'fouls for a player with no minutes. Worth an override for a big.'
+  }
+  if (row.pf_source === 'override') return 'Your own override.'
+  if (row.pf_source === 'bbref_sps') return 'Basketball-Reference SPS projection.'
+  if (row.pf_source && row.pf_source.startsWith('logs_')) {
+    return `Modelled from ${row.pf_source.slice(5)} per-minute foul rate x projected MPG.`
+  }
+  return 'No foul rate attached — this row is scoring as a zero-foul player.'
+}
 
 // A COLLAPSED WALK-AWAY IS NOT A VALUATION OF ZERO, and rendering it as "0" is the one
 // display bug on this screen that can actively cost you a player. The curve is already
@@ -100,11 +130,17 @@ export default function Board({ rows, onStage, stagedId }) {
               <th className="num">#</th>
               <th>Player</th>
               <th>Pos</th>
-              <th className="num">GP</th>
-              <th className="num">FG%</th>
-              <th className="num">FT%</th>
+              <th className="num statcol">GP</th>
+              <th className="num statcol">FG%</th>
+              <th className="num statcol">FT%</th>
               {COUNTING.map(([key, label]) => (
-                <th key={key} className="num">{label}</th>
+                <th
+                  key={key}
+                  className="num statcol"
+                  title={LOWER_IS_BETTER.has(key) ? `${label} — lower is better` : label}
+                >
+                  {label}
+                </th>
               ))}
               <th className="num">$</th>
               <th className="num" title="Walk-away price, not a bidding policy">
@@ -132,18 +168,25 @@ export default function Board({ rows, onStage, stagedId }) {
                   {row.name}
                   {row.strategies.length > 0 && (
                     <span className="chips" title="Builds that value this player above Balanced">
-                      {row.strategies.slice(0, 2).map((s) => (
+                      {row.strategies.slice(0, 1).map((s) => (
                         <span key={s} className="mini">{s.replace('Punt ', '')}</span>
                       ))}
                     </span>
                   )}
                 </td>
                 <td className="dim">{row.positions.join('/')}</td>
-                <td className="num dim">{row.gp}</td>
-                <td className="num">{row.stats.fg_pct.toFixed(3).slice(1)}</td>
-                <td className="num">{row.stats.ft_pct.toFixed(3).slice(1)}</td>
+                <td className="num statcol dim">{row.gp}</td>
+                <td className="num statcol">{row.stats.fg_pct.toFixed(3).slice(1)}</td>
+                <td className="num statcol">{row.stats.ft_pct.toFixed(3).slice(1)}</td>
                 {COUNTING.map(([key]) => (
-                  <td key={key} className="num">{row.stats[key].toFixed(1)}</td>
+                  <td
+                    key={key}
+                    className={`num statcol ${key === 'pf' && row.pf_source === 'prior' ? 'guessed' : ''}`}
+                    title={key === 'pf' ? pfHint(row) : undefined}
+                  >
+                    {row.stats[key].toFixed(1)}
+                    {key === 'pf' && row.pf_source === 'prior' && <span className="guess-mark">?</span>}
+                  </td>
                 ))}
                 <td className="num money">{Math.round(row.market_price)}</td>
                 <td

@@ -191,5 +191,14 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
             # leaves $56 of $200 unspent and loses by 0.038 win rate. The board must
             # therefore render them as blank, and needs the count to say how blank.
             "wtp_collapsed": int(sum(1 for b in live.curves.crossing if b <= 0.0)),
+            # Rows whose foul rate is a positional average rather than that player's own
+            # history. Same discipline as `wtp_collapsed`: the board flags each one, and
+            # the footer says how many there are, because "we guessed" is a fact about
+            # the number that the number itself cannot carry. Counted over the ROSTERABLE
+            # tier -- a guessed foul rate on a player nobody drafts is not a finding.
+            "pf_prior_rows": int(sum(
+                1 for row in live.rows
+                if row.get("pf_source") == "prior" and row.get("vor", 0.0) > 0
+            )),
         },
     }
