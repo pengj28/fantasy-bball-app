@@ -68,6 +68,9 @@ export default function App() {
   const ticker = rates.inflation * 100
   const noisy = signals.wtp_curves > 0
     && signals.wtp_non_monotone / signals.wtp_curves > 0.5
+  // Phase 8 measured a seat that reads collapsed curves as valuations losing by 0.038
+  // win rate, so the count of blanks is stated outright rather than left to be noticed.
+  const collapsed = signals.wtp_collapsed ?? 0
 
   const onPurchase = (person_id, team, price) =>
     run(() => api.purchase(person_id, team, price)).then((ok) => {
@@ -142,8 +145,14 @@ export default function App() {
             <strong>Walk-away price, not a bidding policy.</strong> It is the price at
             which this player stops being worth it to you — in an ascending auction you
             stop there, you do not open there.
+            {collapsed > 0 && (
+              <> <strong>A “—” is no signal, not a zero.</strong> {collapsed} of{' '}
+              {signals.wtp_curves} curves came back flat, so those players have no
+              walk-away figure at all — use market price for them rather than reading the
+              blank as “worth nothing”.</>
+            )}
             {noisy && (
-              <> Right now {signals.wtp_non_monotone} of {signals.wtp_curves} curves are
+              <> {signals.wtp_non_monotone} of {signals.wtp_curves} curves are
               not cleanly declining, so treat individual walk-away figures as soft and
               lead with market price.</>
             )}

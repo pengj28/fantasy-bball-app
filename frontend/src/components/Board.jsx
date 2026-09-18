@@ -17,6 +17,32 @@ const COUNTING = [
   ['stl', 'STL'], ['blk', 'BLK'], ['tov', 'TO'],
 ]
 
+// A COLLAPSED WALK-AWAY IS NOT A VALUATION OF ZERO, and rendering it as "0" is the one
+// display bug on this screen that can actively cost you a player. The curve is already
+// at or below zero at a price of $0, which means the lookahead returned NO SIGNAL --
+// phase 5 measured its noise floor at +/-0.017 against a best-case signal of 10x that,
+// and only at the very top of the board. Phase 8 then measured the cost of acting on it:
+// a seat that reads those zeros as valuations bids nothing on 57% of lots, leaves $56 of
+// its $200 unspent and loses by 0.038 win rate at N=200 paired trials.
+//
+// So the column goes blank instead. A genuinely LOW walk-away -- $3 on a $40 player --
+// is real signal and still prints, because that one means "trap for your build".
+function walkAway(row) {
+  if (row.max_bid == null || row.max_bid <= 0) return '—'
+  return Math.round(row.max_bid)
+}
+
+function walkAwayHint(row) {
+  if (row.max_bid == null) {
+    return 'Below replacement: the lookahead is not run, and the price is the $1 floor.'
+  }
+  if (row.max_bid <= 0) {
+    return 'No signal — the curve is already at or below zero at $0. This is NOT '
+      + '"worth nothing"; lead with market price for this player.'
+  }
+  return `Walk away above $${Math.round(row.max_bid)}. A ceiling, not an opening bid.`
+}
+
 export default function Board({ rows, onStage, stagedId }) {
   // Section 9.5: default to the rosterable tier. 428 rows is a wall of players nobody
   // in this league will draft; ~145 is the board.
@@ -120,8 +146,11 @@ export default function Board({ rows, onStage, stagedId }) {
                   <td key={key} className="num">{row.stats[key].toFixed(1)}</td>
                 ))}
                 <td className="num money">{Math.round(row.market_price)}</td>
-                <td className="num walkaway">
-                  {row.max_bid == null ? '–' : Math.round(row.max_bid)}
+                <td
+                  className="num walkaway"
+                  title={walkAwayHint(row)}
+                >
+                  {walkAway(row)}
                 </td>
                 <td className={`num ${row.fit_delta > 0 ? 'pos' : row.fit_delta < 0 ? 'neg' : 'dim'}`}>
                   {row.fit_delta === 0 ? '0' : row.fit_delta.toFixed(3)}

@@ -184,5 +184,12 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
             # sample and the UI should say so.
             "wtp_non_monotone": live.curves.non_monotone,
             "wtp_curves": len(live.curves.candidates),
+            # How many walk-away prices collapsed to nothing. NOT the same claim as
+            # "worth $0": the curve is already at or below zero at a price of $0, so the
+            # lookahead returned no signal at all. Phase 8 measured what happens to a
+            # seat that reads those as valuations -- it bids nothing on 57% of lots,
+            # leaves $56 of $200 unspent and loses by 0.038 win rate. The board must
+            # therefore render them as blank, and needs the count to say how blank.
+            "wtp_collapsed": int(sum(1 for b in live.curves.crossing if b <= 0.0)),
         },
     }
