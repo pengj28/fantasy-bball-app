@@ -250,12 +250,29 @@ class DraftLog:
         """The log as JSON lines. Crash insurance beyond the append-only file itself."""
         return "".join(json.dumps(e.to_dict()) + "\n" for e in self.events)
 
-    def import_text(self, text: str) -> None:
-        """Replace the log wholesale from an export. Validated before anything is
-        written, so a corrupt backup cannot destroy a working draft."""
+    def import_text(self, text: str, validate=None) -> None:
+        """Replace the log wholesale from an export, validated before anything is
+        written, so a corrupt backup cannot destroy a working draft.
+
+        `replay` alone is NOT enough validation, and believing it was is how this
+        method once bricked a draft. Replay checks the log's own structure -- that an
+        edit names a live purchase, that a record carries its fields -- and this module
+        deliberately knows nothing about league rules, so an import whose purchases
+        name a team that no longer exists replayed happily, got written to disk, and
+        left every subsequent request unable to derive a state at all. That is the
+        worst possible failure on the one button you press when something has already
+        gone wrong.
+
+        So the caller passes `validate`, a callback taking the replayed purchases and
+        raising if they are not a legal draft. It runs while still holding the lock and
+        before the file is touched, which keeps the layering intact -- rules stay in
+        `state.py` -- without giving up atomicity.
+        """
         events = [DraftEvent.from_dict(json.loads(line))
                   for line in text.splitlines() if line.strip()]
-        replay(events)                      # raises before we touch the file
+        purchases = replay(events)          # raises before we touch the file
+        if validate is not None:
+            validate(purchases)             # ditto, and for league rules this time
         with self._lock:
             path = self.path
             path.parent.mkdir(parents=True, exist_ok=True)

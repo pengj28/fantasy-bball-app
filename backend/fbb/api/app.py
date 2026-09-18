@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ..league.events import DraftLogError, get_draft_log
-from ..league.state import Draft, DraftError
+from ..league.state import Draft, DraftError, check_state, derive
 from ..projections.overrides import OverrideError
 from ..pricing.board import static_board
 from ..settings import get_settings, reset_settings, update_settings
@@ -88,7 +88,16 @@ def _view(state, *, team: str | None = None, locked: Sequence[str] = (),
 
 def _guard(fn, *args, **kwargs):
     """Domain errors become 400s carrying their own message. Everything else is a bug
-    and should keep its 500, because swallowing it would hide it mid-draft."""
+    and should keep its 500, because swallowing it would hide it mid-draft.
+
+    CALL THIS WITH A LAMBDA, not with an already-computed value. `_guard(_view,
+    _draft().state())` evaluates the state BEFORE `_guard` is ever entered, so a
+    `DraftError` raised while deriving it sails straight past this try/except and
+    becomes an opaque 500. That mattered most on `/api/snapshot`: a log the league
+    settings no longer fit -- a renamed team, say -- blanked the whole screen with no
+    message instead of printing the domain error's own sentence, which already explains
+    exactly what is wrong.
+    """
     try:
         return fn(*args, **kwargs)
     except (DraftError, DraftLogError, OverrideError, ValueError) as error:
@@ -106,7 +115,7 @@ def read_snapshot(team: str | None = None, locked: str = "") -> dict:
     ensemble uses rather than an override layered on top.
     """
     keys = tuple(c.strip() for c in locked.split(",") if c.strip())
-    return _guard(_view, _draft().state(), team=team, locked=keys)
+    return _guard(lambda: _view(_draft().state(), team=team, locked=keys))
 
 
 @app.post("/api/preview")
@@ -118,10 +127,12 @@ def preview(body: PurchaseBody, team: str | None = None) -> dict:
     with no preview-specific code path anywhere. This is also the natural UI face of the
     willingness-to-pay curve: type a price, see what it costs you.
     """
-    state = _guard(_draft().preview, body.person_id, body.team, body.price)
+    state = _guard(
+        lambda: _draft().preview(body.person_id, body.team, body.price)
+    )
     # Never cached: an overlaid state carries the REAL log's version, so a memo entry
     # would serve this hypothetical board to the next genuine read.
-    return _guard(_view, state, team=team, use_cache=False)
+    return _guard(lambda: _view(state, team=team, use_cache=False))
 
 
 # -- mutations -----------------------------------------------------------------
@@ -181,14 +192,14 @@ def write_settings(body: SettingsBody, team: str | None = None) -> dict:
     """
     _guard(update_settings, **body.model_dump())
     snapshot_module.invalidate()
-    return _guard(_view, _draft().state(), team=team)
+    return _guard(lambda: _view(_draft().state(), team=team))
 
 
 @app.post("/api/settings/reset")
 def reset(team: str | None = None) -> dict:
     reset_settings()
     snapshot_module.invalidate()
-    return _guard(_view, _draft().state(), team=team)
+    return _guard(lambda: _view(_draft().state(), team=team))
 
 
 @app.get("/api/export")
@@ -199,10 +210,19 @@ def export_log() -> dict:
 
 @app.post("/api/import")
 def import_log(body: ImportBody, team: str | None = None) -> dict:
-    """Replace the log wholesale. Validated before anything is written."""
-    _guard(get_draft_log().import_text, body.text)
+    """Replace the log wholesale. Validated against the LEAGUE, not just the log.
+
+    The validator is what stops a backup taken under different settings -- a renamed
+    team, a resized league -- from being written and leaving the draft unloadable.
+    """
+    _guard(get_draft_log().import_text, body.text, validate=_legal_draft)
     snapshot_module.invalidate()
-    return _guard(_view, _draft().state(), team=team)
+    return _guard(lambda: _view(_draft().state(), team=team))
+
+
+def _legal_draft(purchases) -> None:
+    """Raise unless these purchases form a draft this league could actually be in."""
+    check_state(derive(purchases))
 
 
 @app.get("/api/health")

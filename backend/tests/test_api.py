@@ -367,6 +367,72 @@ def test_export_and_import_round_trip_the_draft(client):
     assert restored["me"]["spent"] == 25
 
 
+def test_a_corrupt_backup_is_refused_and_the_draft_survives(client):
+    """The one button you press when something has already gone wrong must not brick it.
+
+    `import_text` validated with `replay`, which checks the LOG's structure and knows
+    nothing about league rules -- so a backup naming a team that no longer exists (a
+    rename, a resize, a file from another league) replayed happily, was written to
+    disk, and left every later request unable to derive a state at all. The draft was
+    gone. Validation now runs the real league rules before the file is touched.
+    """
+    snap = client.get("/api/snapshot").json()
+    snap = _buy(client, snap, 0, "Me", price=25)
+    good = client.get("/api/export").json()["text"]
+
+    bad = '{"kind": "record", "event_id": 1, "person_id": 1, "team": "Nobody", "price": 5}'
+    refused = client.post("/api/import", json={"text": bad})
+    assert refused.status_code == 400
+    assert "Nobody" in refused.json()["detail"]
+
+    # The working draft is untouched, and still exportable byte for byte.
+    still = client.get("/api/snapshot").json()
+    assert still["draft"]["picks_made"] == 1
+    assert still["me"]["spent"] == 25
+    assert client.get("/api/export").json()["text"] == good
+
+
+def test_a_backup_that_breaks_a_budget_is_refused_too(client):
+    """Structurally valid, league-illegal: nine purchases that overrun the budget.
+
+    Replay has no opinion about money, so this is the same hole as the unknown team and
+    it is the more likely one in practice -- a backup taken before the budget was
+    lowered in the settings tab.
+    """
+    board = static_board()
+    ids = [p.person_id for p in board.pool.players[:3]]
+    over = "\n".join(
+        '{"kind": "record", "event_id": %d, "person_id": %d, "team": "Me", "price": 150}'
+        % (i + 1, pid) for i, pid in enumerate(ids)
+    )
+    refused = client.post("/api/import", json={"text": over})
+    assert refused.status_code == 400
+    assert "budget" in refused.json()["detail"].lower()
+    assert client.get("/api/snapshot").json()["draft"]["picks_made"] == 0
+
+
+def test_a_log_the_settings_no_longer_fit_explains_itself(client):
+    """A 400 carrying the domain sentence, not an opaque 500 on the main read endpoint.
+
+    `_guard(_view, _draft().state())` evaluated the state BEFORE `_guard` was entered,
+    so a `DraftError` from `derive()` sailed past the try/except. The screen went blank
+    with no message at exactly the moment the message was the whole point -- and the
+    error itself already names the team and lists the ones that exist.
+    """
+    snap = client.get("/api/snapshot").json()
+    _buy(client, snap, 0, "Team 2", price=15)
+
+    # Rename the team out from under the live draft, which is a real thing to do by
+    # accident in the settings tab mid-draft.
+    names = list(get_settings().team_names)
+    names[names.index("Team 2")] = "Renamed"
+    client.post("/api/settings", json={"team_names": names})
+
+    broken = client.get("/api/snapshot")
+    assert broken.status_code == 400
+    assert "Team 2" in broken.json()["detail"]
+
+
 def test_health_reports_the_pool_loaded(client):
     body = client.get("/api/health").json()
 
