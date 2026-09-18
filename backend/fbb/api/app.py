@@ -34,6 +34,7 @@ from ..settings import get_settings, reset_settings, update_settings
 from . import snapshot as snapshot_module
 from .matchups import league_board_payload
 from .snapshot import snapshot
+from .trades import Trade, trade_payload
 
 app = FastAPI(title="Fantasy Basketball Auction Engine", version="0.5.0")
 
@@ -73,6 +74,15 @@ class SettingsBody(BaseModel):
 
 class ImportBody(BaseModel):
     text: str
+
+
+class TradeBody(BaseModel):
+    """A proposed trade. Person ids, because that is what the board hands the UI."""
+
+    team_a: str
+    team_b: str
+    a_sends: list[int] = Field(default_factory=list)
+    b_sends: list[int] = Field(default_factory=list)
 
 
 # -- helpers -------------------------------------------------------------------
@@ -159,6 +169,23 @@ def read_matchups(team: str | None = None) -> dict:
     return _guard(lambda: league_board_payload(
         board, project_rosters(board, _draft().state()), team=team
     ))
+
+
+@app.post("/api/trade")
+def analyse_trade(body: TradeBody, team: str | None = None) -> dict:
+    """Score a proposed trade as a move of the whole league board.
+
+    A POST because the proposal is a body, not because anything is written: like the
+    what-if preview, this leaves no trace in the log and never touches the snapshot memo.
+    """
+    board = static_board()
+    trade = Trade(
+        team_a=body.team_a,
+        team_b=body.team_b,
+        a_sends=tuple(body.a_sends),
+        b_sends=tuple(body.b_sends),
+    )
+    return _guard(lambda: trade_payload(board, _draft().state(), trade, team=team))
 
 
 # -- mutations -----------------------------------------------------------------

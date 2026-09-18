@@ -139,11 +139,21 @@ def league_board(board, projection: Projection) -> LeagueBoard:
     )
 
 
-def league_board_payload(board, projection: Projection, *, team: str | None = None) -> dict:
-    """JSON-ready league board. Plain floats, no numpy -- see `snapshot.py`."""
+def league_board_payload(
+    board,
+    projection: Projection,
+    *,
+    team: str | None = None,
+    scored: LeagueBoard | None = None,
+) -> dict:
+    """JSON-ready league board. Plain floats, no numpy -- see `snapshot.py`.
+
+    `scored` is an escape hatch for the trade analyser, which needs the grid itself to
+    diff two of them and would otherwise pay for the same computation twice.
+    """
     settings = get_settings()
     me = team or settings.my_team
-    scored = league_board(board, projection)
+    scored = scored if scored is not None else league_board(board, projection)
     players = board.pool.players
     n = len(scored.teams)
 
