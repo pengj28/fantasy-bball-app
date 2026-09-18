@@ -849,7 +849,27 @@ harness with confidence intervals to judge a change by.
 back with SEMs around 0.009, so a knob worth less than ~0.02 of win rate is below the
 noise floor at that sample size, which is the same wall §12's sweep hit at N=10.
 
-**Open question for the human:** how close is draft day? If it is weeks away, the order
-above is right. If it is days away, skip to Phases 6–7 on top of the Phase 1 static board
-— market prices alone are a usable draft aid, and the live layer is the part currently
-known to be worse than nothing.
+**ANSWERED 2026-09-17: draft is days away.** Phases 6–7 were already built, so the
+recommendation above resolved by itself — the tool is usable and market prices are the
+column to lead with. **Phase 9 is deferred until after the draft.** Model work stops
+here: nothing in `constants.py` or `pricing/` moves while a live draft is days out, since
+a change judged at SEM ~0.009 is not worth the risk of breaking the one thing that has to
+work on the night.
+
+What the days-out window went to instead, all of it display or robustness:
+
+- a collapsed walk-away now renders `—` with "no signal, not a zero" stated on screen and
+  counted in the footer (118 of 145 at pick 0), because phase 8 measured what reading
+  those blanks as valuations costs;
+- **a corrupt backup could brick a live draft** — `import_text` validated the log's
+  structure but not the league's rules, so a backup naming a renamed team was written to
+  disk and left the draft unloadable. Found by exercising the crash-recovery path against
+  a running server, which no test had done;
+- `_guard` was being handed already-evaluated state, so a `DraftError` on `/api/snapshot`
+  came back as an opaque 500 instead of the sentence that explains it;
+- a draft-day runbook in the README, including "rename the teams before the draft".
+
+When phase 9 resumes, the first move is in that section: split the 57% of collapsed
+curves into "candidate cannot crack the lineup" (the counterfactual is wrong) versus
+"noise floor ate the signal" (the lookahead is wrong). They need different fixes and the
+split costs one extra field in the seat's log.
