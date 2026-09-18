@@ -1110,6 +1110,77 @@ Two conceded of 11 is a far weaker commitment than two of 9. Menu changes:
   *this pool's* rebounding depth and **not** a finding about the rule change. Do not read
   it as one.
 
+### Finding 8 — the "draft bigs and punt 3PM/FT%/AST" build is a trap
+
+The natural reading of Findings 1–2 is "centres are the only group that gains, so load up
+on low-foul bigs and punt the guard categories". Measured, that is the **worst** build on
+the board. Same method as Finding 7 (greedy contested-G-score 7-man, real joint weekly
+outcomes, 16 league-average opponents):
+
+| Build | vs Balanced | centres in the 7 |
+|---|---|---|
+| punt FG%+FGMI | **+0.043** | 2 |
+| punt FGMI | **+0.041** | 3 |
+| Balanced | — | 5 |
+| punt TO+PF | −0.021 | 3 |
+| punt FT%+TO (the old classic) | −0.027 | 4 |
+| Bigs: punt 3PM+AST | −0.027 | 6 |
+| Bigs: punt 3PM+FT% | −0.069 | 6 |
+| **Bigs: punt 3PM+FT%+AST** | **−0.252** | **7** |
+
+Two independent reasons, and the second is the interesting one:
+
+1. **It is illegal.** The optimiser wants 7 centres for that build and `position_maximums`
+   caps centre-**eligible** players at 3. Note the cap counts eligibility, not exclusive-C,
+   so a PF/C counts against it — a big-heavy build has to run through uncapped PF-only
+   players, not centres.
+
+2. **The build fights itself on PF.** You concede 3PM, FT% and AST specifically in order
+   to load up on bigs — and then still have to contest **PF**, which is the one category
+   bigs are structurally worst at (C 3.61 PF/36 vs PG 2.73). Conceding three categories to
+   win a set that includes your own archetype's weakest is incoherent, and the −0.252
+   is that incoherence being priced.
+
+**The builds that actually win concede one of the NEW categories rather than chasing the
+archetype it favours.** Punt FGMI buys back exactly the high-usage scorers the category
+was added to tax, and it drafts 2–3 centres — i.e. roughly balanced. This is the
+counterintuitive result of the whole phase: the right response to a rule change that
+punishes an archetype is usually to punt the new category, not to chase the archetype.
+
+**Where bigs DO rise,** and the instinct is right about this much:
+
+| top N of the board | centre-eligible, 9-cat | centre-eligible, 11-cat |
+|---|---|---|
+| 20 | 5 | **8** |
+| 50 | 15 | **23** |
+| 144 | 44 | **55** |
+
+So bigs genuinely gain, most at the top — you just cannot act on it past three of them.
+
+**Foul avoidance inside the big tier is real and nearly as large as efficiency.** Splitting
+rostered-tier bigs into thirds:
+
+| split | mean rank shift, 9-cat → 11-cat |
+|---|---|
+| low-foul bigs (1.86 PF/g) | **+20.7** |
+| high-foul bigs (2.85 PF/g) | **−27.7** |
+| *separation* | *48.4 places* |
+| high-FG% bigs (.597) | +28.2 |
+| low-FG% bigs (.452) | −27.0 |
+| *separation* | *55.2 places* |
+
+So for a big, foul rate is ~88% as decisive as field-goal percentage. "Prefer the low-foul
+big" is correct and worth a lot; "build the whole roster out of them" is not.
+
+⚠️ **Caveat on all punt deltas.** A parallel experiment — a fair 16×9 serpentine draft
+against a field drafting on 9-cat consensus — ranked Balanced *above* every punt. That is
+not a contradiction so much as a format effect: a snake draft hands everyone nine good
+players and gives you no way to convert "I don't need 3PM" into a better big, whereas an
+auction does, by freeing dollars. **This league is an auction**, so the truth sits between
+the two and closer to the table above. What replicates across both setups, and is the part
+to rely on, is the direction: FGMI-punts good, big-heavy punts bad. The absolute deltas
+should be re-measured by the harness once the categories are actually in.
+
 ### Build order, when it starts
 
 1. `settings.py`: add `pf`/`fgmi` to `COUNTING_CATEGORIES` and `NEGATED_CATEGORIES`,
