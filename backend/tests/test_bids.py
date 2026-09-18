@@ -13,7 +13,7 @@ the ratio `mv_you / mv_avg` is a 0/0 that once priced Curry at $5 against a $45 
 and shows the additive form is indifferent to that magnitude.
 
 `test_fit_delta_is_still_exactly_zero_at_pick_zero` carries phase 3's checkpoint through
-phase 5's blend. Fit delta now runs through nine strategies, nine slope normalisations
+phase 5's blend. Fit delta now runs through every strategy, its slope normalisation
 and a softmax, and it must still be bitwise zero.
 """
 from __future__ import annotations
@@ -401,8 +401,8 @@ def test_balanced_never_chips_itself():
 def test_fit_delta_is_still_exactly_zero_at_pick_zero(board):
     """Phase 3's checkpoint, carried through phase 5's blend.
 
-    Fit delta now runs the live and neutral marginals through nine strategies, nine
-    slope normalisations and an annealed softmax. Because BOTH sides get the identical
+    Fit delta now runs the live and neutral marginals through every strategy, each
+    strategy's slope normalisation and an annealed softmax. Because BOTH sides get the identical
     weights, and because at pick 0 the live and neutral states are the same state, the
     difference is bitwise zero rather than merely small.
     """

@@ -2,7 +2,7 @@
 
 Section 13.1 requires two of these by name: `P(A beats B) + P(B beats A) = 1` per
 category, and the Poisson-binomial tail matching brute-force enumeration. The rest pin
-down the property the whole system is built on -- that maximising `P(>=5)` is NOT the
+down the property the whole system is built on -- that maximising `P(>= majority)` is NOT the
 same as maximising `sum(p_c)`, which is where punting and diminishing returns come from.
 """
 from __future__ import annotations
@@ -28,7 +28,7 @@ def _layout(players, availability=None):
 # -- the Poisson-binomial DP ---------------------------------------------------
 
 def _brute_force_tail(p, threshold):
-    """Enumerate all 2^n outcomes. Only tractable because n = 9."""
+    """Enumerate all 2^n outcomes. Tractable at n = 9 (512) and n = 11 (2048)."""
     total = 0.0
     n = len(p)
     for bits in itertools.product([0, 1], repeat=n):
@@ -41,12 +41,15 @@ def _brute_force_tail(p, threshold):
     return total
 
 
-def test_poisson_binomial_matches_brute_force_enumeration():
-    """Section 13.1's named test. Nine categories is 512 outcomes -- enumerable."""
+@pytest.mark.parametrize("n, threshold", [(9, 5), (11, 6)])
+def test_poisson_binomial_matches_brute_force_enumeration(n, threshold):
+    """Section 13.1's named test. Enumerable at both league shapes."""
     rng = np.random.default_rng(0)
     for _ in range(12):
-        p = rng.uniform(0.05, 0.95, size=9)
-        assert poisson_binomial_tail(p, 5) == pytest.approx(_brute_force_tail(p, 5))
+        p = rng.uniform(0.05, 0.95, size=n)
+        assert poisson_binomial_tail(p, threshold) == pytest.approx(
+            _brute_force_tail(p, threshold)
+        )
 
 
 def test_poisson_binomial_handles_certainty_and_impossibility():
@@ -58,35 +61,59 @@ def test_poisson_binomial_handles_certainty_and_impossibility():
     assert poisson_binomial_tail(p, 6) == pytest.approx(0.0)
 
 
-def test_all_coin_flips_gives_the_symmetric_answer():
-    """Nine fair coins: P(>=5) is exactly one half by symmetry."""
-    assert poisson_binomial_tail(np.full(9, 0.5), 5) == pytest.approx(0.5)
+@pytest.mark.parametrize("n, threshold", [(9, 5), (11, 6)])
+def test_all_coin_flips_gives_the_symmetric_answer(n, threshold):
+    """n fair coins, majority threshold: exactly one half by symmetry.
+
+    Holds at 9 and at 11 because both are ODD -- a drawn matchup is impossible, so the
+    two sides' win probabilities partition 1.0 exactly. An even category count would
+    break this, which is why `LeagueSettings.validate` refuses one.
+    """
+    assert poisson_binomial_tail(np.full(n, 0.5), threshold) == pytest.approx(0.5)
 
 
-def test_the_dp_vectorises_over_leading_axes():
-    """A (candidates, opponents) grid must cost 9 array ops, not C*O separate DPs."""
+@pytest.mark.parametrize("n, threshold", [(9, 5), (11, 6)])
+def test_the_dp_vectorises_over_leading_axes(n, threshold):
+    """A (candidates, opponents) grid must cost n array ops, not C*O separate DPs."""
     rng = np.random.default_rng(1)
-    p = rng.uniform(0.1, 0.9, size=(4, 3, 9))
-    batched = poisson_binomial_tail(p, 5)
+    p = rng.uniform(0.1, 0.9, size=(4, 3, n))
+    batched = poisson_binomial_tail(p, threshold)
     assert batched.shape == (4, 3)
     for i in range(4):
         for j in range(3):
-            assert batched[i, j] == pytest.approx(poisson_binomial_tail(p[i, j], 5))
+            assert batched[i, j] == pytest.approx(
+                poisson_binomial_tail(p[i, j], threshold)
+            )
 
 
 def test_threshold_objective_is_not_the_sum_of_probabilities():
     """The crux of section 4.2, as an assertion rather than a claim.
 
     Two rosters with the SAME sum of category win probabilities can have very different
-    P(>=5). The concentrated one -- six near-locks and three concessions -- beats the
-    uniformly mediocre one, which is exactly why punting emerges as optimal without
+    P(>=majority). The concentrated one -- near-locks plus outright concessions -- beats
+    the uniformly mediocre one, which is exactly why punting emerges as optimal without
     being hard-coded anywhere.
-    """
-    spread = np.full(9, 6.3 / 9)                       # sum 6.3, all mediocre
-    punted = np.array([0.95] * 6 + [0.2] * 3)          # sum 6.3, committed build
 
-    assert spread.sum() == pytest.approx(punted.sum())
-    assert poisson_binomial_tail(punted, 5) > poisson_binomial_tail(spread, 5)
+    Checked at both league shapes. The 11-category case is the sharper one: conceding 4
+    of 11 to lock 7 is a bigger edge than conceding 3 of 9 to lock 6, which is the
+    measured reason punting got stronger when the league added PF and FGMI.
+    """
+    # 9 categories, >=5: sum 6.3 either way
+    spread9 = np.full(9, 6.3 / 9)
+    punted9 = np.array([0.95] * 6 + [0.2] * 3)
+    assert spread9.sum() == pytest.approx(punted9.sum())
+    assert poisson_binomial_tail(punted9, 5) > poisson_binomial_tail(spread9, 5)
+
+    # 11 categories, >=6: sum 7.45 either way
+    spread11 = np.full(11, 7.45 / 11)
+    punted11 = np.array([0.95] * 7 + [0.2] * 4)
+    assert spread11.sum() == pytest.approx(punted11.sum())
+    assert poisson_binomial_tail(punted11, 6) > poisson_binomial_tail(spread11, 6)
+
+    # and the edge is bigger at 11 than at 9 -- the punt lift the rule change created
+    lift9 = poisson_binomial_tail(punted9, 5) - poisson_binomial_tail(spread9, 5)
+    lift11 = poisson_binomial_tail(punted11, 6) - poisson_binomial_tail(spread11, 6)
+    assert lift11 > lift9
 
 
 def test_pushing_a_coin_flip_beats_padding_a_lock():

@@ -1,7 +1,7 @@
 """Model B: what a player is actually worth to YOUR roster, right now.
 
     marginal(T, C) = objective( T's projected roster + C ) - objective( T's projected roster )
-    objective(R)   = sum_O weight(O) * P(>=5 categories | R vs O)
+    objective(R)   = sum_O weight(O) * P(>=6 categories | R vs O)
 
 Context-awareness, diminishing returns, punting and opponent-awareness are not features
 bolted on here -- they all fall out of maximising a threshold objective against
@@ -20,8 +20,8 @@ over nothing. If C would not crack the top 7, their marginal value is legitimate
 
 THE ONE CHEAP TRICK. Per-`(team, candidate)` lineup stats and every Phi evaluation are
 independent of which categories a strategy punts -- only the post-Phi mask and the DP
-depend on that. So the 9-strategy ensemble in phase 4 is one full pass plus nine cheap DP
-re-runs, not nine passes. `marginal_values` takes a LIST of exclusion sets for exactly
+depend on that. So the punt ensemble in phase 4 is one full pass plus one cheap DP re-run
+per build, not one pass per build. `marginal_values` takes a LIST of exclusion sets for exactly
 this reason.
 """
 from __future__ import annotations
@@ -108,7 +108,7 @@ def objective_for(
     *,
     excluded: Sequence[Sequence[str]] = ((),),
 ) -> np.ndarray:
-    """(n_strategies,) top-weighted P(>=5) for one team's current projected lineup."""
+    """(n_strategies,) top-weighted P(>=6) for one team's current projected lineup."""
     layout = live_contributions(board)
     opponents = projection.opponents_of(team)
     if not opponents:
@@ -144,7 +144,7 @@ def marginal_values(
     One vectorised pass: candidate lineups are built by a subtract-and-add on the base
     totals, every `(candidate, opponent, category)` win probability goes through Phi at
     once, and the DP runs over the whole grid. The Python loop that remains is over
-    STRATEGIES, which is nine cheap DP re-runs on an already-computed Phi grid.
+    STRATEGIES, which is one cheap DP re-run per build on an already-computed Phi grid.
     """
     layout = live_contributions(board)
     projection = projection or project_rosters(board, state)

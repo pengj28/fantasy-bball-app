@@ -23,8 +23,8 @@ From spec §2. These are facts about the league, not modelling choices.
 
 | Setting | Value |
 |---|---|
-| Format | H2H **Each Category**, weekly, **win = take ≥5 of 9** |
-| Categories | FG%, FT%, 3PM, PTS, REB, AST, STL, BLK, TO (**TO: lower is better**) |
+| Format | H2H **Each Category**, weekly, **win = take ≥6 of 11** |
+| Categories | FG%, FT%, 3PM, PTS, REB, AST, STL, BLK, TO, **PF**, **FGMI** (**TO, PF, FGMI: lower is better**) |
 | Teams | 16 |
 | Budget | $200/team ($3,200 total), min bid $1 |
 | Roster | 9 spots; **7 contribute**, 2 bench do not |
@@ -32,8 +32,14 @@ From spec §2. These are facts about the league, not modelling choices.
 | Positions | ≥1 each of PG/SG/SF/PF/C; **max 3 C** |
 
 Teams, budget and roster spots are runtime-mutable settings shipped with these defaults.
-The ≥5-of-9 threshold is what justifies the Poisson-binomial objective over a linear sum
-of category win probabilities — it is load-bearing, not a detail.
+The majority threshold is what justifies the Poisson-binomial objective over a linear sum
+of category win probabilities — it is load-bearing, not a detail. It is **derived** from
+the active category set (`n // 2 + 1`) and read at call time, not stored: see
+[Phase 10](#phase-10--the-league-added-two-categories).
+
+**The league added PF and FGMI on 2026-09-18.** The categories row above is the new hard
+constraint. The engine does **not** implement it yet — Phase 10 is that work, and the
+research behind it is already done and recorded there.
 
 **Objective:** maximise weekly matchup wins, **weighted toward beating the top teams** —
 not average-opponent win rate, which you can inflate by farming weak teams.
@@ -124,8 +130,9 @@ Plus two invariants this build established that the spec states only implicitly:
 | 7b | League Board + Trade Analyzer | §9.5 | ✅ done — the two deferred tabs |
 | 8 | Self-play harness | §16.4, §13.2–13.3 | ✅ done — the regression reproduces |
 | 9 | The open problem | §16.5, §12 | ⬜ diagnosed, not fixed |
+| 10 | **The league added two categories** | §2–§4 amendments | 🔬 researched, not built |
 
-**339 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
+**345 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
 URL, keyboard-driven live entry. Four of the five planned tabs are built; "My Team" stays
 folded into the draft sidebar on purpose, because switching tabs mid-auction is the one
 thing you cannot afford.
@@ -135,6 +142,14 @@ an independent scorer at N=200 paired trials, reproducing §12's regression on c
 shares none of its lineage. The mechanism is measured rather than suspected: the seat
 bids **$0 on 57% of lots** and spends **$144 of $200**, and spend correlates with outcome
 at +0.535. Constants stay frozen; phase 9 is where a fix gets decided.
+
+⚠️ **The league changed underneath all of this on 2026-09-18** — PF and FGMI were added,
+making it an 11-category league at `≥6` to win. The docs and the threshold now reflect
+that; **the engine's category set does not yet.** Phase 10 holds the research, which found
+that FGMI is ~99% collinear with PTS and FG% (so the change is closer to *deleting points*
+than to adding a category), that the Poisson-binomial DP survives and in fact gets more
+accurate, and that every Phase 8/9 measurement will have to be re-run because the league's
+achievable win-rate spread shrinks by ~30%.
 
 ---
 
@@ -196,7 +211,7 @@ NBA static list's own spelling changes between package versions.
 - Tail bottoms out at $1; $3,057 allocated against $3,056 spendable
 - Replacement rank calibrated to 47; the naive "one starter per position" rank of 16
   reaches under 60% of the target on the same pool
-- Reference-pool G-scores average to zero in all nine categories
+- Reference-pool G-scores average to zero in all active categories
 - τ inflates denominators 1.29× (AST) to 2.15× (STL) over a plain Z-score
 
 **Observation:** VOR is deliberately **not** monotone in baseline value. Nembhard carries
@@ -245,7 +260,7 @@ is not.
 
 - [x] Category win probability via vectorised `scipy.special.ndtr`; `var == 0` → 0.5;
       sign flipped for TO at a named step
-- [x] **Poisson-binomial DP** for `P(≥5 of 9)`, vectorised over leading axes
+- [x] **Poisson-binomial DP** for `P(≥ majority)`, vectorised over leading axes
 - [x] Opponent imputation to a full 9-man roster, stand-ins are **real undrafted players**
 - [x] Stand-in targets converted at the **frozen** pre-draft rate
 - [x] Imputation **per-team independent** (teams may share a stand-in)
@@ -261,9 +276,9 @@ is not.
 not approximately, exactly. Landmines 1 and 2 are both closed.
 
 Also verified: the Balanced base objective at pick 0 is **exactly 0.5** (every team
-symmetric ⇒ a true coin flip, which exercises imputation, lineups, all nine Φ values, the
+symmetric ⇒ a true coin flip, which exercises imputation, lineups, every Φ value, the
 DP and the weighting in one number); opponent weights come out **exactly uniform** at
-pick 0 and sharpen once picks differentiate teams; a 9-strategy ensemble over 145
+pick 0 and sharpen once picks differentiate teams; the punt ensemble over 145
 candidates × 15 opponents runs in **7 ms** (vs 28 ms as separate passes).
 
 **Behavioural check.** After buying Wembanyama + Holmgren + Davis, the players whose fit
@@ -292,13 +307,13 @@ than "fixed", because §12 forbids tuning without the harness.
 
 *Commit `a0b3ed9`. Spec §6.*
 
-- [x] 9-strategy menu, single and double punts only
+- [x] Nine-build menu, single and double punts only (**Phase 10 expands it**)
 - [x] Viability from three z-scored components: fit **0.70**, supply 0.15, contestedness
       0.15, with `FIT + 2·REST = 1` asserted
 - [x] Roster fit at a **strategy-consistent end-state roster**, filled with the best
       *affordable* build-relevant players (landmine 6)
 - [x] **Slope normalisation** by (Balanced slope / strategy slope), using the exact
-      derivative `dP(≥5)/dp_c = P(exactly 4 of the other 8)` (landmine 5)
+      derivative `dP(≥T)/dp_c = P(exactly T−1 of the other n−1)` (landmine 5)
 - [x] Temperature-annealed softmax, 3.0 → 0.4 in league-wide fill fraction
 - [x] Manual punt lock as a hard superset filter, renormalised, raising when impossible —
       and still anchored to Balanced even when the lock filters Balanced out
@@ -450,7 +465,7 @@ realtime layer: submit → re-derive → the one screen re-renders.
 left with 8 spots to fill, so the most they can spend on one player is $93"*. That sentence
 is passed through verbatim as a 400 and displayed; the API invents no codes of its own.
 
-**§9.4's panel behaves exactly as specified.** At pick 0 all nine bars read **exactly
+**§9.4's panel behaves exactly as specified.** At pick 0 every bar reads **exactly
 0.500** — every team is the same imputed roster, so every category is a true coin flip —
 and each real pick pulls its categories off that flip. Buying Jokić at $100 moves AST to
 .82 and FG% to .69 while dropping PTS to .22 and BLK to .21, which is the honest reading
@@ -554,7 +569,7 @@ phase 7, built once the draft-day work was done. Display only, no model change: 
 in `constants.py` or `pricing/` moved, which is the condition phase 9's deferral set.*
 
 **League Board — all pairs, nothing collapsed.** `api/matchups.py`. The strengths panel
-collapses fifteen opponents into one synthetic average because nine bars against fifteen
+collapses fifteen opponents into one synthetic average because a bar per category against fifteen
 teams is not readable; a 16×16 grid has no such excuse, so it collapses nothing. The two
 therefore disagree slightly and both are right — averaging opponents before a sharply
 non-linear threshold objective is not averaging win probabilities after it.
@@ -565,7 +580,7 @@ is pinned against `objective_for` **to floating point**, which is what stops a d
 module drifting from what the engine maximises; a plausible-looking percentage is
 indistinguishable from a correct one by eye.
 
-- Every pair is complementary to 1e-12 — nine categories and a five-to-win threshold make
+- Every pair is complementary to 1e-12 — an odd category count and a majority threshold make
   ties impossible, so the grid must be antisymmetric about 0.5. Catches a sign error in
   the TO negation and a mis-set DP threshold, neither of which changes any shape.
 - An untouched draft is a league of exact coin flips: the league-board face of the live
@@ -889,6 +904,212 @@ Rebuilding a piece of §5–§7 differently is explicitly allowed. Declaring vic
 intuition is not.
 
 ---
+
+## Phase 10 — The league added two categories 🔬 researched, not built
+
+**The league now scores PF (personal fouls) and FGMI (field goals missed), both negative.
+Eleven categories, `≥6` to win.** This section is the research. The build is not started.
+
+### What is done
+
+- [x] Every explicit "9 categories" / `≥5 of 9` / `P(≥5)` statement updated across the
+      spec, this plan, the README, and every docstring. The `9`s that count **roster
+      spots** were deliberately left alone.
+- [x] **The threshold is now derived, not stored.** `MATCHUP_CATEGORIES_TO_WIN = 5` was
+      correct for exactly as long as the league had 9 categories; at 11 it silently asks
+      for a plurality and nothing errors. It is replaced by
+      `get_settings().categories_to_win` = `n // 2 + 1`, read at call time like every
+      other league setting, and `validate` now refuses an even category count (which
+      would make drawn matchups real and break every complementarity invariant).
+      345 tests pass; the DP tests are parameterised over both 9 and 11.
+
+### What is NOT done
+
+The categories themselves. `COUNTING_CATEGORIES` is still the nine, so the engine still
+prices a 9-category league. Everything below is measured and waiting.
+
+### Finding 1 — FGMI is not a new category, it is a re-weighting of two old ones
+
+Regressing FGMI's G-score on **only** PTS and FG%, on the real pool (n = 383):
+
+```
+G_fgmi = −0.928·G_pts + 0.563·G_fgpct + 0.007      R² = 0.9893
+```
+
+This is forced algebraically: `FGMI = FGA − FGM`, the FG% impact quantity is
+`∝ FGM − p̄·FGA`, and `PTS ≈ 2·FGM + FG3M + FTM` — all three live in the 2-D `(FGM, FGA)`
+span. Only ~10% of FGMI's signal is new.
+
+**So in the linearised aggregate, adding FGMI moves the weights:**
+
+| Category | 9-cat | 11-cat effective |
+|---|---|---|
+| PTS | 1.000 | **0.072** |
+| FG% | 1.000 | **1.563** |
+| PF | — | 1.000 (~0.58 new information) |
+
+Three checks agree: `corr(agg₁₁, agg₉) = 0.921`, `corr(agg₁₁, agg₁₁ minus BOTH pts and
+fgmi) = 0.989`, `corr(agg₁₁, the explicit reweighting) = 0.999`.
+
+**The league has very nearly deleted points and paid for it in field-goal efficiency.**
+That is not a bug — it is what the scoring system means, since every extra point arrives
+with extra misses. But it makes `aggregate` / `baseline_value` a weaker general-value
+sort key, and **everywhere that leans on it inherits the distortion silently**:
+replacement level, `top_contributors` (who sits), the punt end-state `build_score`,
+imputation stand-ins, and `infer_opponent_strategy`. This is the main engineering risk in
+the phase.
+
+Board effect, measured: rank corr 0.921, mean |shift| 19.2 places in the top 60, and the
+tails are violent — Jaren Jackson Jr. #30 → #133, Şengün #58 → #135, Booker #53 → #122,
+Cade Cunningham #13 → #61; Jimmy Butler #57 → #14, Kel'el Ware #28 → #7.
+
+**The tax is on inefficient volume, not on volume.** Durant at 16.8 FGA / 52.4% *gains* 8
+places; Brandon Miller at 16.8 FGA / 42.9% loses 82.
+
+### Finding 2 — the position story, and it is not symmetric
+
+Mean G-score over the top 150, plus net rank shift:
+
+| | PG | SG | SF | PF | C |
+|---|---|---|---|---|---|
+| FGMI G | −0.55 | −0.37 | −0.41 | −0.31 | **+0.18** |
+| PF G | +0.04 | −0.04 | −0.05 | −0.09 | **−0.34** |
+| net shift | −9.2 | −14.1 | −16.0 | −10.8 | **+1.0** |
+
+FGMI does punish guards most and PF does punish bigs most — but the two do **not** cancel.
+FG%'s 1.56× upweighting dominates, so **centres are the only position group that gains on
+net.** Within bigs, foul rate is what separates them (Ware/Clingan/Duren/Holmgren gain;
+Jackson/Şengün/Okongwu/Porziņģis fall).
+
+### Finding 3 — the DP survives; the independence error HALVES
+
+| | bias | mean abs err | max abs err |
+|---|---|---|---|
+| 9 cats, ≥5 | −0.0074 | 0.0310 | 0.0784 |
+| **11 cats, ≥6** | **−0.0035** | **0.0148** | **0.0490** |
+
+Measured against the true joint outcome on resampled real player-weeks at the same
+marginal `p_c`. The 9-cat set was one positively-correlated block opposed by a single
+negative; two more negatives *balance* it and the off-diagonals cancel. **Do not replace
+the DP.** Strongest pairs under 11 cats: `pts×fgmi −0.667` (now the league's strongest,
+ahead of the old `pts×tov −0.551`), `tov×fgmi +0.540`, `ast×fgmi −0.530`.
+
+### Finding 4 — the league gets ~30% more random, which makes Phase 9 harder
+
+Spread of matchup win probability over all 120 pairs, real joint outcomes:
+
+| | sd | range |
+|---|---|---|
+| 9 cats, ≥5 | 0.221 | 0.085–0.881 |
+| 11 cats, ≥6 | **0.155** | 0.150–0.774 |
+
+Rank corr 0.968 — the *ordering* of teams barely moves, every *edge* shrinks by ~30%. The
+engine's measured −0.038 deficit is now a larger share of the achievable spread, so
+**Phase 9 got harder, not easier.**
+
+### Finding 5 — two new FITTED constants, with the method validated first
+
+```
+DISPERSION["pf"]   = 0.945      # UNDER-dispersed: fouls are capped at 6 by rule
+DISPERSION["fgmi"] = 1.207
+```
+
+The seven published φ were **refit first as a method check and all seven reproduced to
+three decimals** at `gp ≥ 15`, so these two are FITTED on the same footing. ~1% stable
+across 10/15/20/30-game cutoffs.
+
+**Low noise does not make PF winnable.** What matters is `σ/√(σ² + κτ²)`, the share of
+player spread that survives weekly noise:
+
+| ast | pts | fgmi | reb | fg3m | tov | blk | **pf** | stl |
+|---|---|---|---|---|---|---|---|---|
+| .824 | .823 | .816 | .790 | .749 | .726 | .677 | **.612** | .571 |
+
+PF is second-worst — players barely differ in fouls relative to weekly bounce, so PF is
+near a coin flip for everyone. FGMI is third-*best*, because it is mostly shot volume.
+
+Conversely PF is the **only** category carrying genuinely new information: R² 0.42 on the
+other ten, the lowest of the eleven.
+
+### Finding 6 — PF has no projection source, and this is the only hard blocker
+
+Hashtag projects no fouls at any filter setting. FGMI is free (`FGA − FGM`, already
+parsed). PF must be modelled. Predicting next-season PF/game (n = 305):
+
+| Model | RMSE | r |
+|---|---|---|
+| **PF/min × projected MPG** | **0.335** | **0.859** |
+| carry-forward PF/g, shrunk ×0.676 | 0.447 | 0.670 |
+| carry-forward PF/g, raw | 0.490 | 0.670 |
+| league mean | 0.598 | — |
+
+**Fouls are a per-minute trait.** PF/min carries at r = 0.786 year over year; PF/game only
+0.670, because the per-game number moves when *minutes* move. Fitted per-minute shrinkage
+slope **0.747**.
+
+**The projected-MPG input is already on the page and currently discarded** — the `MPG`
+column parses for 430 of 463 rows. Parsing it is the whole ask.
+
+Acceptable because (i) at r = 0.859 the modelled PF beats TOV's own year-over-year carry
+(r = 0.810) and TOV *has* a projection source, and (ii) PF is the category least sensitive
+to projection error anyway (Finding 5).
+
+**Coverage is 383/428 (89%).** The 45 misses are rookies (Boozer, Dybantsa, Peterson,
+Wilson, Acuff, Brown Jr.) and players who missed all of 2025-26 (Irving, Lillard,
+Haliburton, Beal, VanVleet, Kessler). Fallback is a positional PF/36 prior — PG 2.73,
+SG 2.80, SF 2.84, PF 3.08, C 3.61 (league mean 3.09, sd 0.87). Position explains only ~15%
+of PF/36 variance, so it is honestly a fallback; **six of the misses are top-60 players,
+so it must be flagged on screen.**
+
+⚠️ **Architectural decision required.** The game-log cache is currently harness-only,
+gitignored, and a miss merely degrades the harness. Sourcing PF from it makes it a
+**draft-day dependency of the board itself**, which breaks the README's "one command"
+promise and adds a new way for draft night to fail. Either derive a small committed
+`pf_rates.json` once (~430 floats, public derived data, no draft-day dependency), or
+accept the dependency and make `check_import.py` fail loudly without it.
+
+### Finding 7 — punting got ~7× stronger, and the menu must change
+
+Greedy 7-man builds per punt set, scored on real joint weekly outcomes against 16
+league-average opponents. Absolute levels are inflated (a greedy top-7 dominates an
+average team); the **deltas** are the measurement.
+
+| | best single punt | best−worst spread |
+|---|---|---|
+| 9 cats, ≥5 | +0.010 | 0.137 |
+| 11 cats, ≥6 | **+0.072** | **0.278** |
+
+Two conceded of 11 is a far weaker commitment than two of 9. Menu changes:
+
+- **Add Punt FGMI** (+0.058) — the volume-scorer build; conceding missed shots buys back
+  exactly the players the category was added to tax. The most important addition.
+- **Add Punt FG%+FGMI** (+0.049) — the two directions in the same `(FGM, FGA)` plane, so
+  this concedes shooting efficiency *entirely* and makes volume free. The most coherent
+  double punt on the board.
+- **Add Punt PF and Punt TO+PF** — PF is the only near-free concession (Finding 5).
+- **Demote or retire Punt PTS** — FGMI already cancels ~93% of points, so conceding PTS
+  outright now surrenders a category for almost nothing. It fell out of the top 9 builds.
+- ⚠️ `Punt REB` tops both the 9-cat and 11-cat tables, which means it is a property of
+  *this pool's* rebounding depth and **not** a finding about the rule change. Do not read
+  it as one.
+
+### Build order, when it starts
+
+1. `settings.py`: add `pf`/`fgmi` to `COUNTING_CATEGORIES` and `NEGATED_CATEGORIES`,
+   labels, and the `CATEGORY_LABELS` map. The threshold follows automatically.
+2. `constants.py`: the two FITTED φ, plus the PF per-minute shrinkage slope.
+3. `schema.py` + `hashtag.py`: parse `MPG`; add `pf` and derive `fgmi`. `fgmi` should be a
+   **property**, not a stored field — it is `fga - fgm` and storing it invites the two
+   disagreeing.
+4. The PF projection layer, per the decision above, with the positional fallback flagged.
+5. `punt.py`: the new menu.
+6. `gamelogs.py`: add `PF` to `_SOURCE_COLUMNS` so the resample scorer can score the new
+   categories at all. **Without this the independent scorer silently grades 9 of 11
+   categories**, which would be the worst kind of quiet wrong.
+7. `check_import.py` / `check_board.py`: PF coverage and the new board shape.
+8. Frontend: two columns on the board, two bars in the side panel.
+9. **Re-run the harness.** Every Phase 8/9 number was measured under 9 categories and
+   none of them carries over.
 
 ## Corrections to the spec
 

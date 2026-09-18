@@ -71,7 +71,7 @@ def test_a_symmetric_league_is_an_exact_coin_flip(board):
     against any weighting of identical opponents must be exactly 0.5.
 
     A sharp end-to-end check: it exercises imputation, the top-7 lineup, every category
-    win probability (all 0.5), the Poisson-binomial DP (P(>=5 of 9) with nine fair coins
+    win probability (all 0.5), the Poisson-binomial DP (P(>= majority) with fair coins
     is 0.5 because 9 is odd and there are no ties) and the opponent weighting, and any
     asymmetry anywhere in that chain moves the number off 0.5.
     """
@@ -80,7 +80,7 @@ def test_a_symmetric_league_is_an_exact_coin_flip(board):
 
 
 def test_conceding_categories_lowers_the_base_objective(board):
-    """Sanity on the exclusion machinery: punting cannot raise P(>=5) at a FIXED roster.
+    """Sanity on the exclusion machinery: punting cannot raise P(>=T) at a FIXED roster.
     That is precisely why section 6 evaluates punt fit at a strategy-consistent END
     state instead -- at a fixed roster, Balanced dominates every punt by construction.
     """

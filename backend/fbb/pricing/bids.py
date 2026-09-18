@@ -22,7 +22,7 @@ fits this team". The semantics then come out right in all three regimes:
     the bid, which is the behaviour you want.
 
 LANDMINE 5 REACHES THIS LAYER TOO. An opponent inferred to be punting free throws has
-its marginals computed on a flatter `P(>=5)` tail, so they are on a systematically
+its marginals computed on a flatter `P(>=6)` tail, so they are on a systematically
 smaller scale than a Balanced team's. Left raw, every punting team would look like a
 passive bidder for structural reasons that have nothing to do with their roster. Each
 team's marginals are therefore slope-normalised against Balanced at that team's OWN

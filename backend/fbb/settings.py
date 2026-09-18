@@ -125,6 +125,25 @@ class LeagueSettings:
         n = self.contributors
         return (2 * n) / (2 * n - 1) if n > 0 else 1.0
 
+    @property
+    def categories_to_win(self) -> int:
+        """Categories needed to take a Head-to-Head Most Categories matchup.
+
+        A MAJORITY of the active categories: `n // 2 + 1`. 5 of 9, 6 of 11.
+
+        Derived rather than configured, because "most categories" is the league rule and
+        a separately-stored threshold can silently disagree with the category set -- which
+        is what a hardcoded 5 did the moment the league went to 11 categories. Reading it
+        from the live settings also means a Settings-tab edit to `categories` cannot leave
+        a stale threshold behind.
+
+        Note both 9 and 11 are ODD, so a drawn matchup is impossible and the
+        complementarity invariant `P(A beats B) + P(B beats A) == 1` holds exactly. An
+        EVEN category count would make ties real and this property would then be
+        understating the problem rather than solving it -- `validate` rejects that case.
+        """
+        return len(self.categories) // 2 + 1
+
     def validate(self) -> None:
         if self.teams < 2:
             raise ValueError(f"teams must be >= 2, got {self.teams}")
@@ -153,6 +172,17 @@ class LeagueSettings:
         unknown = set(self.categories) - set(ALL_CATEGORIES)
         if unknown:
             raise ValueError(f"unknown categories: {sorted(unknown)}")
+        if not self.categories:
+            raise ValueError("at least one category must be active")
+        if len(self.categories) % 2 == 0:
+            # An even count makes a drawn matchup genuinely possible, which every
+            # complementarity invariant in this codebase assumes away -- the league board
+            # asserts all 240 pairs sum to 1.0 to 1e-12. Refusing the configuration is
+            # honest; silently reporting halves of a tie as wins is not.
+            raise ValueError(
+                f"{len(self.categories)} categories is an even count, which makes a "
+                f"drawn matchup possible; this model assumes an odd category set"
+            )
         for pos in (*self.position_minimums, *self.position_maximums):
             if pos not in MAIN_POSITIONS:
                 raise ValueError(f"unknown position {pos!r}; expected {MAIN_POSITIONS}")

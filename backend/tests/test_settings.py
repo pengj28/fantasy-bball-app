@@ -69,6 +69,36 @@ def test_budget_must_cover_the_roster_at_minimum_bid():
         update_settings(budget=5)
 
 
+def test_categories_to_win_is_a_majority_of_the_active_set():
+    """The league rule is "most categories", not a stored number.
+
+    A hardcoded 5 was correct for exactly as long as the league had 9 categories; at 11
+    it silently asks for a plurality instead of a majority and nothing errors. Deriving
+    it is what makes the two impossible to disagree.
+    """
+    from backend.fbb.settings import ALL_CATEGORIES
+
+    nine = ("fg_pct", "ft_pct", "fg3m", "pts", "reb", "ast", "stl", "blk", "tov")
+    assert LeagueSettings(categories=nine).categories_to_win == 5
+    # Whatever ALL_CATEGORIES currently holds, the threshold tracks it.
+    live = LeagueSettings()
+    assert live.categories_to_win == len(live.categories) // 2 + 1
+    assert len(ALL_CATEGORIES) % 2 == 1
+
+
+def test_an_even_category_count_is_refused():
+    """An even set makes a drawn matchup real, which every complementarity invariant in
+    this codebase assumes away -- the league board asserts all 240 ordered pairs sum to
+    1.0 to 1e-12. Refusing the config is honest; scoring half a tie as a win is not."""
+    with pytest.raises(ValueError, match="even count"):
+        LeagueSettings(categories=("pts", "reb", "ast", "stl")).validate()
+
+
+def test_an_empty_category_set_is_refused():
+    with pytest.raises(ValueError, match="at least one category"):
+        LeagueSettings(categories=()).validate()
+
+
 def test_kappa_tracks_contributors():
     update_settings(contributors=13, roster_spots=13)
     assert get_settings().kappa == pytest.approx(26 / 25, abs=1e-9)

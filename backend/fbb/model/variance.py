@@ -9,7 +9,7 @@ build, in two stacked pieces:
     `E[G]*Var_game + Var[G]*r^2`. That second term DOMINATES for high-rate categories:
     for a 30 PPG player it contributes 0.59*900 = 531 against roughly 3.28*30*phi from
     per-game noise. About four fifths of the PTS variance was simply missing, which
-    pushed every category win probability toward 0/1 and made P(>=5) overconfident.
+    pushed every category win probability toward 0/1 and made P(>=6) overconfident.
 
 (b) POISSON UNDER-DISPERSION. Points arrive in 2s and 3s, so per-game variance is
     `phi_c * rate`, not `rate`. The fitted phi for PTS came out at 3.30 against a
@@ -40,7 +40,7 @@ class WeeklyStats:
     """Per-player weekly moments, as arrays aligned to one player ordering.
 
     Counting and percentage categories are kept in separate arrays rather than one
-    9-wide block because they are genuinely different objects. A counting category's
+    11-wide block because they are genuinely different objects. A counting category's
     team total is a SUM, so a player carries a mean and a variance. A percentage
     category's team total is a RATIO of sums, so a player carries weekly makes,
     weekly attempts, and the variance of those makes -- the ratio only exists once a

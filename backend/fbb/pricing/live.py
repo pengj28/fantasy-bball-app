@@ -2,7 +2,7 @@
 
 This is the assembly point for phases 1-5 and the thing phase 6's snapshot endpoint will
 serialise. It exists so there is exactly ONE place the pieces are wired together: an
-earlier build split them across endpoints and ended up running the 9-strategy ensemble
+earlier build split them across endpoints and ended up running the punt ensemble
 twice and the pool pipeline three times per refresh.
 
 WHAT IS EXPENSIVE AND WHAT IS NOT. Fit delta and the punt ensemble are single vectorised

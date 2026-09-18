@@ -55,10 +55,22 @@ GP_SHRINKAGE_WEIGHT = 0.486
 #: Players contributing to a weekly total. Feeds the kappa finite-team correction.
 N_CONTRIBUTORS = 7
 
-#: Categories needed to win a Head-to-Head Most Categories matchup (>=5 of 9).
-#: CONFIRMED against the user's ESPN league settings 2026-09-15. This is the single
-#: assumption that justifies the threshold objective over a linear sum of category
-#: win probabilities -- see model/objective.py.
+#: DEPRECATED as a value, kept as a floor. Use `get_settings().categories_to_win`.
+#:
+#: This was 5, hardcoded, and correct for exactly as long as the league had 9 categories.
+#: On 2026-09-18 the league added PF and FGMI, and a constant that silently means
+#: ">=5 of however many categories happen to be active" is a live mispricing waiting to
+#: happen: at 11 categories it asks for a bare plurality instead of a majority, and
+#: NOTHING ERRORS.
+#:
+#: The league rule is not "five". It is **most categories** -- so the threshold is
+#: derived from the active category set (`n // 2 + 1`) and read at CALL time, like every
+#: other league setting. That also closes the class of bug where the threshold and the
+#: category count disagree after a Settings-tab edit. The defensive `min(threshold, n)`
+#: in `poisson_binomial_tail` was always a hint that this coupling wanted expressing.
+#:
+#: The majority threshold is the single assumption that justifies the threshold objective
+#: over a linear sum of category win probabilities -- see model/winprob.py.
 MATCHUP_CATEGORIES_TO_WIN = 5
 
 #: Availability enters expectation math linearly, in BOTH the static and live layers.

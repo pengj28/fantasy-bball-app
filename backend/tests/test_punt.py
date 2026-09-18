@@ -59,7 +59,7 @@ def _worst_at(board, category, *, among=60, count=3):
 
 
 def _current_roster_fit(board, state, team, strategy):
-    """P(>=5 of contested) at the CURRENT projected roster -- the anti-punt evaluation
+    """P(>=T of contested) at the CURRENT projected roster -- the anti-punt evaluation
     the spec says must NOT be used. Reproduced here only so a test can compare."""
     layout = live_contributions(board)
     projection = project_rosters(board, state)
@@ -106,7 +106,7 @@ def test_contested_is_the_complement_of_punts():
 def test_end_state_fit_is_not_mechanically_anti_punt(board, draft):
     """The phase's headline test.
 
-    Evaluating P(>=5) with punted categories zeroed AT A FIXED CURRENT ROSTER can only
+    Evaluating P(>=T) with punted categories zeroed AT A FIXED CURRENT ROSTER can only
     lower the number, so Balanced wins on that component always -- the standings drift
     instead of committing. Evaluating at a strategy-consistent END STATE lets a build's
     future picks count, which is where a punt's upside actually lives.
@@ -166,7 +166,7 @@ def test_end_state_equals_current_only_when_the_roster_is_full(board, draft):
 # -- LANDMINE 5: slope normalisation -------------------------------------------
 
 def test_punt_marginals_are_rescaled_before_blending(board):
-    """Conceding categories flattens the P(>=5) tail, so punt marginals live on a
+    """Conceding categories flattens the P(>=T) tail, so punt marginals live on a
     smaller scale. Blending them raw deflates the ensemble's LEVEL below the Balanced
     values every other team is priced with, and the whole board gets underbid."""
     state = derive(())

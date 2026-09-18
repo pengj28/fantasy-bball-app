@@ -1,7 +1,7 @@
 """ONE snapshot. Everything the screen needs, from one computation.
 
 Section 9.2 is blunt about why this is a single function rather than a set of endpoints:
-an earlier build split it per panel and ended up running the 9-strategy ensemble twice
+an earlier build split it per panel and ended up running the punt ensemble twice
 and the pool pipeline three times per refresh, ~1s that became a few hundred ms once
 merged. The board, the teams, the strategy standings, the strengths panel, the history
 and both exchange rates all fall out of one `live_board` call plus cheap formatting.

@@ -1,4 +1,4 @@
-// Strategy standings and the nine category bars.
+// Strategy standings and the eleven category bars.
 //
 // The bars come from the panel described in section 9.4, which deliberately breaks the
 // pricing layer's rules: your projected (imputed-filled) roster against ONE synthetic
@@ -9,7 +9,7 @@
 // A bar within this of even money is drawn neutral, not good-or-bad.
 //
 // Not cosmetic caution -- a measured artifact. At pick 0 every team is the same imputed
-// roster, so all nine bars are a true coin flip, and eight of them come back as exactly
+// roster, so all eleven bars are a true coin flip, and ten of them come back as exactly
 // 0.5. FT% comes back as 0.4999999999999981: the synthetic opponent is a WEIGHTED SUM of
 // identical rows, which is not bitwise identical to the row itself, and a percentage
 // category divides that residue by summed attempts. Painting that dust red tells the

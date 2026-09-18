@@ -1,7 +1,7 @@
 """The weekly variance model -- section 4.5's "single biggest pure-math error".
 
 Both halves of that error are silent: nothing raises, the numbers just quietly get
-worse, category win probabilities drift toward 0/1 and P(>=5) goes overconfident. So
+worse, category win probabilities drift toward 0/1 and P(>= majority) goes overconfident. So
 they need tests that assert on the magnitudes, not just on the plumbing.
 """
 from __future__ import annotations
@@ -32,7 +32,7 @@ def test_schedule_variance_is_the_dominant_term_for_high_rate_categories():
 
     An earlier build treated a week as ~3.4 i.i.d. Poisson games, i.e. Var = 3.4*r.
     For a 30 PPG player that is 102 against a true ~858 -- about seven eighths of the
-    variance simply missing, which is what made P(>=5) overconfident and got the
+    variance simply missing, which is what made the matchup tail overconfident and got the
     RELATIVE reliability of categories backwards.
     """
     stats = weekly_stats([make_player(pts=30.0)])

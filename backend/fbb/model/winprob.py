@@ -9,18 +9,18 @@ its active players' contributions, so by the CLT it is approximately Normal:
     var_c    = sum_{q in T} tau_c(q)^2 + sum_{q in O} tau_c(q)^2
     P(win c) = Phi( diff_c / sqrt(var_c) )        # sign flipped for TO
 
-THE THRESHOLD OBJECTIVE (section 4.2). A matchup is won by taking >=5 of 9 categories, so
+THE THRESHOLD OBJECTIVE (section 4.2). A matchup is won by taking >=6 of 11 categories, so
 the number of categories won is Poisson-binomial -- independent Bernoullis with DIFFERENT
-p -- and is computed exactly by a 9-step DP. **Maximising sum(p_c) is not the same thing**,
+p -- and is computed exactly by an 11-step DP. **Maximising sum(p_c) is not the same thing**,
 and the difference is where the system's behaviour comes from:
 
   * diminishing returns once p_c -> 1 (a category you already win is worth nothing more)
   * huge value in pushing a coin flip from 0.50 to 0.75
   * PUNTING emerges automatically as optimal, rather than being hard-coded -- conceding
-    3-4 categories to push the other 5-6 toward certainty genuinely maximises P(>=5)
+    4-5 categories to push the other 6-7 toward certainty genuinely maximises P(>=6)
 
 Everything is vectorised over a whole `(candidates, opponents, categories)` batch. The DP
-is 9 vectorised steps over the batch, not `candidates x opponents` separate DPs.
+is 11 vectorised steps over the batch, not `candidates x opponents` separate DPs.
 
 ADDITIVITY IS WHY THIS IS FAST. Every quantity a team needs -- summed means, summed
 variances, summed makes, summed attempts, summed shooting variance -- is a SUM over the
@@ -35,8 +35,7 @@ from typing import Sequence
 import numpy as np
 from scipy.special import ndtr
 
-from ..constants import MATCHUP_CATEGORIES_TO_WIN
-from ..settings import NEGATED_CATEGORIES
+from ..settings import NEGATED_CATEGORIES, get_settings
 from .variance import WeeklyStats
 
 
@@ -163,13 +162,18 @@ def poisson_binomial_tail(p: np.ndarray, threshold: int | None = None) -> np.nda
         for each category c:  dist'[j] = dist[j]*(1 - p_c) + dist[j-1]*p_c
 
     `p` has shape `(..., n_categories)` and the leading axes are carried through
-    untouched, so a whole `(candidates, opponents)` grid costs 9 array operations.
+    untouched, so a whole `(candidates, opponents)` grid costs 11 array operations.
     """
     n = p.shape[-1]
     if threshold is None:
-        threshold = MATCHUP_CATEGORIES_TO_WIN
-    # Reducing the active category set (a settings edit) must not ask for more wins
-    # than there are categories to win.
+        # Read at CALL time, never captured at import: the threshold is a majority of the
+        # ACTIVE category set, so a Settings-tab edit has to move it. A module-level
+        # constant here is exactly the bug the repo's settings rule exists to prevent --
+        # and it bit for real when the league went from 9 categories to 11.
+        threshold = get_settings().categories_to_win
+    # A caller may still pass a batch with fewer columns than the league has categories
+    # (a punt mask is applied to the full width, but tests and the harness build narrower
+    # grids), so the clamp stays.
     threshold = min(threshold, n)
 
     dist = np.zeros(p.shape[:-1] + (n + 1,), dtype=float)
@@ -192,8 +196,8 @@ def matchup_win_probability(
     `excluded` is a boolean mask over categories that are CONCEDED: their win
     probability is zeroed before the DP, so they can never contribute a category win.
     That single parameter is how the punt ensemble reuses this function unchanged
-    instead of being a parallel engine -- and note that "P(>=5 of the contested ones)"
-    and "P(>=5 of 9 with the punted ones zeroed)" are the same quantity, because a
+    instead of being a parallel engine -- and note that "P(>=6 of the contested ones)"
+    and "P(>=6 of 11 with the punted ones zeroed)" are the same quantity, because a
     conceded category contributes zero wins either way.
     """
     if excluded is not None and excluded.any():
@@ -215,20 +219,20 @@ def poisson_binomial_slopes(
         dP(>=T)/dp_c = P(>=T-1 of the others) - P(>=T of the others)
                      = P(EXACTLY T-1 of the others)
 
-    For the standard 9-category, 5-to-win case that is "P(exactly 4 of the other 8)" --
+    For this league's 11-category, 6-to-win case that is "P(exactly 5 of the other 10)" --
     the probability that category c is precisely the one that decides the matchup. It is
     near zero when a category is already locked or already lost, and largest when the
     rest of the roster leaves the matchup on a knife edge, which is exactly the
     sensitivity the punt layer needs.
 
-    Computed by nine leave-one-out DPs of eight steps each. Deconvolving the full
+    Computed by eleven leave-one-out DPs of ten steps each. Deconvolving the full
     distribution would be asymptotically cheaper and numerically unstable when some p_c
     sits at 0 or 1 -- which is common here, since conceded categories are zeroed
-    outright. At n = 9 the honest version costs nothing.
+    outright. At n = 11 the honest version costs nothing.
     """
     n = p.shape[-1]
     if threshold is None:
-        threshold = MATCHUP_CATEGORIES_TO_WIN
+        threshold = get_settings().categories_to_win
     threshold = min(threshold, n)
 
     slopes = np.empty_like(p)

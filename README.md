@@ -1,6 +1,6 @@
 # Fantasy Basketball App
 
-A local, single-user tool for a 16-team, $200 auction, 9-category **Head-to-Head Most
+A local, single-user tool for a 16-team, $200 auction, 11-category **Head-to-Head Most
 Categories** league. Five tabs:
 
 | Tab | What it does | State |
@@ -26,6 +26,14 @@ engine loses to it** — −0.038 [−0.055, −0.021] at N=200 paired trials un
 shares no variance model with the engine, reproducing the regression the spec records.
 The mechanism is measured rather than suspected: the seat bids $0 on 57% of lots and
 leaves $56 of its $200 unspent. Phase 9 is where a fix gets decided.
+
+> ⚠️ **The league added two categories on 2026-09-18: PF (fouls) and FGMI (field goals
+> missed), both negative. Eleven categories, `≥6` to win.** This README, the spec and the
+> matchup threshold now reflect that. **The engine's category set does not yet** — it still
+> prices nine. The research for the change is done and lives in
+> [`docs/PLAN.md`](docs/PLAN.md) Phase 10; the headline is that FGMI turns out ~99%
+> collinear with PTS and FG%, so the rule change is closer to *deleting points as a
+> category* than to adding one, and every number measured in Phases 8–9 will need re-running.
 
 **The two post-draft tabs are now built** — the League Board scores all 240 ordered pairs
 of projected rosters, and the Trade Analyzer scores a proposal as a move of the whole
@@ -159,7 +167,7 @@ relative to your own valuation) are separate signals and stay useful.
 Two tabs that are no use during the auction and the point of the tool afterwards.
 
 **League board.** Every team against every other team: `P(win the week)` for all 240
-ordered pairs, plus each team's nine category win probabilities against the field. Two
+ordered pairs, plus each team's eleven category win probabilities against the field. Two
 summary columns, and they answer different questions — **vs field** is the plain mean over
 the other fifteen ("who is best"), **top-weighted** is the same numbers weighted toward
 the strong teams, which is the objective the pricing engine actually maximises. A blank
@@ -288,7 +296,7 @@ copy than any code the API could invent.
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest backend/tests/ -q   # 339 tests
+.venv/bin/python -m pytest backend/tests/ -q   # 345 tests
 cd frontend && npm test                        # 13 tests, node's built-in runner
 ```
 

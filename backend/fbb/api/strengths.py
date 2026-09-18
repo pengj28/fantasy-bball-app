@@ -1,4 +1,4 @@
-"""The category-strengths panel: nine bars, and one deliberate inconsistency.
+"""The category-strengths panel: eleven bars, and one deliberate inconsistency.
 
 Section 9.4 breaks the marginal-value layer's rules here ON PURPOSE, and the reason is
 readability rather than modelling. An actual-picks-only roster makes the panel useless
@@ -32,7 +32,7 @@ from ..settings import CATEGORY_LABELS
 
 
 def category_strengths(board, projection: Projection, team: str) -> list[dict]:
-    """Nine bars: P(win this category) against the synthetic average opponent.
+    """One bar per active category: P(win it) against the synthetic average opponent.
 
     Percentage categories come back as rates (`.583`) and counting categories as weekly
     totals, which is what the numbers mean -- a week's worth of production, not a

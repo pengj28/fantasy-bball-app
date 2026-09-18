@@ -1,6 +1,6 @@
 """The League Board: every team against every other, with nothing collapsed.
 
-This is the post-draft view. `strengths.py` answers "how do I look?" in nine bars and
+This is the post-draft view. `strengths.py` answers "how do I look?" in eleven bars and
 pays for that readability with a synthetic average opponent; this module answers "who is
 actually good?" and has no reason to approximate, because a 16x16 grid IS the readable
 form of all-pairs. So the two will disagree slightly and they are both right: averaging
@@ -22,7 +22,7 @@ engine does not optimise it -- but it is still the number that answers the quest
 tab is for, so both are shown rather than one being chosen.
 
 THE DIAGONAL IS NOT A READING. A team against itself comes out at exactly 0.5 -- nine
-categories at exactly even money, then P(>=5 of 9 fair coins) = 0.5 -- which is an
+categories at exactly even money, then P(>=6 of 11 fair coins) = 0.5 -- which is an
 artefact of the construction and not a fact about the team. It is emitted as `null` so
 the UI cannot paint it as a genuine coin flip, the same discipline the collapsed
 walk-away price gets on the draft board.
@@ -62,7 +62,7 @@ class LeagueBoard:
     teams: tuple[str, ...]
     categories: tuple[str, ...]
 
-    #: (n, n) P(row team takes >=5 categories off column team). Diagonal is 0.5 by
+    #: (n, n) P(row team takes >=6 categories off column team). Diagonal is 0.5 by
     #: construction and means nothing; callers must not render it.
     matchup: np.ndarray
 
@@ -88,7 +88,7 @@ def league_board(board, projection: Projection) -> LeagueBoard:
     One vectorised pass, the same shape the marginal layer uses: stack the sixteen
     lineup totals into `(n, width)`, split into per-category mean and variance, then
     broadcast rows against columns to get every `(A, B, category)` win probability in a
-    single `Phi` call and every matchup in one 9-step DP over the whole grid. Sixteen
+    single `Phi` call and every matchup in one 11-step DP over the whole grid. Sixteen
     teams is 256 matchups and the whole thing is smaller than one candidate batch on the
     draft board -- the vectorisation is for consistency with the layer it must agree
     with, not for speed.

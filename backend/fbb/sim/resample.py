@@ -1,6 +1,6 @@
 """The independent scorer: real player-weeks, counted rather than modelled.
 
-THIS IS THE ONLY THING THAT BREAKS THE CIRCULARITY. The engine maximises P(win >=5 of 9)
+THIS IS THE ONLY THING THAT BREAKS THE CIRCULARITY. The engine maximises P(win >=6 of 11)
 under a parametric weekly variance model of its own construction. Scoring it with that
 same model cannot detect a miscalibration IN that model -- section 13.3 says so, and the
 harness is worth very little without this file.
@@ -9,7 +9,7 @@ Four assumptions the engine makes, and this scorer does not:
 
   1. weekly totals are Normal          -- here they are whatever the real weeks were,
                                           skew, zeros, 50-point nights and all;
-  2. the nine categories are independent -- here a big week lifts PTS, REB, AST and TO
+  2. the eleven categories are independent -- here a big week lifts PTS, REB, AST and TO
                                           together, because they came from ONE real week
                                           of ONE real player;
   3. variance is `phi_c * mu + Var[G] * r^2` with fitted dispersion -- here it is the
@@ -256,12 +256,16 @@ def resample_scores(
 def settings_threshold() -> float:
     """Categories-won boundary for a matchup win, as a midpoint.
 
-    `>= 5 of 9` becomes `> 4.5` so that a tied category, which contributes 0.5, lands on
+    `>= 6 of 11` becomes `> 5.5` so that a tied category, which contributes 0.5, lands on
     the right side of the line without a special case.
-    """
-    from ..constants import MATCHUP_CATEGORIES_TO_WIN
 
-    return MATCHUP_CATEGORIES_TO_WIN - 0.5
+    Reads the live settings rather than a constant, for the same reason `winprob` does:
+    the threshold is a majority of the ACTIVE categories, and the scorer must not grade
+    the engine against a different rule than the engine optimised for.
+    """
+    from ..settings import get_settings
+
+    return get_settings().categories_to_win - 0.5
 
 
 def _player_weeks(board, donors: Donors, index: int, weeks: int, seed: int) -> np.ndarray:

@@ -82,7 +82,7 @@ def _stack_a_roster(client, team: str, count: int = 9, price: int = 20):
 def test_every_pair_is_complementary():
     """P(A beats B) + P(B beats A) == 1, exactly.
 
-    Nine categories and a five-to-win threshold make a tie impossible: if A takes k, B
+    An ODD category count and a majority threshold make a tie impossible: if A takes k, B
     takes 9 - k, and k >= 5 exactly when 9 - k <= 4. So the grid must be antisymmetric
     about 0.5 to floating point -- and it only is if the turnover negation flips with
     the pair and the DP threshold is the same on both sides.

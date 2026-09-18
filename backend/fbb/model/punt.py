@@ -9,7 +9,7 @@ Two structural bugs are designed around here, and both are invisible to unit tes
 only check the arithmetic:
 
 LANDMINE 6 -- CURRENT-ROSTER PUNT FIT IS MECHANICALLY ANTI-PUNT. Evaluating
-`P(>=5 of contested)` with the punted categories zeroed AT A FIXED CURRENT ROSTER can
+`P(>=6 of contested)` with the punted categories zeroed AT A FIXED CURRENT ROSTER can
 only ever lower the number, because zeroing probabilities cannot raise a tail. So
 Balanced dominates every punt on that component, always, and the standings drift instead
 of committing. The upside of punting exists only in FUTURE picks, which a current-roster
@@ -18,7 +18,7 @@ build and finish the draft accordingly, what is my end-state win probability?" -
 roster fit is evaluated at a strategy-consistent projected FINAL roster.
 
 LANDMINE 5 -- PUNT MARGINALS DEFLATE THE BLEND'S SCALE. Conceding categories flattens the
-`P(>=5)` tail's slope, so a punt strategy's marginal values live on a systematically
+`P(>=6)` tail's slope, so a punt strategy's marginal values live on a systematically
 smaller scale than Balanced ones. Blending them raw drags the ensemble's LEVEL below the
 Balanced values that every other team is priced with, personal fit then sits under 1 for
 nearly every player, and you underbid the entire board -- in simulation the engine seat
@@ -215,7 +215,7 @@ def blend_temperature(fill_fraction: float) -> float:
 def _roster_fit(
     board, state: DraftState, team: str, strategy: Strategy, projection: Projection
 ) -> float:
-    """P(>=5 of contested) if you COMMIT to this build and finish the draft with it.
+    """P(>=6 of contested) if you COMMIT to this build and finish the draft with it.
 
     Landmine 6 in one function. Evaluating the current roster with punts zeroed is
     mechanically anti-punt; the upside of a punt lives entirely in the picks you have not
@@ -401,9 +401,9 @@ def slope_normalization(
 ) -> np.ndarray:
     """(n_strategies,) Balanced slope / strategy slope, at your CURRENT projected roster.
 
-        slope(s) = sum over contested c of  top-weighted  dP(>=5)/dp_c
+        slope(s) = sum over contested c of  top-weighted  dP(>=6)/dp_c
 
-    with `dP(>=5 of 9)/dp_c = P(exactly 4 of the OTHER 8)`. It measures what one unit of
+    with `dP(>=6 of 11)/dp_c = P(exactly 5 of the OTHER 10)`. It measures what one unit of
     category improvement is worth under this build. Conceding categories flattens the
     tail, so a punt build's slope is smaller and its raw marginals are on a smaller
     scale; dividing it out equalises the LEVEL across builds while leaving each build's
