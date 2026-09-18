@@ -1031,10 +1031,25 @@ near a coin flip for everyone. FGMI is third-*best*, because it is mostly shot v
 Conversely PF is the **only** category carrying genuinely new information: R² 0.42 on the
 other ten, the lowest of the eleven.
 
-### Finding 6 — PF has no projection source, and this is the only hard blocker
+### Finding 6 — no public source projects fouls, but a source cascade gets to 92%
 
-Hashtag projects no fouls at any filter setting. FGMI is free (`FGA − FGM`, already
-parsed). PF must be modelled. Predicting next-season PF/game (n = 305):
+**Surveyed, not assumed:**
+
+| Source | Projects PF? | Notes |
+|---|---|---|
+| Hashtag Basketball | ❌ no | Verified against the saved page's own headers, all filters |
+| **ESPN** (the league's own provider) | ❌ no | Verified against 348 projected blocks in their 2026-27 API: they project PTS/REB/AST/STL/BLK/TO/FGM/FGA/FTM/FTA/3PM/3PA/%s/MIN/GP — stat id 9 (PF) is absent |
+| DARKO | ❌ no | Daily box-score projections, not live for the season, PF not offered |
+| **Basketball-Reference SPS 2026-27** | ✅ **yes, per-36** | 579 players. No true rookies ("any player who played at least one game in the previous season") |
+
+So one public source exists. It is worth less than it looks, for a good reason: **BBRef's
+SPS agrees with a shrunk prior-season PF/36 at r = 0.965** (SPS sd 0.728 vs raw-log sd
+0.857, i.e. SPS ≈ raw × 0.85, against our fitted shrinkage of 0.747). It is the *same
+model*, independently built — which is mutual validation rather than new capability.
+
+**Fouls are a per-minute trait.** PF/min carries year to year at r = 0.786; PF/game only
+0.670, because the per-game number moves when *minutes* move. Predicting next-season
+PF/game (n = 305):
 
 | Model | RMSE | r |
 |---|---|---|
@@ -1043,47 +1058,32 @@ parsed). PF must be modelled. Predicting next-season PF/game (n = 305):
 | carry-forward PF/g, raw | 0.490 | 0.670 |
 | league mean | 0.598 | — |
 
-**Fouls are a per-minute trait.** PF/min carries at r = 0.786 year over year; PF/game only
-0.670, because the per-game number moves when *minutes* move. Fitted per-minute shrinkage
-slope **0.747**.
+At r = 0.859 the modelled PF beats TOV's own year-over-year carry (r = 0.810) despite TOV
+having a real projection source. And PF is the category least sensitive to projection error
+anyway (Finding 5). **The projected-MPG input is already on the saved page and currently
+discarded** — the `MPG` column parses for 430 of 463 rows. Parsing it is the whole ask.
 
-**The projected-MPG input is already on the page and currently discarded** — the `MPG`
-column parses for 430 of 463 rows. Parsing it is the whole ask.
+**The cascade, measured on the real 428-player pool:**
 
-Acceptable because (i) at r = 0.859 the modelled PF beats TOV's own year-over-year carry
-(r = 0.810) and TOV *has* a projection source, and (ii) PF is the category least sensitive
-to projection error anyway (Finding 5).
+| Step | Players | Share |
+|---|---|---|
+| 1. 2025-26 logs, PF/36 shrunk ×0.747 | 375 | 88% |
+| 2. 2024-25 logs, for players who missed 2025-26 | +12 | 3% |
+| 3. BBRef SPS 2026-27 | +5 | 1% |
+| 4. Positional PF/36 prior | 36 | 8% |
+| **real data total** | **392** | **92%** |
 
-**Coverage is 383/428 (89%).** The 45 misses are rookies and players who missed all of
-2025-26. Fallback is a positional PF/36 prior — PG 2.73, SG 2.80, SF 2.84, PF 3.08,
-C 3.61 (league mean 3.09, sd 0.87). Position explains only ~15% of PF/36 variance, so it
-is honestly a fallback and **must be flagged on screen.**
+Step 2 is what earns its place: it rescues Haliburton (#11, $47.8), Irving (#37), Kessler
+(#43 — the expensive centre), Lillard (#69) and VanVleet (#98), all of whom sat out
+2025-26 but have a full 2024-25 season. **After the cascade only 3 players inside the
+144-man rostered tier fall back to the prior, and all three are genuine rookies:**
+Cameron Boozer ($11.2), Caleb Wilson ($4.4), Joshua Jefferson ($1.4) — $17 of board value
+in total. No public source projects fouls for a true rookie; the positional prior (PG 2.73,
+SG 2.80, SF 2.84, PF 3.08, C 3.61; league mean 3.09, sd 0.87) is the honest answer and
+must be **flagged on screen**, with `overrides.py` available for a hand correction.
 
-By board rank, the gap is small but not harmless — 1 in the top 30, 3 in the top 60, 6 in
-the top 100, **8 inside the 144-player rostered tier**:
-
-| Rank | Player | Price | Why missing |
-|---|---|---|---|
-| #11 | Tyrese Haliburton | $47.8 | sat out 2025-26 |
-| #37 | Kyrie Irving | $29.5 | sat out 2025-26 |
-| #43 | **Walker Kessler** | $27.3 | sat out 2025-26 |
-| #69 | Damian Lillard | $19.7 | sat out 2025-26 |
-| #82 | Cameron Boozer | $11.2 | rookie |
-| #98 | Fred VanVleet | $12.8 | sat out 2025-26 |
-| #122 | Caleb Wilson | $4.4 | rookie |
-| #134 | Joshua Jefferson | $1.4 | rookie |
-
-Kessler is the case that matters most: a $27 centre, and centres are the position the foul
-category actually moves (Finding 2). A positional prior for him is a guess on the one axis
-where guessing is most expensive, so his PF wants a manual override entry rather than the
-prior — `overrides.py` already exists for exactly this kind of hand correction.
-
-⚠️ **Architectural decision required.** The game-log cache is currently harness-only,
-gitignored, and a miss merely degrades the harness. Sourcing PF from it makes it a
-**draft-day dependency of the board itself**, which breaks the README's "one command"
-promise and adds a new way for draft night to fail. Either derive a small committed
-`pf_rates.json` once (~430 floats, public derived data, no draft-day dependency), or
-accept the dependency and make `check_import.py` fail loudly without it.
+Because step 3 only adds 5 players, **BBRef is optional** — worth a one-off saved file in
+the Hashtag style if wanted, never a live scrape on the critical path.
 
 ### Finding 7 — punting got ~7× stronger, and the menu must change
 
