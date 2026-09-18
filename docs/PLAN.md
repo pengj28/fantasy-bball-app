@@ -120,12 +120,15 @@ Plus two invariants this build established that the spec states only implicitly:
 | 4 | Punt ensemble | §6 | ✅ done |
 | 5 | Bids & highlighting | §7.3, §8 | ✅ built, one finding open |
 | 6 | API | §9.2–9.3, §15 | ✅ done |
-| 7 | Frontend | §9.5, §15 | ✅ draft helper; 3 tabs deferred |
+| 7 | Frontend | §9.5, §15 | ✅ draft helper |
+| 7b | League Board + Trade Analyzer | §9.5 | ✅ done — the two deferred tabs |
 | 8 | Self-play harness | §16.4, §13.2–13.3 | ✅ done — the regression reproduces |
 | 9 | The open problem | §16.5, §12 | ⬜ diagnosed, not fixed |
 
-**306 backend tests + 7 frontend tests passing.** The tool is usable: one command, one
-URL, keyboard-driven live entry. Three of the five planned tabs are not built.
+**339 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
+URL, keyboard-driven live entry. Four of the five planned tabs are built; "My Team" stays
+folded into the draft sidebar on purpose, because switching tabs mid-auction is the one
+thing you cannot afford.
 
 **The harness now exists, and the engine loses to it** — −0.0381 [−0.0549, −0.0213] under
 an independent scorer at N=200 paired trials, reproducing §12's regression on code that
@@ -511,10 +514,9 @@ cd frontend && npm install && npm run build
 
 ### Deliberately not built
 
-- **My Team, League Board and Trade Analyzer tabs.** The roster, budget, coverage and
-  strengths that "My Team" would hold are in the draft-helper sidebar instead, because
-  switching tabs mid-auction is the one thing you cannot afford to do. All-pairs matchup
-  probabilities and the trade analyser are post-draft tools and need no draft-day deadline.
+- **My Team tab.** The roster, budget, coverage and strengths it would hold are in the
+  draft-helper sidebar instead, because switching tabs mid-auction is the one thing you
+  cannot afford to do. This one stays unbuilt on purpose rather than pending.
 - **ESPN feed auto-ingest.** §9.5 calls it an optional accelerator and forbids it being a
   dependency. Manual entry is the mandatory core and it is done.
 - **Team selector defaulting to the nominating team.** Nomination order is not tracked
@@ -544,6 +546,86 @@ not merely a number that changed.
    the same failure `safe_zscore` was written for in Phase 4, one layer up, so the fix is
    the same shape: a named tolerance, drawn neutral inside it.
 3. A `/favicon.ico` 404 on every load, now an inline SVG.
+
+## Phase 7b — The two post-draft tabs ✅
+
+*Commits `add0a01`, `1a86a31`, `fd6e6d4`. The League Board and Trade Analyzer deferred at
+phase 7, built once the draft-day work was done. Display only, no model change: nothing
+in `constants.py` or `pricing/` moved, which is the condition phase 9's deferral set.*
+
+**League Board — all pairs, nothing collapsed.** `api/matchups.py`. The strengths panel
+collapses fifteen opponents into one synthetic average because nine bars against fifteen
+teams is not readable; a 16×16 grid has no such excuse, so it collapses nothing. The two
+therefore disagree slightly and both are right — averaging opponents before a sharply
+non-linear threshold objective is not averaging win probabilities after it.
+
+Two summary columns, because they are different questions: `vs_field` (plain mean over the
+other fifteen — "who is best") and `top_weighted` (§4.2's objective verbatim). The second
+is pinned against `objective_for` **to floating point**, which is what stops a display
+module drifting from what the engine maximises; a plausible-looking percentage is
+indistinguishable from a correct one by eye.
+
+- Every pair is complementary to 1e-12 — nine categories and a five-to-win threshold make
+  ties impossible, so the grid must be antisymmetric about 0.5. Catches a sign error in
+  the TO negation and a mis-set DP threshold, neither of which changes any shape.
+- An untouched draft is a league of exact coin flips: the league-board face of the live
+  layer's "fit delta is 0 at pick 0".
+- The diagonal is emitted as `null`, not the 0.5 it computes to. Same discipline as the
+  collapsed walk-away price: a construction artefact is not a reading.
+- No punt masks. Conceding categories is a valuation device; a real weekly matchup gives
+  nobody that option.
+
+**Trade Analyzer — a proposal scored as a move of the whole league.** `api/trades.py`.
+The obvious version prints "you gain 1.4%, they lose 0.9%" and stops, which is the wrong
+frame: the objective weights the top teams, so a trade that helps you a little and the
+leader a lot has cost you. All sixteen deltas are reported, which also answers a trade you
+are not in. Leaves no trace, same pair of tests as the what-if preview. Only the two teams
+are re-imputed, and that is semantics not optimisation — imputation is per-team
+independent and a trade leaves the undrafted pool untouched. Uneven trades are answered,
+not refused (§9.1's posture): the short side is filled from the pool, which post-draft is
+a minimum-bid player — the waiver wire, which may be generous, and the panel says so.
+
+### The finding: Δ top-weighted is not conserved, and must not be made to be
+
+`vs_field` deltas sum to zero by complementarity. `top_weighted` deltas do not, and the
+first browser run made that look like a sign bug — every bystander came back negative.
+
+Measured instead of argued: trading Jokic from `Me` to `Team 2` left bystander `Team 7`
+**+0.49 on vs-field and −5.03 on top-weighted**. `Team 7` had been putting 72.8% of its
+opponent weight on `Me`, whom it beat 51% of the time, and afterwards put 58.8% on
+`Team 2`, whom it beats 40.2%. The league-wide strength spread doubled, 0.28 → 0.57.
+
+The weights are a softmax over projected strength, so a trade that concentrates talent
+re-points *everyone's* weighting at a different opponent, and a team whose own matchups
+barely moved can still lose several points of objective. That is §4.2 working as
+specified — "beat the top teams" has to notice when the top team gets scarier. The panel
+now states which column is conserved and which is not, and a test pins the
+non-conservation so a later reader does not "fix" it.
+
+### The bug the browser caught, again
+
+The roster-size warning fired on an **even** one-for-one trade: *"Me would be down to 5
+real players against a 7-man lineup"*. True about a draft 80 picks in, false about the
+trade — the roster is exactly the size it was. It was reading absolute roster size when
+the only thing a trade panel may speak about is what the trade changes. A panel that cries
+wolf on the harmless case is a panel nobody reads on the harmful one.
+
+Phase 7's browser session caught three bugs no test would have; this one caught a fourth,
+plus two display faults — a bare `5` under "real" with no denominator, and the sticky row
+head painting over the accent marking my own row.
+
+### Verified in a real browser
+
+Against the built bundle on a seeded 80-pick draft: the grid is visibly complementary
+(Me vs T2 41%, T2 vs Me 59%), the diagonal renders as a dash, the sixteen vs-field numbers
+average to exactly 50%, a Jokic-for-SGA trade moves FG%/REB/AST one way and 3PM the other
+with deltas summing to zero on screen, and an uneven trade warns about the short side
+only. **The draft tab is unchanged**: `edgecombe` → Enter staged him and moved the cursor
+to price → `1` + Enter recorded → budget $4→$3, slots 4→3, `/` still refocusing search.
+The board tab is keyed on the draft version, so a global undo pressed while it is open
+re-fetched: 63 stand-ins back to 64.
+
+---
 
 ## Phase 8 — Self-play harness ✅
 
@@ -873,3 +955,11 @@ When phase 9 resumes, the first move is in that section: split the 57% of collap
 curves into "candidate cannot crack the lineup" (the counterfactual is wrong) versus
 "noise floor ate the signal" (the lookahead is wrong). They need different fixes and the
 split costs one extra field in the seat's log.
+
+**Since then, phase 7b landed and the deferral still holds.** The League Board and Trade
+Analyzer were the only work left that the freeze permits — display layers on their own
+endpoints, with nothing in `constants.py` or `pricing/` touched and the draft tab's own
+code path unchanged. They also paid a dividend the freeze did not promise: scoring all
+pairs put §4.2's objective on screen next to a plain win rate, and the gap between the
+two columns is the clearest picture the project has of what top-weighting actually does
+— see the Δ top-weighted finding in phase 7b.

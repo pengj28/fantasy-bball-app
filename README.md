@@ -7,9 +7,9 @@ Categories** league. Five tabs:
 |---|---|---|
 | **Draft Helper** | Live auction pricing — market price, walk-away bid, punt standings | built |
 | **League Settings** | Team count, roster spots, budget, position rules — live-editable | built |
+| **League Board** | All-pairs matchup win probabilities across every team | built |
+| **Trade Analyzer** | How a proposed trade moves the league board | built |
 | **My Team** | Roster, projected stats, category strengths, position coverage | folded into the draft helper's sidebar — switching tabs mid-auction is the one thing you cannot afford |
-| **League Board** | All-pairs matchup win probabilities across every team | not built (post-draft) |
-| **Trade Analyzer** | How a proposed trade moves the league board | not built (post-draft) |
 
 The modelling rests on Rosenof's G-score ([arXiv:2307.02188]) and H-score
 ([arXiv:2409.09884]) papers, extended with a per-player weekly variance model that the
@@ -26,7 +26,12 @@ engine loses to it** — −0.038 [−0.055, −0.021] at N=200 paired trials un
 shares no variance model with the engine, reproducing the regression the spec records.
 The mechanism is measured rather than suspected: the seat bids $0 on 57% of lots and
 leaves $56 of its $200 unspent. Phase 9 is where a fix gets decided.
-See [`docs/PLAN.md`](docs/PLAN.md).
+
+**The two post-draft tabs are now built** — the League Board scores all 240 ordered pairs
+of projected rosters, and the Trade Analyzer scores a proposal as a move of the whole
+league rather than of the two teams in the room. Both are display layers on their own
+endpoints: no constant and nothing in `pricing/` moved, and the draft tab's code path is
+untouched. See [`docs/PLAN.md`](docs/PLAN.md).
 
 [arXiv:2307.02188]: https://arxiv.org/abs/2307.02188
 [arXiv:2409.09884]: https://arxiv.org/abs/2409.09884
@@ -127,7 +132,9 @@ max bid, and see the Phase 5 section of the plan for what is known about why.
    ```
 
 **On the day** it is one command and one URL — see [Running it](#running-it). Type 2+
-characters of a name, arrow to the row, Enter, type the price, Enter.
+characters of a name, arrow to the row, Enter, type the price, Enter. **Stay on the Draft
+tab.** The other two are post-draft tools and the app opens on Draft by default; there is
+no reason to be anywhere else while the room is bidding.
 
 **If something goes wrong:**
 
@@ -146,6 +153,35 @@ measured weakness: before the first pick, 118 of 145 curves come back flat and r
 Phase 8 measured a seat that reads those blanks as valuations losing by 0.038 win rate,
 so this is not a theoretical caveat. The ⭐ (fits your build) and green tint (cheap
 relative to your own valuation) are separate signals and stay useful.
+
+## After the draft
+
+Two tabs that are no use during the auction and the point of the tool afterwards.
+
+**League board.** Every team against every other team: `P(win the week)` for all 240
+ordered pairs, plus each team's nine category win probabilities against the field. Two
+summary columns, and they answer different questions — **vs field** is the plain mean over
+the other fifteen ("who is best"), **top-weighted** is the same numbers weighted toward
+the strong teams, which is the objective the pricing engine actually maximises. A blank
+cell is a team against itself; it computes to 50% by construction and means nothing.
+
+Until the draft finishes, most of the grid is imputation — every roster is filled to nine
+with budget-appropriate stand-ins — so the panel states how many spots are stand-ins
+rather than presenting a forecast as a standing.
+
+**Trade analyzer.** Tick players on two rosters and it re-scores the whole league, not
+just the two teams. Nothing is recorded. Uneven trades are answered rather than refused:
+the short side is filled from the undrafted pool, which post-draft means a minimum-bid
+player — the waiver wire, which may be generous, and the panel says so.
+
+Two columns behave differently and the panel says which is which. **Δ vs field sums to
+zero** across the league — a matchup that got easier for someone got harder for someone
+else — which is why teams outside the trade move at all. **Δ top-weighted does not sum to
+zero, and that is not a bug**: it re-weights each team's opponents by how strong they are,
+so a trade that concentrates talent re-points everyone's weighting at a different
+opponent. A bystander whose own matchups barely moved can lose several points because the
+best team in the league changed identity underneath them. That is the objective doing its
+job; the measurement behind it is in [`docs/PLAN.md`](docs/PLAN.md).
 
 ## The self-play harness
 
@@ -236,6 +272,14 @@ Every mutation returns that same full snapshot, so a purchase is one round trip.
 | `POST` | `/api/delete` | Remove one purchase |
 | `GET`/`POST` | `/api/settings` | Read or edit league config, then re-derive |
 | `GET`/`POST` | `/api/export`, `/api/import` | One-button backup and restore |
+| `GET` | `/api/matchups?team=` | League board: all-pairs matchup win probabilities |
+| `POST` | `/api/trade` | Score a proposed trade, **without touching the log** |
+
+The last two are the post-draft tabs, and they are separate endpoints on purpose. The
+one-snapshot rule exists because splitting the *draft screen's* panels ran the ensemble
+twice per refresh; it is not a reason to put code nobody needs during the auction on the
+critical path of the one request that has to work on draft night. If either throws, the
+draft helper does not notice.
 
 A full re-derive after a purchase is ~290 ms; a repeat read is ~3 ms off a one-slot memo.
 Rejections come back as 400s carrying the domain error's own sentence, which is better UI
@@ -244,12 +288,13 @@ copy than any code the API could invent.
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest backend/tests/ -q   # 309 tests
-cd frontend && npm test                        # 7 tests, node's built-in runner
+.venv/bin/python -m pytest backend/tests/ -q   # 339 tests
+cd frontend && npm test                        # 13 tests, node's built-in runner
 ```
 
-The frontend tests cover accent folding against real pool spellings, which is the one
-piece of frontend logic that is a correctness problem rather than a layout problem.
+The frontend tests cover accent folding against real pool spellings and the display
+helpers behind the league board's colour — the two pieces of frontend logic that are
+correctness problems rather than layout problems.
 
 ## Layout
 
@@ -266,11 +311,13 @@ backend/fbb/
   pricing/          built    replacement, VOR, both exchange rates, market price,
                              additive-lambda opponent bids, the WTP curve, highlighting
   league/           built    event-sourced draft log, roster derivation, matching
-  api/              built    one snapshot endpoint, mutations, strengths panel
+  api/              built    one snapshot endpoint, mutations, strengths panel,
+                             league board + trade analyser (display only, never
+                             imported by pricing/ or model/)
   sim/              built    price-taking bots, the auction loop, paired-seed harness,
                              parametric scorer + independent resample scorer
-frontend/           partial  Vite + React: draft helper and settings built;
-                             three post-draft tabs not started
+frontend/           built    Vite + React: draft helper, settings, league board
+                             and trade analyser; "My Team" folded into the sidebar
 backend/scripts/    built    check_import.py, check_board.py, check_bids.py,
                              fetch_game_logs.py, run_harness.py
 ```
