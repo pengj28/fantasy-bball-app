@@ -145,13 +145,17 @@ provider). Leave every category in the Categories panel **on**. Save as HTML-onl
 > the first place.
 >
 > **Coverage is 383 of 428 pool players (89%).** The 45 misses are exactly two groups and
-> both are expected: genuine rookies (Cameron Boozer, AJ Dybantsa, Darryn Peterson, Caleb
-> Wilson, Darius Acuff Jr., Mikel Brown Jr.) and players who missed all of 2025-26 (Kyrie
-> Irving, Damian Lillard, Tyrese Haliburton, Bradley Beal, Fred VanVleet, Walker Kessler).
-> The fallback is a **positional PF/36 prior**, measured as PG 2.73, SG 2.80, SF 2.84,
-> PF 3.08, C 3.61 (league mean 3.09, sd 0.87). Position explains only ~15% of PF/36 variance,
-> so this is honestly a fallback and not a model — but it beats the league mean, and it must
-> be **visibly flagged in the UI**, because six of the misses are top-60 players.
+> both are expected: genuine rookies and players who missed all of 2025-26. The fallback is
+> a **positional PF/36 prior**, measured as PG 2.73, SG 2.80, SF 2.84, PF 3.08, C 3.61
+> (league mean 3.09, sd 0.87). Position explains only ~15% of PF/36 variance, so this is
+> honestly a fallback and not a model — it beats the league mean, and it must be **visibly
+> flagged in the UI**.
+>
+> By board rank the gap is 1 in the top 30, 3 in the top 60, 6 in the top 100 and **8 inside
+> the 144-player rostered tier**: Haliburton #11, Irving #37, Kessler #43, Lillard #69,
+> Boozer #82, VanVleet #98, Wilson #122, Jefferson #134. Kessler is the expensive case — a
+> $27 centre, and centres are the position fouls actually move — so his PF wants a hand
+> override rather than the prior.
 >
 > **Architectural consequence, and it is not small.** The prior-season game logs are currently
 > harness-only, gitignored, and a missing cache merely degrades the harness. Sourcing PF from

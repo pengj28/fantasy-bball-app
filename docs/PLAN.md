@@ -1054,12 +1054,29 @@ Acceptable because (i) at r = 0.859 the modelled PF beats TOV's own year-over-ye
 (r = 0.810) and TOV *has* a projection source, and (ii) PF is the category least sensitive
 to projection error anyway (Finding 5).
 
-**Coverage is 383/428 (89%).** The 45 misses are rookies (Boozer, Dybantsa, Peterson,
-Wilson, Acuff, Brown Jr.) and players who missed all of 2025-26 (Irving, Lillard,
-Haliburton, Beal, VanVleet, Kessler). Fallback is a positional PF/36 prior — PG 2.73,
-SG 2.80, SF 2.84, PF 3.08, C 3.61 (league mean 3.09, sd 0.87). Position explains only ~15%
-of PF/36 variance, so it is honestly a fallback; **six of the misses are top-60 players,
-so it must be flagged on screen.**
+**Coverage is 383/428 (89%).** The 45 misses are rookies and players who missed all of
+2025-26. Fallback is a positional PF/36 prior — PG 2.73, SG 2.80, SF 2.84, PF 3.08,
+C 3.61 (league mean 3.09, sd 0.87). Position explains only ~15% of PF/36 variance, so it
+is honestly a fallback and **must be flagged on screen.**
+
+By board rank, the gap is small but not harmless — 1 in the top 30, 3 in the top 60, 6 in
+the top 100, **8 inside the 144-player rostered tier**:
+
+| Rank | Player | Price | Why missing |
+|---|---|---|---|
+| #11 | Tyrese Haliburton | $47.8 | sat out 2025-26 |
+| #37 | Kyrie Irving | $29.5 | sat out 2025-26 |
+| #43 | **Walker Kessler** | $27.3 | sat out 2025-26 |
+| #69 | Damian Lillard | $19.7 | sat out 2025-26 |
+| #82 | Cameron Boozer | $11.2 | rookie |
+| #98 | Fred VanVleet | $12.8 | sat out 2025-26 |
+| #122 | Caleb Wilson | $4.4 | rookie |
+| #134 | Joshua Jefferson | $1.4 | rookie |
+
+Kessler is the case that matters most: a $27 centre, and centres are the position the foul
+category actually moves (Finding 2). A positional prior for him is a guess on the one axis
+where guessing is most expensive, so his PF wants a manual override entry rather than the
+prior — `overrides.py` already exists for exactly this kind of hand correction.
 
 ⚠️ **Architectural decision required.** The game-log cache is currently harness-only,
 gitignored, and a miss merely degrades the harness. Sourcing PF from it makes it a
