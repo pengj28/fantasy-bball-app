@@ -76,7 +76,7 @@ invisible to unit tests and to reading the formulas. Current state:
 | 11 | Durability linear in **both** layers | ✅ Phase 1 |
 | 1 | Fit-delta baseline must be the NEUTRAL fully-imputed state | ✅ Phase 3 |
 | 2 | Marginal value vs an *empty slot* is the wrong counterfactual | ✅ Phase 3 |
-| 3 | Zero real picks ≠ zero willingness to pay | ⚠️ Phase 5 — see below |
+| 3 | Zero real picks ≠ zero willingness to pay | ⚠️ Phase 5, costed in Phase 8 |
 | 4 | The 0/0 fit ratio — pool λ globally, never per-player | ✅ Phase 5 |
 | 5 | Punt marginals deflate the blend's scale — slope-normalise | ✅ Phase 4 |
 | 6 | Current-roster punt fit is mathematically anti-punt | ✅ Phase 4 |
@@ -121,11 +121,17 @@ Plus two invariants this build established that the spec states only implicitly:
 | 5 | Bids & highlighting | §7.3, §8 | ✅ built, one finding open |
 | 6 | API | §9.2–9.3, §15 | ✅ done |
 | 7 | Frontend | §9.5, §15 | ✅ draft helper; 3 tabs deferred |
-| 8 | Self-play harness | §16.4, §13.2–13.3 | ⬜ |
-| 9 | The open problem | §16.5, §12 | ⬜ |
+| 8 | Self-play harness | §16.4, §13.2–13.3 | ✅ done — the regression reproduces |
+| 9 | The open problem | §16.5, §12 | ⬜ diagnosed, not fixed |
 
-**281 backend tests + 7 frontend tests passing.** The tool is usable: one command, one
+**306 backend tests + 7 frontend tests passing.** The tool is usable: one command, one
 URL, keyboard-driven live entry. Three of the five planned tabs are not built.
+
+**The harness now exists, and the engine loses to it** — −0.0381 [−0.0549, −0.0213] under
+an independent scorer at N=200 paired trials, reproducing §12's regression on code that
+shares none of its lineage. The mechanism is measured rather than suspected: the seat
+bids **$0 on 57% of lots** and spends **$144 of $200**, and spend correlates with outcome
+at +0.535. Constants stay frozen; phase 9 is where a fix gets decided.
 
 ---
 
@@ -539,54 +545,263 @@ not merely a number that changed.
    the same shape: a named tolerance, drawn neutral inside it.
 3. A `/favicon.ico` 404 on every load, now an inline SVG.
 
-## Phase 8 — Self-play harness ⬜
+## Phase 8 — Self-play harness ✅
 
-*Spec §13.2–13.3, §16.4. **Must exist before any tuning.***
+*Commit `PENDING`. Spec §13.2–13.3, §16.4. **Must exist before any tuning.***
 
-- [ ] 15 price-taking bots with noise, stars-early premium, position-need premium, punt lean
-- [ ] **Paired seeds by default** (common random numbers isolating the delta from
+```bash
+.venv/bin/python backend/scripts/fetch_game_logs.py                   # once, ~1s
+.venv/bin/python backend/scripts/run_harness.py --n 200 --log out/
+.venv/bin/python backend/scripts/diagnose_harness.py out/drafts_walk_away.jsonl
+```
+
+- [x] 15 price-taking bots with noise, stars-early premium, position-need premium, punt lean
+- [x] **Paired seeds by default** (common random numbers isolating the delta from
       seed-to-seed pool variance)
-- [ ] N ≥ 50, preferably N ≥ 200; report SEM and 95% CI on every number
-- [ ] **An independent resample scorer** that does not share the engine's variance model —
-      resample real player-weeks from game logs and count category wins directly. This is
-      the only thing that breaks the circularity of an optimiser grading its own homework
-- [ ] Per-draft logging of punt standings, nomination order, and purchases
+- [x] N ≥ 50, preferably N ≥ 200; report SEM and 95% CI on every number
+- [x] **An independent resample scorer** that does not share the engine's variance model —
+      real player-weeks from real game logs, counting category wins directly
+- [x] Per-draft logging of punt standings, nomination order, and purchases
+- [x] A **diagnosis** script, because a mean with an interval says only *that* there is a
+      mechanism, never *what* it is
 
-## Phase 9 — The open problem ⬜
+### How far the pairing actually reaches
+
+Stated precisely, because "paired" is the claim the whole measurement rests on and it is
+invisible in a result. Four separate RNG streams, none of which shift when the engine
+behaves differently: bot personalities keyed on `(seed, seat)`, each bot's taste for each
+player keyed on `(seed, seat, player)`, the nomination and tie-break draws keyed on
+`(seed, lot)`, and the resample scorer's week draws keyed on `(seed, person_id)`.
+
+**A bot's noise is therefore a persistent taste, not a per-lot coin flip.** That is also
+more realistic — a manager who is high on a player is still high on them in the third
+hour — but the reason it is done that way is CRN: per-lot draws would make the control
+arm diverge into an unrelated draft after the engine's first different bid.
+
+Measured on seed 3: the two arms produce **the same nominated player on all 144 lots**,
+diverging at lot 3 only in who wins and at what price. Both arms draft the same 144
+players; the delta is which seat got which.
+
+**The null test is a unit test.** Put a callable in the engine's chair that computes
+exactly what the control arm's bot computes, and the two arms must come out bitwise
+identical — same lots, same winners, same 144 prices. Any difference would mean the
+engine code path perturbs the auction by itself, and every delta would be part artifact
+with nothing in the summary saying so.
+
+### The independent scorer, and what it does and does not share
+
+§13.3 is the reason this phase is worth anything: "a shared miscalibration between
+optimizer and evaluator is invisible." So the resample scorer breaks four assumptions the
+engine makes — Normal weekly totals, independent categories, `φ·μ + Var[G]·r²` variance,
+and availability spread evenly at `gp/82`. A real week carries its own skew, its own
+cross-category correlation, its own spread, and its own blocky absences.
+
+**What it deliberately still shares is the projections**, because those are an *input*
+both arms buy against, not a model. A scorer using last season's raw production would be
+grading the projections rather than the draft. So a sampled donor week is used for its
+*shape* and rescaled to the projected level:
+
+```
+production_c = projected_rate_c · (gp/82) · games_per_week · deviation_c
+```
+
+where `deviation` is the donor week over an average week for that donor. The deviations
+average to **exactly 1** per category by construction, so expected production *is* the
+projection and everything the resample contributes is variation. A player is their own
+donor when they have ≥10 real weeks (366 of 428); rookies and lost seasons get the
+nearest donor by projected profile (62 of 428).
+
+**`games_per_week` is measured from the logs, not imported** — a shared constant is a
+shared assumption. It comes out at **3.280** over 750 team-weeks, against
+`GAMES_PER_WEEK = 3.28` fitted independently in phase 1. That is a free confirmation of a
+FITTED constant from a different direction.
+
+**The two scorers agree, and the parametric one is slightly over-confident.** Over 800
+team-scores: correlation **0.987**, and `resample = 0.903 × parametric + 0.052`. The
+engine's own variance model overstates how different two rosters are by about 9%. Small,
+real, and exactly the kind of thing only an independent scorer can see.
+
+### THE RESULT: the regression reproduces, independently
+
+N=200 paired trials, seat "Me", the engine bidding the `walk_away` number the app puts on
+screen:
+
+| Scorer | Engine | Control | Delta | SEM | 95% CI |
+|---|---|---|---|---|---|
+| Parametric | 0.4562 | 0.5028 | **−0.0466** | 0.0092 | [−0.0648, −0.0285] |
+| Resample | 0.4656 | 0.5037 | **−0.0381** | 0.0085 | [−0.0549, −0.0213] |
+
+§12 reported −0.0295 and −0.0338 for the *previous* build, on a different harness, at the
+same N. Both CIs exclude zero, both scorers agree in sign, and the independent scorer's
+number (−0.0381) sits almost on top of §12's (−0.0338). **This is a replication, not an
+echo** — none of that harness's code survives, and the resample scorer shares no variance
+model with the thing it is grading.
+
+The control seat scores **0.5028 / 0.5037**, which it must: a bot among sixteen bots is
+an average team, and a scorer that said otherwise would be broken.
+
+§12's bimodality lead reproduces too: rank 1 to 16, mean **10.5/16**, dead last in **21 of
+200** drafts. The failure mode is "occasionally drafts a genuinely bad roster", exactly as
+recorded.
+
+### What does NOT reproduce: budget passivity
+
+§12 rules it out — "$198–200 of $200 in effectively every draft". **This build spends
+$144 of $200**, and it is the single strongest correlate of the result:
+
+| Engine spend | n | Delta (resample) | Mean rank |
+|---|---|---|---|
+| < $100 | 15 | **−0.1834** | 14.7 |
+| $100–150 | 92 | −0.0759 | 12.6 |
+| $150–180 | 66 | +0.0121 | 8.8 |
+| ≥ $180 | 27 | **+0.0485** | 5.2 |
+
+`corr(spend, delta) = +0.535`. **When the engine spends its budget it wins.** So either
+§12's seat translated the board into a bid differently, or that build's WTP curve did not
+collapse the way this one's does — and phase 5 measured this one collapsing directly
+(118 of 145 max bids at $0 before the first pick). Either way, "budget passivity is ruled
+out" does not carry over, and phase 9 must not inherit it.
+
+### Why it does not spend: two numbers, two different bugs
+
+Across 19,785 bids:
+
+- the **WTP crossing is $0 on 57.4%** of lots priced above the $1 floor — the lookahead
+  collapsing, phase 5's board-level finding showing up as behaviour;
+- the **opponent-budget ceiling sits below the crossing on 12.3%** — a valuation the
+  engine had, capped by its model of what others will pay.
+
+Those are separate failures with separate fixes, which is why the bid policy is a named
+parameter rather than a hard-coded translation.
+
+### Three bid policies, measured
+
+The engine emits a **walk-away price, not a bidding policy** — `wtp.py` says so. Turning
+one into the other is a choice, and §12 ranks that interaction as suspect #2, so all three
+readings are first-class and all three were run at N=200:
+
+| Policy | Delta (resample) | 95% CI | Spend | Mean rank | Dead last |
+|---|---|---|---|---|---|
+| `walk_away` — the `max_bid` column on screen | −0.0381 | [−0.0549, −0.0213] | $144 | 10.5 | 21/200 |
+| `crossing` — same curve, no opponent ceiling | **−0.0180** | [−0.0351, −0.0010] | $161 | 9.5 | 12/200 |
+| `additive` — generation 2 applied to your own seat | −0.3292 | [−0.3491, −0.3092] | $51 | 15.5 | **175/200** |
+
+**Dropping the opponent ceiling halves the gap** and cuts the dead-last tail nearly in
+half, which puts a number on how much the `+$1` ceiling costs. It does not close the gap,
+because the crossing is still $0 on 57% of lots either way.
+
+**`additive` is a disaster, and the reason is worth keeping.** λ is pooled board-wide at
+~7,000 $/win-unit, so a team whose marginal sits a hair below the board average has its
+bid driven straight through zero. Generation 2 is a model of *the room's maximum* — the
+ceiling is a max over fifteen opponents, and a max is robust to that — and it is **not a
+number a single seat can submit**. Nobody had written that down; now it is measured.
+
+### A real bug, found by a result that was too bad to believe
+
+The first `additive` run came back at −0.4044 with the seat spending $35 and finishing
+dead last 194 times in 200. That is not a bad policy, that is a bug, and it was mine.
+
+The seat priced **one candidate** — the lot being auctioned — and handed that single
+candidate to `opponent_bids`. But λ is pooled: `sum(market) / sum(positive mv_avg)` over
+the board. With one candidate the sums have one term each and the bid becomes
+`market · mv_you / mv_avg` — **generation 1 exactly**, the per-player ratio that §7.3
+spent a whole generation escaping, including its 0/0 blow-up where the board is densest.
+On one mid-draft state the pooled λ was **7,180** and the single-candidate λ for the same
+player was **1,002**, with a **median of 0.00** across 25 rows.
+
+It corrupted the `walk_away` ceiling too. The seat now prices the rosterable tier and
+reads the nominated player's column out of it; `test_the_opponent_model_is_priced_over_a_board_not_one_player`
+pins it. The same shortcut *is* valid for the punt ensemble — standings do not depend on
+the candidate set, and a test pins that too — which is exactly why it looked safe.
+
+### Harness limitations, stated rather than buried
+
+- **The simulated room overpays for stars.** Sixteen bots each draw a taste with sd 0.15
+  and the lot clears at the *second-highest* willingness, so the clearing price is an
+  order statistic. Measured: median **1.41× market on the first ten lots**, 1.36× on lots
+  10–30, and **0.67×** on lots 70+. A seat that prices stars at market never buys one.
+  This is §12's recipe implemented faithfully, and it is also §12's own suspect #2 — read
+  any "the engine will not buy stars" finding against this number, not against the board.
+- **Positional legality is not scored.** The engine steers toward coverage through
+  `slot_guidance` and the punt end-state fills; the bots only pay an 8% premium for an
+  open slot. Both arms field a legal starting five in 66% of drafts, so it is not
+  currently a differentiator — but any effort the engine spends on coverage is unrewarded
+  here and rewarded in the real league.
+- **Players are resampled independently**, so a league-wide light schedule week is not
+  reproduced. §12 measured that effect at ~±0.02–0.03 and ranked it below fixing marginal
+  distributions; the same judgement applies.
+- **The bots are a market, not adversaries.** They never re-plan and never bid against a
+  particular seat. Losing to them is a real finding; beating them would be weaker
+  evidence than it looks.
+
+**Nothing in `constants.py` was touched.** Every number above is a measurement of code
+that already existed, or of a named reading of its output.
+
+## Phase 9 — The open problem ⬜ — diagnosed, not fixed
 
 *Spec §12, §16.5. **This is what the rebuild is for.***
 
-The engine has been measured against self-play and **it currently loses**, at N=200 paired
-trials, under two independent scorers that agree in sign and magnitude:
+**The regression is now this build's own measurement, not an inherited claim.** Phase 8's
+harness, at N=200 paired trials, with an independent scorer that shares no variance model
+with the engine:
 
-| Scorer | Mean delta | SEM | 95% CI |
+| Scorer | This build (`walk_away`) | 95% CI | §12's prior build |
 |---|---|---|---|
-| Parametric | −0.0295 | 0.0103 | [−0.0496, −0.0094] |
-| Resample | −0.0338 | 0.0078 | [−0.0491, −0.0185] |
+| Parametric | −0.0466 | [−0.0648, −0.0285] | −0.0295 |
+| Resample | **−0.0381** | [−0.0549, −0.0213] | −0.0338 |
 
-**Already ruled out:** budget passivity. The engine spends $198–200 of $200 in effectively
-every draft. What diagnostics show instead is a **wide, somewhat bimodal final-rank
-distribution** (1/16 to 16/16, 3 of 20 dead last, mean 9.4/16) — the failure mode looks
-like *"occasionally drafts a genuinely bad roster"*, not *"reliably slightly worse"*.
+**§12's bimodality lead reproduces.** Rank 1 to 16, mean 10.5/16, dead last in 21 of 200.
+"Occasionally drafts a genuinely bad roster", confirmed at a sample size that can carry it.
 
-**Already ruled out:** knob tuning. Every swept value produced a CI straddling zero.
+**§12's "budget passivity is ruled out" does NOT reproduce, and phase 9 must not inherit
+it.** This build spends $144 of $200, and spend is the strongest correlate of the result
+(`corr = +0.535`; under $100 → delta −0.183 and rank 14.7; over $180 → delta +0.049 and
+rank 5.2). See the phase 8 section for the full table.
 
-- [ ] Diagnose the **mechanism** before changing pricing
+### Where the mechanism has been traced to
+
+1. **The WTP crossing is $0 on 57% of priced lots.** Phase 5 measured this on the board
+   (118 of 145 max bids at $0 before the first pick); phase 8 shows it as behaviour, over
+   19,785 real bids. A seat that bids nothing on more than half the lots cannot spend a
+   budget, and the budget is what correlates with winning.
+2. **The opponent-budget ceiling costs about half the remaining gap.** It sits below the
+   crossing on 12.3% of lots, and dropping it (`--policy crossing`) moves the delta from
+   −0.0381 to **−0.0180** and the dead-last tail from 21 to 12 in 200. Capping your own
+   valuation by your model of what others will pay loses every lot that model underrates.
+3. **Generation 2 is not a submittable bid.** `--policy additive` finishes dead last 175
+   times in 200. λ is pooled board-wide at ~7,000 $/win-unit, so a marginal a hair below
+   the board average drives the bid through zero. The gen-2 form models the room's
+   *maximum*, where a max over fifteen opponents is robust to that; one seat's own number
+   is not. This closes off an obvious-looking "just bid the gen-2 number" fix.
+
+### Suspects, re-ranked by what phase 8 measured
+
+1. **The WTP curve's collapse** — suspect #1 in §12, measured on the board in phase 5,
+   and now costed in outcomes. This is where to start. The 9-point grid is one candidate
+   cause; the stand-in swap and the selection-slack asymmetry traced in phase 5 are two
+   others, and they are not the same fix.
+2. **The bid-policy translation itself** — §12's suspect #2, now partly quantified. The
+   ceiling is worth ~0.02 of win rate. Note this cuts both ways: the harness's room pays
+   a median 1.41× market on the first ten lots (an order statistic over sixteen noisy
+   bidders, second-price), so *some* of the engine's reluctance to buy stars is the
+   market being hot rather than the engine being wrong. Both readings need separating
+   before either is acted on.
+3. **The tail** — 21 dead-last drafts are logged in full, with every bid, every
+   nomination and the final punt standings. `diagnose_harness.py` prints them whole
+   rather than averaging them away. Nothing yet distinguishes them beyond low spend.
+4. Category correlations (~±0.02–0.03) and the first-order slope-normalisation proxy,
+   both unchanged in rank and both below the above.
+
+### Rules that still bind
+
+- [ ] Diagnose the **mechanism** before changing pricing — partly done, see above
 - [ ] Form a hypothesis, test it cheaply, *then* decide scoped patch vs redesign
+- [ ] Re-measure any fix at N ≥ 200 paired, under **both** scorers
 
-**Phase 5 turned suspect #1 from a suspicion into a measurement.** The WTP curve's noise
-floor exceeds its signal for roughly 80% of the rosterable board: 118 of 145 max bids
-collapse to $0, all 145 raw curves are non-monotone, and candidates who cannot affect the
-lineup at all — whose curves must be identical — spread over ±0.013 and sit systematically
-negative. Two mechanisms are traced in the Phase 5 section: a discrete stand-in swap at
-value-tier boundaries, and a selection-slack asymmetry between filling 9 slots and filling
-8. Start here, with the harness in place to judge a fix.
-
-Suspects, as ranked before the regression was confirmed: (1) the 9-point WTP grid, never
-validated as sufficient — **now measured, see above**; (2) harness bot realism interacting with walk-away semantics;
-(3) category correlations — measured at ~±0.02–0.03, real but small, ranked *below*
-fixing marginal distributions; (4) the first-order slope-normalisation proxy; (5) the
-bimodality itself, suggesting a *tail* pathology — diagnose the tail, don't average it away.
+**Knob tuning stays ruled out.** Every swept value produced a CI straddling zero, and
+nothing in phase 8 changes that. The harness's existence licenses *measuring* a change,
+not tuning against noise — and phase 8's own numbers came with SEMs around 0.009, so a
+knob worth less than ~0.02 of win rate is not detectable at N=200 anyway.
 
 Rebuilding a piece of §5–§7 differently is explicitly allowed. Declaring victory on
 intuition is not.
@@ -628,6 +843,11 @@ harness, then §12.
 **Hard rule regardless of order: no constant gets tuned until Phase 8 exists.** Everything
 in `constants.py` marked GUESS stays exactly where it is until there is a paired-seed
 harness with confidence intervals to judge a change by.
+
+*Phase 8 now exists, and the rule survives it intact.* What the harness licenses is
+**measuring** a change at N ≥ 200 under both scorers — not tuning. Its own deltas came
+back with SEMs around 0.009, so a knob worth less than ~0.02 of win rate is below the
+noise floor at that sample size, which is the same wall §12's sweep hit at N=10.
 
 **Open question for the human:** how close is draft day? If it is weeks away, the order
 above is right. If it is days away, skip to Phases 6–7 on top of the Phase 1 static board

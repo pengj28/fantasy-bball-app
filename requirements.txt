@@ -4,5 +4,10 @@ fastapi>=0.115
 uvicorn[standard]>=0.30
 pytest>=8.0
 
+# Identity resolution joins projection names to NBA person ids against nba_api's
+# bundled static player list (no network). The self-play harness's independent scorer
+# also uses it to pull one season of real game logs -- one request, cached to disk.
+nba_api>=1.4
+
 # Test-only: starlette's TestClient needs an HTTP client to drive the ASGI app.
 httpx2>=2.13

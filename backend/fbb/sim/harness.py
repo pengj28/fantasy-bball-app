@@ -1,0 +1,340 @@
+"""Paired-seed trials, and confidence intervals on everything that comes out.
+
+PAIRING IS THE WHOLE POINT. Seed-to-seed variation in a draft dwarfs the effect being
+measured: which players get nominated when, which bot happens to want the same centre
+you do, whether a run of stars lands early. Section 13.2 therefore specifies common
+random numbers -- run the SAME seed twice, once with the engine in seat "Me" and once
+with a bot there, and difference the two. Everything that is about the seed rather than
+about the engine cancels, and what is left is the effect.
+
+HOW FAR THE PAIRING ACTUALLY HOLDS, stated honestly because it is easy to oversell. The
+two arms are bitwise identical until the engine's first bid differs from the bot's, and
+after that the drafts diverge -- different players are gone, so nominations differ, so
+prices differ. What the design guarantees is that nothing diverges for a reason unrelated
+to the engine:
+
+  * bot personalities are keyed on (seed, seat), so all fifteen bots are identical
+    between arms;
+  * each bot's taste for each player is keyed on (seed, seat, player), so a bot values a
+    player the same in both arms whenever the lot comes up;
+  * the nomination draw and the tie-break draw are keyed on (seed, lot number), so the
+    same lot index makes the same choice from whatever set is in front of it;
+  * the resample scorer's week draws are keyed on (seed, person_id), so a player who
+    ends up on either arm's roster lives the same simulated season in both.
+
+Without those four, a paired run would be two unrelated drafts and the pairing would buy
+nothing but a shared random seed.
+
+REPORT SEM AND A 95% CI ON EVERY NUMBER, and treat a single run as noise. Section 12
+records the history that makes this non-negotiable: an informal "0.54 vs 0.50" at N=4
+did not survive, an N=50 re-test straddled zero, and only at N=200 did the sign become
+statistically real -- in the unfavourable direction.
+"""
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Mapping, Sequence
+
+import numpy as np
+from scipy import stats
+
+from ..league.state import DraftState
+from ..settings import get_settings
+from .auction import AuctionResult, run_auction
+from .resample import Donors, resample_scores
+from .scorer import (
+    LeagueScores, category_profile, legal_lineups, parametric_scores, roster_names,
+)
+from .seats import EngineSeat, strategy_weights
+
+SCORERS: tuple[str, ...] = ("parametric", "resample")
+
+
+@dataclass(frozen=True)
+class Trial:
+    """One paired trial: the same seed, run with the engine and without it."""
+
+    seed: int
+    policy: str
+
+    #: scorer -> the seat's average matchup win probability, engine arm.
+    engine: Mapping[str, float]
+    control: Mapping[str, float]
+
+    #: scorer -> 1-is-best finish among the sixteen teams.
+    engine_rank: Mapping[str, int]
+    control_rank: Mapping[str, int]
+
+    engine_spent: int
+    control_spent: int
+    engine_legal: bool
+    control_legal: bool
+    seconds: float
+
+    def delta(self, scorer: str) -> float:
+        return self.engine[scorer] - self.control[scorer]
+
+
+@dataclass(frozen=True)
+class Estimate:
+    """A mean with the uncertainty attached, because the mean alone has misled before."""
+
+    n: int
+    mean: float
+    sd: float
+    sem: float
+    low: float
+    high: float
+
+    @property
+    def excludes_zero(self) -> bool:
+        return bool(self.low > 0.0 or self.high < 0.0)
+
+    def __str__(self) -> str:
+        verdict = "significant" if self.excludes_zero else "straddles zero"
+        return (
+            f"{self.mean:+.4f}  SEM {self.sem:.4f}  "
+            f"95% CI [{self.low:+.4f}, {self.high:+.4f}]  ({verdict})"
+        )
+
+
+def estimate(values: Sequence[float]) -> Estimate:
+    """Mean, SEM and a Student-t 95% interval.
+
+    The t interval rather than 1.96 sigma: at N=10 -- the size section 12's knob sweep
+    actually ran at -- the normal interval is about 12% too narrow, which is exactly the
+    regime where a sweep talks itself into a result.
+    """
+    data = np.asarray(values, dtype=float)
+    n = len(data)
+    if n == 0:
+        return Estimate(0, float("nan"), float("nan"), float("nan"),
+                        float("nan"), float("nan"))
+    mean = float(data.mean())
+    if n == 1:
+        return Estimate(1, mean, 0.0, 0.0, mean, mean)
+
+    # Everything is cast back to a plain float. NumPy scalars leak all the way into
+    # `json.dumps`, which refuses them, and the failure lands at the very END of a long
+    # run -- after the report has printed and the summary is being written.
+    sd = float(data.std(ddof=1))
+    sem = float(sd / np.sqrt(n))
+    half = float(stats.t.ppf(0.975, n - 1)) * sem
+    return Estimate(n, mean, sd, sem, float(mean - half), float(mean + half))
+
+
+@dataclass
+class HarnessResult:
+    policy: str
+    team: str
+    trials: list[Trial] = field(default_factory=list)
+    seconds: float = 0.0
+
+    def deltas(self, scorer: str) -> list[float]:
+        return [t.delta(scorer) for t in self.trials]
+
+    def summary(self, scorer: str) -> Estimate:
+        return estimate(self.deltas(scorer))
+
+    def win_fraction(self, scorer: str) -> float:
+        """How often the engine arm simply beat its own control. A sign test, roughly --
+        useful because a mean can be dragged by a handful of disastrous drafts, and
+        section 12's lead is that the failure mode is exactly that kind of tail."""
+        deltas = self.deltas(scorer)
+        return float(np.mean([d > 0 for d in deltas])) if deltas else float("nan")
+
+    def ranks(self, scorer: str) -> list[int]:
+        return [t.engine_rank[scorer] for t in self.trials]
+
+
+def run_trial(
+    board,
+    seed: int,
+    *,
+    policy: str = "walk_away",
+    donors: Donors | None = None,
+    weeks: int = 2000,
+    team: str | None = None,
+    log: list[dict] | None = None,
+) -> Trial:
+    """One paired trial. `donors=None` runs the parametric scorer only."""
+    team = team or get_settings().my_team
+    started = time.perf_counter()
+
+    seat = EngineSeat(policy)
+    engine_arm = run_auction(board, seed=seed, engine=seat, engine_team=team)
+    control_arm = run_auction(board, seed=seed)
+
+    engine_scores = _score(board, engine_arm.state, donors, weeks, seed)
+    control_scores = _score(board, control_arm.state, donors, weeks, seed)
+
+    trial = Trial(
+        seed=seed,
+        policy=policy,
+        engine={k: v.of(team) for k, v in engine_scores.items()},
+        control={k: v.of(team) for k, v in control_scores.items()},
+        engine_rank={k: v.rank(team) for k, v in engine_scores.items()},
+        control_rank={k: v.rank(team) for k, v in control_scores.items()},
+        engine_spent=engine_arm.state.team(team).spent,
+        control_spent=control_arm.state.team(team).spent,
+        engine_legal=legal_lineups(board, engine_arm.state)[team],
+        control_legal=legal_lineups(board, control_arm.state)[team],
+        seconds=time.perf_counter() - started,
+    )
+
+    if log is not None:
+        log.append(_draft_record(board, team, trial, engine_arm, seat))
+    return trial
+
+
+def run_harness(
+    board,
+    *,
+    n: int = 50,
+    policy: str = "walk_away",
+    donors: Donors | None = None,
+    weeks: int = 2000,
+    team: str | None = None,
+    first_seed: int = 0,
+    log_path: Path | None = None,
+    progress=None,
+) -> HarnessResult:
+    """Run `n` paired trials on consecutive seeds."""
+    team = team or get_settings().my_team
+    result = HarnessResult(policy=policy, team=team)
+    records: list[dict] = []
+    started = time.perf_counter()
+
+    for i in range(n):
+        trial = run_trial(
+            board, first_seed + i, policy=policy, donors=donors,
+            weeks=weeks, team=team, log=records,
+        )
+        result.trials.append(trial)
+        if progress is not None:
+            progress(i + 1, n, trial)
+
+    result.seconds = time.perf_counter() - started
+    if log_path is not None:
+        _write_log(log_path, records)
+    return result
+
+
+def _score(
+    board, state: DraftState, donors: Donors | None, weeks: int, seed: int
+) -> dict[str, LeagueScores]:
+    scores = {"parametric": parametric_scores(board, state)}
+    if donors is not None:
+        scores["resample"] = resample_scores(
+            board, state, donors, weeks=weeks, seed=seed
+        )
+    return scores
+
+
+def _draft_record(
+    board, team: str, trial: Trial, arm: AuctionResult, seat: EngineSeat
+) -> dict:
+    """Everything section 16.4 asks to log per draft, plus what diagnosis needs.
+
+    Punt standings are taken at the FINAL state, where they describe what was built
+    rather than what was intended; nomination order is the full lot sequence, because a
+    tail pathology may well be "the draft where three centres came up in the first five
+    lots"; and every purchase is kept so a bad draft can be replayed by hand.
+    """
+    state = arm.state
+    return {
+        "seed": trial.seed,
+        "policy": trial.policy,
+        "delta": {s: trial.delta(s) for s in trial.engine},
+        "engine": dict(trial.engine),
+        "control": dict(trial.control),
+        "rank": dict(trial.engine_rank),
+        "spent": trial.engine_spent,
+        "legal_lineup": trial.engine_legal,
+        "roster": list(roster_names(board, state, team)),
+        "prices": [p.price for p in state.team(team).purchases],
+        "punt_standings": strategy_weights(board, state, team),
+        "category_totals": dict(category_profile(board, state, team)),
+        "nomination_order": list(arm.nomination_order()),
+        "purchases": [
+            {"person_id": p.person_id, "team": p.team, "price": p.price}
+            for p in state.purchases
+        ],
+        "engine_bids": [
+            {k: entry[k] for k in ("lot", "person_id", "market", "crossing",
+                                   "ceiling", "bid", "leader")}
+            for entry in seat.log
+        ],
+    }
+
+
+def _write_log(path: Path, records: Sequence[Mapping]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as handle:
+        for record in records:
+            handle.write(json.dumps(record) + "\n")
+
+
+def format_result(result: HarnessResult, scorers: Sequence[str] = SCORERS) -> str:
+    """The report. Every headline number carries its own interval."""
+    lines = [
+        f"policy {result.policy!r}, seat {result.team!r}, "
+        f"N={len(result.trials)} paired trials, {result.seconds:.0f}s",
+        "",
+    ]
+    for scorer in scorers:
+        if not result.trials or scorer not in result.trials[0].engine:
+            continue
+        engine = estimate([t.engine[scorer] for t in result.trials])
+        control = estimate([t.control[scorer] for t in result.trials])
+        delta = result.summary(scorer)
+        ranks = np.array(result.ranks(scorer))
+        lines += [
+            f"  {scorer}:",
+            f"    engine   {engine.mean:.4f}  (SEM {engine.sem:.4f})",
+            f"    control  {control.mean:.4f}  (SEM {control.sem:.4f})",
+            f"    DELTA    {delta}",
+            f"    engine beat its own control in "
+            f"{result.win_fraction(scorer) * 100:.0f}% of trials",
+            f"    final rank: mean {ranks.mean():.1f}/16, "
+            f"best {ranks.min()}, worst {ranks.max()}, "
+            f"dead last {int((ranks == 16).sum())}x",
+            "",
+        ]
+
+    spent = np.array([t.engine_spent for t in result.trials], dtype=float)
+    control_spent = np.array([t.control_spent for t in result.trials], dtype=float)
+    legal = np.array([t.engine_legal for t in result.trials])
+    control_legal = np.array([t.control_legal for t in result.trials])
+    budget = get_settings().budget
+    lines += [
+        f"  budget: engine spends ${spent.mean():.0f} of ${budget} "
+        f"(min ${spent.min():.0f}, max ${spent.max():.0f}); "
+        f"control ${control_spent.mean():.0f}",
+        f"  legal starting five: engine {legal.mean() * 100:.0f}% of drafts, "
+        f"control {control_legal.mean() * 100:.0f}%",
+    ]
+    return "\n".join(lines)
+
+
+def as_dict(result: HarnessResult, scorers: Sequence[str] = SCORERS) -> dict:
+    """Machine-readable summary, for a sweep that wants to compare runs later."""
+    return {
+        "policy": result.policy,
+        "team": result.team,
+        "n": len(result.trials),
+        "seconds": result.seconds,
+        "scorers": {
+            scorer: {
+                "delta": asdict(result.summary(scorer)),
+                "win_fraction": result.win_fraction(scorer),
+                "ranks": result.ranks(scorer),
+            }
+            for scorer in scorers
+            if result.trials and scorer in result.trials[0].engine
+        },
+        "trials": [asdict(t) for t in result.trials],
+    }

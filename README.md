@@ -21,8 +21,12 @@ left, and where this build deliberately departs from the spec.
 prices every player live — market price, walk-away bid, punt standings, fit-delta and
 bargain highlights. What is *not* settled is how much to trust the walk-away number: it
 has a measured weakness documented in the plan, which is why the UI leads with market
-price and says so on screen. Still to come: the self-play harness (Phase 8) and the open
-problem it exists to attack (Phase 9). See [`docs/PLAN.md`](docs/PLAN.md).
+price and says so on screen. **The self-play harness (Phase 8) is now built, and the
+engine loses to it** — −0.038 [−0.055, −0.021] at N=200 paired trials under a scorer that
+shares no variance model with the engine, reproducing the regression the spec records.
+The mechanism is measured rather than suspected: the seat bids $0 on 57% of lots and
+leaves $56 of its $200 unspent. Phase 9 is where a fix gets decided.
+See [`docs/PLAN.md`](docs/PLAN.md).
 
 [arXiv:2307.02188]: https://arxiv.org/abs/2307.02188
 [arXiv:2409.09884]: https://arxiv.org/abs/2409.09884
@@ -102,6 +106,46 @@ candidates who cannot affect your lineup and whose curves must therefore be iden
 That floor is currently large relative to the signal — read it before trusting any single
 max bid, and see the Phase 5 section of the plan for what is known about why.
 
+## The self-play harness
+
+Phase 8. **This exists so that nothing else gets tuned without it** — every constant in
+`constants.py` marked GUESS stays where it is until there is a paired-seed measurement
+with a confidence interval to judge a change by.
+
+```bash
+.venv/bin/python backend/scripts/fetch_game_logs.py      # once, ~1s, one request
+.venv/bin/python backend/scripts/run_harness.py --n 200
+```
+
+It runs N **paired** trials. The same seed drives one draft with the engine in your seat
+and one with a price-taking bot there, and the *difference* is the measurement — seed-to-
+seed variation in a draft dwarfs the effect being measured, so pairing is what makes the
+number readable at all. Fifteen bots buy at live market price with noise, a stars-early
+premium, a position-need premium and an occasional mild punt lean; the winner pays
+second-highest + $1.
+
+Two scorers, and the second one is the point:
+
+| Scorer | What it does | What it is for |
+|---|---|---|
+| **parametric** | the engine's own weekly variance model | cheap, exact — and grading its own homework |
+| **resample** | real player-weeks from real game logs, counting category wins directly | breaks the circularity: a miscalibration shared by optimiser and evaluator is otherwise invisible |
+
+The resample scorer needs the game-log cache, which is **gitignored** (public NBA data,
+derived, one command to rebuild). Without it the harness runs parametric-only and says
+so — a result from that alone is not a verdict.
+
+`--policy` picks how the engine's board becomes a bid, and it is the first thing to vary
+rather than any constant: the engine emits a *walk-away price*, not a bidding policy, and
+turning one into the other is a choice. `walk_away` is the number the app puts on screen,
+`crossing` drops the opponent-budget cap, `additive` bids market plus a fit premium. See
+`backend/fbb/sim/seats.py` for why that distinction is the harness's most consequential
+design decision.
+
+Every number comes back with a SEM and a 95% CI, and `--log DIR` writes a per-draft JSONL
+carrying punt standings, nomination order, every purchase and every bid the engine made —
+which is what a *mechanism* gets diagnosed from.
+
 ## Running it
 
 Build the frontend once, then everything is one process on one port:
@@ -159,7 +203,7 @@ copy than any code the API could invent.
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest backend/tests/ -q   # 281 tests
+.venv/bin/python -m pytest backend/tests/ -q   # 306 tests
 cd frontend && npm test                        # 7 tests, node's built-in runner
 ```
 
@@ -182,12 +226,17 @@ backend/fbb/
                              additive-lambda opponent bids, the WTP curve, highlighting
   league/           built    event-sourced draft log, roster derivation, matching
   api/              built    one snapshot endpoint, mutations, strengths panel
+  sim/              built    price-taking bots, the auction loop, paired-seed harness,
+                             parametric scorer + independent resample scorer
 frontend/           partial  Vite + React: draft helper and settings built;
                              three post-draft tabs not started
-backend/scripts/    built    check_import.py, check_board.py, check_bids.py
+backend/scripts/    built    check_import.py, check_board.py, check_bids.py,
+                             fetch_game_logs.py, run_harness.py
 ```
 
 ## Notes
 
 - The saved projections page is **gitignored** — it is paid content, don't redistribute it.
+- The harness's game-log cache is gitignored too, but for the opposite reason: it is
+  public, derived and regenerable, so there is no point carrying it in the history.
 - ESPN cookies (`SWID` / `espn_s2`) must never be committed. `.env` is gitignored.

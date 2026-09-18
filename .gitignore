@@ -3,6 +3,11 @@
 !frontend/index.html
 backend/data/*.html
 
+# Game-log cache for the self-play harness's independent scorer. Public NBA data,
+# derived, and regenerable in one second:
+#   .venv/bin/python backend/scripts/fetch_game_logs.py
+backend/data/game_logs_*.npz
+
 # Draft state (local, personal)
 backend/data/draft_log.jsonl
 backend/data/overrides.json

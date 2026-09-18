@@ -1,0 +1,469 @@
+"""Phase 8: the self-play harness.
+
+The load-bearing tests here are about PAIRING and about INDEPENDENCE, because those are
+the two claims the harness's numbers rest on and neither is visible in a result.
+
+`test_the_two_arms_share_a_market` is common random numbers, demonstrated rather than
+asserted: the fifteen bot seats are shown to be bitwise identical between an engine run
+and its control, so a delta cannot be RNG drift.
+
+`test_the_resample_scorer_shares_no_variance_model_with_the_engine` pins the point of
+`resample.py`. A roster's expected weekly production must match the projection exactly
+(the projections are a shared INPUT), while its variance must come from real weeks and
+not from `constants.py` (the variance model is what is being checked).
+
+`test_a_strictly_better_roster_wins_under_both_scorers` is the sanity floor. A harness
+that cannot tell a roster of the nine best players from a roster of nine replacement
+players is measuring nothing, and it would be entirely possible to build one that could
+not -- the lineup rule, the percentage ratios and the negated category are all places to
+get a sign wrong.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from backend.fbb.league.events import Purchase
+from backend.fbb.league.state import derive
+from backend.fbb.model.imputation import project_rosters
+from backend.fbb.model.marginal import undrafted_candidates
+from backend.fbb.model.punt import punt_ensemble
+from backend.fbb.pricing.bids import opponent_bids
+from backend.fbb.pricing.board import static_board
+from backend.fbb.pricing.market import live_rate
+from backend.fbb.settings import get_settings, reset_settings
+from backend.fbb.sim.auction import run_auction
+from backend.fbb.sim.bots import (
+    POSITION_NEED_PREMIUM, PUNT_LEAN_DISCOUNT, STARS_PREMIUM, bot_willingness,
+    make_bots, stars_premium,
+)
+from backend.fbb.sim.gamelogs import CATEGORY_COLUMNS, WeeklyLogs
+from backend.fbb.sim.harness import Estimate, estimate, run_trial
+from backend.fbb.sim.resample import build_donors, resample_scores
+from backend.fbb.sim.scorer import lineups, parametric_scores
+from backend.fbb.sim.seats import POLICIES, EngineSeat, priced_tier
+
+
+@pytest.fixture(autouse=True)
+def clean_settings():
+    reset_settings()
+    yield
+    reset_settings()
+
+
+@pytest.fixture(scope="module")
+def board():
+    return static_board()
+
+
+@pytest.fixture
+def logs(board):
+    """Synthetic weekly logs covering the whole pool.
+
+    Built rather than downloaded: the real cache is gitignored, the tests must run
+    without a network, and a hand-built donor set is the only way to assert on what the
+    deviations do. Every player gets weeks whose per-game rates match their projection
+    exactly, with a deliberate spread in games per week.
+    """
+    weeks = {}
+    rng = np.random.default_rng(0)
+    for player in board.pool.players:
+        games = rng.integers(2, 6, size=20).astype(float)
+        rates = np.array([getattr(player, c) for c in CATEGORY_COLUMNS], dtype=float)
+        rows = np.column_stack([games, np.outer(games, rates)])
+        weeks[player.person_id] = rows
+    return WeeklyLogs(
+        season="test", weeks=weeks, team_week_games=np.full(100, 3.28)
+    )
+
+
+# -- the auction ---------------------------------------------------------------
+
+
+def test_an_auction_fills_every_roster_legally(board):
+    result = run_auction(board, seed=11)
+    settings = get_settings()
+    state = result.state
+
+    assert state.is_complete
+    assert len(result.lots) == settings.total_roster_spots
+    for team in state.teams.values():
+        assert team.filled == settings.roster_spots
+        assert team.spent <= settings.budget
+        # The $1-per-unfilled-slot reserve is what guarantees max_bid >= 1 for anyone
+        # with room, which is what makes the endgame terminate at all.
+        assert team.budget_remaining >= 0
+
+    # Nobody is bought twice and nobody pays below the floor.
+    assert len({p.person_id for p in state.purchases}) == len(state.purchases)
+    assert all(p.price >= settings.min_bid for p in state.purchases)
+
+
+def test_the_same_seed_reruns_identically(board):
+    a = run_auction(board, seed=5)
+    b = run_auction(board, seed=5)
+    assert a.purchases == b.purchases
+    assert a.nomination_order() == b.nomination_order()
+
+
+def test_a_second_price_never_exceeds_the_winners_own_bid(board):
+    result = run_auction(board, seed=12)
+    for lot in result.lots:
+        winning = lot.bids.get(lot.winner, 0)
+        if winning >= get_settings().min_bid:
+            assert lot.price <= winning, f"lot {lot.number} overcharged the winner"
+        assert lot.price == max(lot.price, get_settings().min_bid)
+        assert lot.bids[lot.winner] == max(lot.bids.values())
+
+
+# -- common random numbers -----------------------------------------------------
+
+
+def test_the_two_arms_share_a_market(board):
+    """The fifteen bots must be bitwise identical between an engine run and its control.
+
+    This is what "paired" means. If bot personalities or tastes were drawn from one
+    shared stream, the engine bidding differently would shift every later draw and the
+    control arm would become an unrelated draft -- the delta would then be measuring RNG
+    divergence, which is unbounded, rather than the engine, which is what is on trial.
+    """
+    control = run_auction(board, seed=9)
+    engine = run_auction(
+        board, seed=9, engine=EngineSeat("walk_away"), engine_team="Me"
+    )
+
+    for team in control.bots:
+        assert control.bots[team].punt == engine.bots[team].punt
+        assert np.array_equal(control.bots[team].taste, engine.bots[team].taste)
+
+
+def test_putting_the_same_bot_in_the_engines_chair_reproduces_the_control(board):
+    """The null test for the whole apparatus, and the one that would catch a real bug.
+
+    If the seat under test is a callable that computes exactly what the control arm's bot
+    computes, the two arms must produce a BITWISE identical draft -- same lots, same
+    winners, same prices, all 144. Any difference would mean the engine code path
+    perturbs the auction by itself: a stray RNG draw, a price array taken at a different
+    moment, a bid rounded on one path and not the other. Every delta this harness reports
+    would then be partly an artifact, and nothing in the summary statistics would say so.
+    """
+    teams = tuple(get_settings().team_names)
+    bots = make_bots(board, teams, seed=13)
+
+    def seat(board_, state, team, index, prices):
+        return bot_willingness(bots[team], board_, state, index, float(prices[index]))
+
+    control = run_auction(board, seed=13)
+    mirrored = run_auction(board, seed=13, engine=seat, engine_team="Me")
+    assert mirrored.purchases == control.purchases
+
+
+def test_bot_seats_do_not_move_when_another_seats_draws_change(board):
+    """Per-seat streams: seat 3's taste must not depend on how many draws seat 2 made."""
+    teams = tuple(get_settings().team_names)
+    full = make_bots(board, teams, seed=4)
+    subset = make_bots(board, teams[:3], seed=4)
+    for team in teams[:3]:
+        assert np.array_equal(full[team].taste, subset[team].taste)
+        assert full[team].punt == subset[team].punt
+
+
+# -- bot behaviour -------------------------------------------------------------
+
+
+def test_bots_price_off_market_with_the_specified_premiums(board):
+    """Section 12's recipe, one factor at a time, on an empty draft."""
+    state = derive(())
+    teams = tuple(get_settings().team_names)
+    bots = make_bots(board, teams, seed=2)
+    bot = bots[teams[0]]
+
+    best = int(board.order[0])
+    assert stars_premium(board)[best] == pytest.approx(STARS_PREMIUM)
+    # The taper reaches 1.0 at the far end of the pool and never goes below it.
+    assert stars_premium(board)[int(board.order[-1])] == pytest.approx(1.0)
+    assert stars_premium(board).min() == pytest.approx(1.0)
+
+    # An empty roster needs every position, so the only factors in play are taste and
+    # the stars premium (plus a punt lean, if this bot drew one).
+    expected = (
+        100.0 * bot.taste[best] * STARS_PREMIUM * POSITION_NEED_PREMIUM
+    )
+    if bot.punt is not None and board.scored.gscores[
+        best, board.scored.category_index(bot.punt)
+    ] > 0:
+        expected *= 1.0 - PUNT_LEAN_DISCOUNT
+    assert bot_willingness(bot, board, state, best, 100.0) == int(expected)
+
+
+def test_a_full_roster_bids_nothing(board):
+    settings = get_settings()
+    teams = tuple(settings.team_names)
+    bots = make_bots(board, teams, seed=2)
+    ids = [p.person_id for p in board.pool.players[:settings.roster_spots]]
+    state = derive(tuple(
+        Purchase(event_id=i + 1, person_id=pid, team=teams[0], price=1)
+        for i, pid in enumerate(ids)
+    ))
+    assert state.team(teams[0]).is_full
+    assert bot_willingness(bots[teams[0]], board, state, 200, 50.0) == 0
+
+
+# -- the engine seat -----------------------------------------------------------
+
+
+@pytest.fixture
+def live_prices(board):
+    """The live price of the whole pool at an empty draft."""
+    state = derive(())
+    return np.asarray(live_rate(board, state).price(board.replacement.vor), dtype=float)
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+def test_every_policy_produces_a_feasible_bid(board, policy, live_prices):
+    state = derive(())
+    seat = EngineSeat(policy)
+    bid = seat(board, state, "Me", int(board.order[0]), live_prices)
+    assert 0 <= bid <= state.team("Me").max_bid
+    assert seat.log and seat.log[0]["bid"] == bid
+
+
+def test_an_unknown_policy_is_refused():
+    with pytest.raises(ValueError, match="unknown engine policy"):
+        EngineSeat("vibes")
+
+
+def test_the_ensemble_does_not_depend_on_the_candidate_set(board):
+    """The seat prices one candidate; the standings must be the ones the board would get.
+
+    Viability, its three components and the slope normalisations are all functions of the
+    roster and the league, not of who is being valued. If that stopped being true, the
+    seat would silently be blending under different weights than the app shows.
+    """
+    state = derive(())
+    projection = project_rosters(board, state)
+    candidates = undrafted_candidates(board, state)
+    full = punt_ensemble(board, state, "Me", candidates, projection=projection)
+    single = punt_ensemble(board, state, "Me", candidates[:1], projection=projection)
+
+    assert [s.strategy.name for s in full.standings] == [
+        s.strategy.name for s in single.standings
+    ]
+    assert np.allclose([s.weight for s in full.standings],
+                       [s.weight for s in single.standings])
+    assert np.allclose([s.normalization for s in full.standings],
+                       [s.normalization for s in single.standings])
+
+
+def test_the_opponent_model_is_priced_over_a_board_not_one_player(board, live_prices):
+    """Lambda is pooled globally, and a one-candidate call destroys that.
+
+    This is the bug this harness shipped with for one run. `bids.py` defines
+    `lambda = sum(market) / sum(positive mv_avg)` over the board and its docstring
+    explains at length that the per-player ratio is generation 1 -- the form that priced
+    Curry's max bid at $5 against a $45 market. Handing `opponent_bids` a single
+    candidate reduces the sum to one term and resurrects exactly that ratio, so the seat
+    must pass the rosterable tier and read a column out of it.
+    """
+    state = derive(())
+    projection = project_rosters(board, state)
+    target = int(board.order[0])
+
+    tier = priced_tier(board, state, target)
+    assert len(tier) > 100, "the rosterable tier should be ~145 players at pick 0"
+    assert target in tier
+
+    pooled = opponent_bids(
+        board, state, tier, live_prices[np.asarray(tier, dtype=int)],
+        projection=projection,
+    )
+    alone = opponent_bids(
+        board, state, (target,), live_prices[[target]], projection=projection,
+    )
+    # Same player, same state: the two exchange rates disagree by orders of magnitude.
+    assert not np.isclose(pooled.exchange, alone.exchange, rtol=0.5)
+
+
+def test_a_sub_replacement_lot_still_gets_a_ceiling(board, live_prices):
+    """Every lot in a simulated auction needs a column, including the $1 tail.
+
+    `live.py` can report `max_bid = None` below replacement because a human reading the
+    board does not need a number there. A seat does -- it has to submit something -- so
+    the tier is extended rather than the lot being skipped.
+    """
+    state = derive(())
+    worst = int(board.order[-1])
+    assert board.replacement.vor[worst] <= 0
+    tier = priced_tier(board, state, worst)
+    assert tier[0] == worst
+
+    seat = EngineSeat("walk_away")
+    bid = seat(board, state, "Me", worst, live_prices)
+    assert 0 <= bid <= state.team("Me").max_bid
+    assert np.isfinite(seat.log[0]["ceiling"])
+
+
+# -- the parametric scorer -----------------------------------------------------
+
+
+def test_a_team_playing_itself_is_exactly_a_coin_flip(board):
+    scores = parametric_scores(board, run_auction(board, seed=6).state)
+    assert np.allclose(np.diagonal(scores.matrix), 0.5)
+    # P(A beats B) + P(B beats A) = 1 for every pair, so the league averages to 0.5.
+    assert np.allclose(scores.matrix + scores.matrix.T, 1.0)
+    assert np.mean(list(scores.win_rate.values())) == pytest.approx(0.5)
+
+
+def test_only_the_contributing_seven_are_scored(board):
+    """Section 5.2: the bottom two of a nine-man roster sit."""
+    settings = get_settings()
+    state = run_auction(board, seed=6).state
+    chosen = lineups(board, state)
+    for team, indices in chosen.items():
+        assert len(indices) == settings.contributors
+        rostered = set(state.team(team).person_ids)
+        assert {board.pool.players[i].person_id for i in indices} <= rostered
+
+
+# -- the independent scorer ----------------------------------------------------
+
+
+def test_the_resample_scorer_matches_the_projection_in_expectation(board, logs):
+    """Deviations average to exactly 1, so expected production IS the projection.
+
+    This is the contract that lets the resample scorer be independent of the engine's
+    variance model without also being independent of its inputs: the projections are a
+    shared input and must survive the resampling untouched, while every bit of spread
+    around them comes from real weeks.
+    """
+    donors = build_donors(board, logs)
+    for index in (0, 50, 200):
+        matrix = donors.deviations[index]
+        assert np.allclose(matrix.mean(axis=0), 1.0)
+
+    player = board.pool.players[0]
+    expected = donors.expected[0]
+    for slot, category in enumerate(CATEGORY_COLUMNS):
+        assert expected[slot] == pytest.approx(
+            getattr(player, category) * player.availability * donors.games_per_week
+        )
+
+
+def test_the_resample_scorer_shares_no_variance_model_with_the_engine(board, logs):
+    """Flat donors give zero variance; real donors give the donors' own variance.
+
+    `logs` here has every week at exactly the player's own rate, so the only spread in a
+    donor week is the games-per-week draw. Nothing in `constants.py` -- not DISPERSION,
+    not GAMES_PER_WEEK_VAR, not the quasi-Poisson form -- can influence the answer,
+    which is the entire reason this scorer exists.
+    """
+    donors = build_donors(board, logs)
+    matrix = donors.deviations[0]
+    games = logs.weeks[board.pool.players[0].person_id][:, 0]
+    # Deviation is games-that-week over mean games, identically across categories.
+    assert np.allclose(matrix, (games / games.mean())[:, None])
+
+
+def test_the_resample_scorer_is_a_coin_flip_against_itself(board, logs):
+    donors = build_donors(board, logs)
+    scores = resample_scores(
+        board, run_auction(board, seed=6).state, donors, weeks=200, seed=6
+    )
+    assert np.allclose(np.diagonal(scores.matrix), 0.5)
+    assert np.mean(list(scores.win_rate.values())) == pytest.approx(0.5)
+
+
+def test_the_same_player_lives_the_same_season_on_either_roster(board, logs):
+    """Week draws are keyed on the PERSON, which is what pairs the two arms' scoring."""
+    from backend.fbb.sim.resample import _player_weeks
+
+    donors = build_donors(board, logs)
+    first = _player_weeks(board, donors, 3, weeks=50, seed=1)
+    again = _player_weeks(board, donors, 3, weeks=50, seed=1)
+    other_seed = _player_weeks(board, donors, 3, weeks=50, seed=2)
+    assert np.array_equal(first, again)
+    assert not np.array_equal(first, other_seed)
+
+
+def test_a_strictly_better_roster_wins_under_both_scorers(board, logs):
+    """The sanity floor: nine elite players must beat nine replacement players.
+
+    Deliberately checked under BOTH scorers. A sign error on the negated turnover
+    category, a percentage computed as a mean of rates rather than a ratio of sums, or a
+    lineup rule that picked the worst seven would all survive the coin-flip invariants
+    above and die here.
+    """
+    settings = get_settings()
+    teams = tuple(settings.team_names)
+    order = [int(i) for i in board.order]
+    elite = order[:settings.roster_spots]
+    purchases = []
+    event = 0
+    for seat, team in enumerate(teams):
+        picks = elite if seat == 0 else order[
+            settings.roster_spots * (seat + 8):settings.roster_spots * (seat + 9)
+        ]
+        for index in picks:
+            event += 1
+            purchases.append(Purchase(
+                event_id=event,
+                person_id=board.pool.players[index].person_id,
+                team=team, price=1,
+            ))
+    state = derive(tuple(purchases))
+
+    donors = build_donors(board, logs)
+    parametric = parametric_scores(board, state)
+    resample = resample_scores(board, state, donors, weeks=400, seed=3)
+    for scores in (parametric, resample):
+        assert scores.of(teams[0]) > 0.9
+        assert scores.rank(teams[0]) == 1
+
+
+# -- the statistics ------------------------------------------------------------
+
+
+def test_an_estimate_carries_its_own_interval():
+    values = [-0.2, -0.1, 0.0, 0.1, 0.2]
+    result = estimate(values)
+    assert result.mean == pytest.approx(0.0)
+    assert result.sem == pytest.approx(np.std(values, ddof=1) / np.sqrt(5))
+    assert result.low < result.mean < result.high
+    assert not result.excludes_zero
+
+    shifted = estimate([v + 10 for v in values])
+    assert shifted.excludes_zero
+
+    # Plain floats, not NumPy scalars: these go straight into json.dumps at the end of
+    # a run, and a NumPy scalar there fails after the whole job has been paid for.
+    for value in (result.mean, result.sd, result.sem, result.low, result.high):
+        assert type(value) is float
+    assert type(result.excludes_zero) is bool
+
+
+def test_a_single_trial_reports_no_spread_rather_than_nan():
+    """N=1 is a real call the CLI can make, and it must not print a NaN interval that
+    reads like a result."""
+    result = estimate([0.4])
+    assert result == Estimate(1, 0.4, 0.0, 0.0, 0.4, 0.4)
+
+
+def test_a_paired_trial_differences_the_same_seed(board, logs):
+    """The engine arm and the control arm must be the same draft apart from one seat."""
+    donors = build_donors(board, logs)
+    log: list[dict] = []
+    trial = run_trial(
+        board, seed=8, policy="additive", donors=donors, weeks=200, log=log
+    )
+    assert trial.seed == 8
+    assert set(trial.engine) == {"parametric", "resample"}
+    assert trial.delta("parametric") == (
+        trial.engine["parametric"] - trial.control["parametric"]
+    )
+    assert 1 <= trial.engine_rank["parametric"] <= get_settings().teams
+
+    record = log[0]
+    assert len(record["roster"]) == get_settings().roster_spots
+    assert len(record["nomination_order"]) == get_settings().total_roster_spots
+    assert len(record["purchases"]) == get_settings().total_roster_spots
+    assert record["punt_standings"]["Balanced"] > 0
