@@ -547,7 +547,7 @@ not merely a number that changed.
 
 ## Phase 8 — Self-play harness ✅
 
-*Commit `PENDING`. Spec §13.2–13.3, §16.4. **Must exist before any tuning.***
+*Commit `5680d91`. Spec §13.2–13.3, §16.4. **Must exist before any tuning.***
 
 ```bash
 .venv/bin/python backend/scripts/fetch_game_logs.py                   # once, ~1s
