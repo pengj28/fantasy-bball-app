@@ -28,6 +28,16 @@ from ..league.state import DraftState
 from ..model.imputation import Projection, project_rosters
 from ..model.marginal import neutral_marginals, undrafted_candidates
 from ..model.punt import PuntEnsemble, punt_ensemble
+
+#: A blended value this close to zero is "no signal" as far as the display is concerned.
+#: Both of these are presentation thresholds on a diagnostic that nothing prices off, so
+#: they are not model constants and deliberately do not live in `constants.py`.
+BUILDS_DISAGREE_VALUE = 1e-3
+
+#: ...unless the builds disagree by more than this, in which case the mean is cancelling
+#: rather than reporting. Phase 10's audit found OG Anunoby at -0.00004 against a
+#: cross-build SD of 0.053, which is 50x this threshold.
+BUILDS_DISAGREE_SPREAD = 1e-2
 from ..settings import get_settings
 from .bids import OpponentBids, opponent_bids
 from .highlight import bargains, stars, star_threshold, strategy_chips
@@ -127,6 +137,25 @@ def live_board(
         ensemble.normalized, [s.strategy.name for s in ensemble.standings]
     )
 
+    # -- S6: why a zero is a zero -------------------------------------------------
+    # Three causes render identically as 0.00 and mean completely different things. The
+    # number cannot distinguish them, so the row carries the reason alongside it.
+    sensitivity = ensemble.strategy_sensitivity()
+    marginals = ensemble.marginals
+    notes: list[str | None] = []
+    for position in range(len(candidates)):
+        value = float(ensemble.blended[position])
+        if marginals is not None and marginals.already_there[position]:
+            notes.append("already_there")
+        elif marginals is not None and not marginals.displaces[position]:
+            notes.append("no_lineup_gain")
+        elif abs(value) < BUILDS_DISAGREE_VALUE and (
+            sensitivity[position] > BUILDS_DISAGREE_SPREAD
+        ):
+            notes.append("builds_disagree")
+        else:
+            notes.append(None)
+
     static = {row["person_id"]: row for row in board.rows()}
     rows = []
     for position, index in enumerate(candidates):
@@ -148,6 +177,8 @@ def live_board(
             star=bool(starred[position]),
             bargain=bool(green[position]),
             strategies=list(chips[position]),
+            strategy_sensitivity=float(sensitivity[position]),
+            value_note=notes[position],
         )
         rows.append(row)
 

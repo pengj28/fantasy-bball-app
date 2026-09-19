@@ -93,9 +93,25 @@ class LeagueSettings:
     #: league; IR is separate and ignored.
     roster_spots: int = 9
 
-    #: Players that actually contribute to a weekly total. Lineups are daily and 7 are
-    #: active per day, so the bottom 2 of a 9-man roster sit and contribute nothing.
-    contributors: int = 7
+    #: Players that actually contribute to a weekly total.
+    #:
+    #: EVERY ROSTERED PLAYER DOES, and this equalling `roster_spots` is a measured result
+    #: rather than a simplification. Lineups are DAILY: 7 slots open each day, and the cap
+    #: only bites on days when more than seven of your nine have a game at all. Measured
+    #: against the real 2026-27 NBA slate over 4,000 random rosters
+    #: (`backend/scripts/check_lineup.py`, phase 12 S3), that costs 0.92% of player-games
+    #: and only 0.20% of roster VOR -- far less, because you sit your weakest AVAILABLE
+    #: player, never an average one.
+    #:
+    #: The previous value of 7 read the daily cap as "the bottom two sit all week" and
+    #: discarded 4.49% of roster VOR, about 22x the real cost. At 0.20% a congestion
+    #: haircut would be an order of magnitude below phase 8's SEM of ~0.009, so there is
+    #: deliberately no correction here -- the honest model of a 0.2% effect is zero.
+    #:
+    #: It stays CONFIGURABLE because that measurement is specific to nine-against-seven. A
+    #: league with 13 roster spots against 7 daily slots would genuinely lose a lot to the
+    #: cap and would want a lower number; re-run check_lineup.py rather than guessing one.
+    contributors: int = 9
 
     categories: tuple[str, ...] = ALL_CATEGORIES
 
@@ -306,6 +322,16 @@ def update_settings(**changes) -> LeagueSettings:
                 old[:n] if n <= len(old)
                 else old + tuple(f"Team {i}" for i in range(len(old) + 1, n + 1))
             )
+
+        # Shrinking the roster must pull `contributors` down with it, for the same
+        # reason and by the same rule as team_names above. Since S3 measured the daily
+        # cap at 0.2% of roster VOR and set contributors = roster_spots, a bare
+        # `roster_spots=7` would otherwise leave 9 contributors against 7 spots and be
+        # rejected -- a mid-draft league resize failing on a setting the user never
+        # touched. Only ever shrinks: growing the roster leaves an explicit lower
+        # contributor count alone, because that one was somebody's decision.
+        if "roster_spots" in changes and "contributors" not in changes:
+            changes["contributors"] = min(current.contributors, changes["roster_spots"])
 
         candidate = replace(current, **changes)
         candidate.validate()

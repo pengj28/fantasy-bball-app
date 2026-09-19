@@ -43,7 +43,7 @@ from ..league.positions import slot_guidance
 from ..league.state import DraftState
 from ..settings import get_settings
 from .imputation import Projection, opponent_weights, project_rosters, top_contributors
-from .marginal import live_contributions, marginal_values
+from .marginal import MarginalResult, live_contributions, marginal_values
 from .numerics import safe_zscore, softmax
 from .winprob import (
     category_moments, category_win_probability, matchup_win_probability, negated_mask,
@@ -153,6 +153,31 @@ class PuntEnsemble:
     #: Softmax temperature actually used, for display.
     temperature: float
 
+    #: The underlying marginals, kept so the board can say WHY a value is zero and how
+    #: much the builds disagreed about it. Diagnostics only -- see `strategy_sensitivity`
+    #: in `pricing/live.py`, which is displayed and deliberately never priced.
+    marginals: MarginalResult | None = None
+
+    def strategy_sensitivity(self) -> np.ndarray:
+        """(n_candidates,) weight-weighted SD of the per-build marginal, `sqrt(sum_s
+        w_s (D_s - Dbar)^2)`.
+
+        A blended value near zero has two completely different causes: every build agrees
+        the player adds nothing, or the builds disagree violently and their weighted mean
+        happens to cancel. Phase 10's audit found OG Anunoby at -0.00004 against a
+        cross-build SD of 0.053 -- a number that reads as "no signal" and actually means
+        "this pick decides your build".
+
+        NOT PRICED, on purpose. Finding 12 already measured what happens when strategy
+        dispersion is turned into a premium: pricing each player at their best punt build
+        makes the board incoherent. This is a caveat on a number, not a component of it.
+        """
+        if self.marginals is None or not len(self.candidates):
+            return np.zeros(len(self.candidates))
+        weights = np.array([s.weight for s in self.standings])
+        spread = self.normalized - self.blended[None, :]
+        return np.sqrt(weights @ (spread ** 2))
+
     def leader(self) -> StrategyStanding:
         return max(self.standings, key=lambda s: s.weight)
 
@@ -226,6 +251,7 @@ def punt_ensemble(
         normalized=normalized,
         blended=weights @ normalized if len(candidates) else np.zeros(0),
         temperature=temperature,
+        marginals=result,
     )
 
 

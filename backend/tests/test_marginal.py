@@ -278,7 +278,28 @@ def test_completion_options_are_real_affordable_rosters(board):
     assert frontier == sorted(frontier)
 
 
-def test_the_contributing_lineup_is_the_top_seven(board):
+def test_every_rostered_player_contributes(board):
+    """Phase 12's S3: `contributors == roster_spots`, so the lineup IS the roster.
+
+    Measured, not assumed. Against the real 2026-27 NBA calendar the daily 7-slot cap
+    costs 0.915% of player-games and 0.201% of roster VOR, while the retired top-7-of-9
+    rule discarded 4.493% -- 22x the effect it was approximating. See
+    `backend/scripts/check_lineup.py`, which re-runs the measurement.
+    """
+    settings = get_settings()
+    assert settings.contributors == settings.roster_spots
+
+    projection = project_rosters(board, derive(()))
+    team = projection.teams["Me"]
+    assert set(team.lineup) == set(team.roster)
+    assert len(team.lineup) == settings.roster_spots
+
+
+def test_a_smaller_contributor_count_still_selects_the_best(board):
+    """The selection rule itself, which stays configurable for a differently-shaped
+    league even though this one no longer uses it. A league with many more roster spots
+    than daily slots would genuinely lose production to the cap."""
+    update_settings(contributors=7)
     projection = project_rosters(board, derive(()))
     team = projection.teams["Me"]
     baseline = board.scored.baseline_value

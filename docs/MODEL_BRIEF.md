@@ -138,11 +138,37 @@ naive intuition that high-volume categories are the most reliable to win, and th
 ordering drives the entire punt calculus. PF is *under*-dispersed (φ < 1) because fouls
 are capped at 6 by rule, so the Poisson upper tail cannot happen.
 
-**Percentage categories deliberately omit the schedule term.** A heavy or light week moves
-a player's makes and attempts together, so game-count fluctuation largely cancels in a
-*ratio*. What doesn't cancel is shooting luck, so attempts are held deterministic at their
-expected value and only makes carry binomial variance:
-`Var(makes) = attempts · p(1−p)`, and at team level `Var(ratio) = Var(Σmakes) / (Σattempts)²`.
+**Percentage categories carry two variances.** Attempts are held deterministic at their
+expected value and makes carry binomial variance, `Var(makes) = attempts · p(1−p)`, giving
+`Var_shoot(ratio) = Var(Σmakes) / (Σattempts)²`.
+
+Phase 12's S4 added the second. The old claim — that a heavy or light week moves makes and
+attempts together so the schedule cancels in a ratio — is true for *one player's* percentage
+and **false for a team ratio over heterogeneous shooters**: if your 92% free-throw guard
+plays four games in a week your centre plays two, the team's FT% is dragged up, and nothing
+cancels because the players being reweighted shoot at different rates. First-order in the
+weekly game counts, with `m`/`a` per-game makes and attempts, `V` the variance of a player's
+weekly game count, `D = Σ E[G]·a` and `P = N/D`:
+
+```
+∂P/∂G_i    = a_i(p_i − P) / D
+Var_sched(P) ≈ ( S1 − 2P·S2 + P²·S3 ) / D²
+  S1 = Σ m²V      S2 = Σ m·a·V      S3 = Σ a²V
+```
+
+All three are plain per-player sums, so this costs three columns per percentage category
+and leaves additivity — and the whole vectorised candidate batch — untouched. It is
+**exactly zero** when every player shoots the team rate, recovering the old cancellation as
+the special case it always was.
+
+Measured at **+3.4% of FG% variance and +3.3% of FT%** on the real top-9 lineup, against
+Phase 11's predicted +10.1% and +17.4%; the sizing did not reproduce. Neither did the
+calibration evidence behind it — see the note on β below.
+
+**`G_i` is treated as independent across players**, here as everywhere. Two players on the
+same NBA team share a schedule exactly, so this understates the term for a roster stacked
+on one club. That is a third dependence, distinct from the counting/percentage covariance
+the Poisson-binomial DP already assumes away, and neither is modelled.
 
 **Availability enters linearly, exactly once.** `DURABILITY_EXPONENT = 1.0` in both the
 static and live layers. An earlier build used `sqrt()` in the static layer only; the two
@@ -164,7 +190,8 @@ G_M(q) = ( μ_M(q) − μ̄_M ) / sqrt( σ_M² + κ · τ_M² )
 - `τ_M²` is the reference pool's *mean per-player weekly variance*, E[τ²]. Adding it is
   the whole point: a category that swings wildly week to week is less reliable to win in
   H2H, so its leaders deserve less credit. Z-score is the τ = 0 special case.
-- `κ = 2N/(2N−1)` with N = 7 contributors ≈ 1.077, a finite-team correction for the
+- `κ = 2N/(2N−1)` with N = 9 contributors ≈ 1.059 (it was 1.077 at N = 7, before phase
+  12's S3), a finite-team correction for the
   player being valued contributing their own weekly variance. Second-order.
 
 **σ and τ are category-level pool constants, not per-player.** This is not a
@@ -329,8 +356,13 @@ looks like", not a reservation, and two teams may impute the same player. That
 independence is what makes re-imputing a *single* team cheap, which the entire
 willingness-to-pay lookahead depends on.
 
-**Lineup = top 7 of the 9 by baseline value.** No real starter/bench data exists. A stated
-consequence: once a team's top 7 are locked in, an 8th or 9th player's marginal value is
+**Lineup = the whole roster, since phase 12's S3.** `contributors = roster_spots`, measured
+rather than assumed: against the real 2026-27 NBA calendar the daily 7-slot cap costs
+**0.915% of player-games and 0.201% of roster VOR**, while the old top-7-of-9 rule discarded
+**4.493%** of VOR — 22× the effect it was approximating. No congestion haircut is applied;
+0.2% is an order of magnitude below the harness's SEM. The retired rule and its stated
+consequence follow, because they explain findings recorded below: once a team's top 7 were
+locked in, an 8th or 9th player's marginal value was
 genuinely ~0.
 
 **Strength = sum of baseline value over the full roster** (not the lineup), used only for
@@ -783,6 +815,14 @@ resample scorer** that shares no variance model with the engine — real player-
 real game logs, donor weeks rescaled so expected production *is* the projection. The two
 scorers correlate 0.987, with `resample = 0.903 × parametric + 0.052`: the engine's own
 variance model **overstates how different two rosters are by ~9%**.
+
+> ⚠️ **That β no longer reproduces, and the ~9% claim is withdrawn pending S5.** Refitting
+> at eleven categories over 800 team-scores gives **β ≈ 1.03**, stable across seeds and
+> across `contributors` 7 vs 9 — the parametric scorer now sits slightly *narrow*, not 9%
+> wide, and the sign of the miscalibration has flipped. Two differences could explain it and
+> this refit separates neither: the league went from nine categories to eleven, and the
+> refit deals random partitions where phase 8 used harness drafts. S5 owns the question.
+> The figure below is nine-category history like every other number in this section.
 
 | Scorer | Engine (`walk_away`) | Control | Delta | 95% CI |
 |---|---|---|---|---|

@@ -132,17 +132,47 @@ def test_end_state_fit_is_not_mechanically_anti_punt(board, draft):
 
     # The failure mode, reproduced: at a fixed roster, Balanced dominates.
     assert max(current, key=current.get) == "Balanced"
-    # The fix: completing the draft consistently with the build changes the answer.
-    winner = max(end_state, key=end_state.get)
-    assert winner != "Balanced"
 
     # The mechanism, stated as the comparison that actually matters. Every build scores
     # better at its own end state than at the generic projected roster -- Balanced
     # included, since its end-state fills are the best affordable players rather than
     # price-matched stand-ins. What distinguishes a punt is that it gains MORE, because
     # its upside lives in picks that only a strategy-consistent completion can make.
-    assert (end_state[winner] - current[winner]
-            > end_state["Balanced"] - current["Balanced"])
+    punts = [name for name in end_state if name != "Balanced"]
+    best_punt = max(punts, key=lambda n: end_state[n] - current[n])
+    assert (end_state[best_punt] - current[best_punt]
+            > 2 * (end_state["Balanced"] - current["Balanced"]))
+
+    # And it has to close most of Balanced's mechanical head start, not merely dent it.
+    #
+    # THIS USED TO ASSERT A SIGN FLIP -- that some punt overtook Balanced outright. That
+    # held at `contributors = 7` and stopped holding when phase 12's S3 set
+    # `contributors = roster_spots`: on THIS fixture the end state now closes 73% of
+    # Balanced's lead (+0.0463 -> +0.0127) instead of 625% of it. The sign flip was
+    # always incidental to what the test is named for, and it was fixture-deep: the
+    # winning build here was "Punt 3PM" even at 7, never the Punt FT% the roster was
+    # built to suggest. What is NOT incidental is that punts gain several times more,
+    # which is asserted above and got STRONGER, and that the real board still commits to
+    # a punt, which the test below asserts directly.
+    current_gap = current["Balanced"] - max(current[n] for n in punts)
+    end_gap = end_state["Balanced"] - max(end_state[n] for n in punts)
+    assert end_gap < 0.5 * current_gap
+
+
+def test_the_real_board_still_commits_to_a_punt_at_pick_zero(board):
+    """The operational form of the test above, on real projections rather than a fixture.
+
+    A punt ensemble that never leads with a punt is an ensemble that never commits, which
+    is the failure phase 4 exists to prevent. Kept separate because it is a property of
+    THIS pool -- an eleven-category board where punting got ~7x stronger (finding 7) --
+    rather than of the mechanism.
+    """
+    ensemble = punt_ensemble(board, derive(()), "Me", undrafted_candidates(board, derive(())))
+    leader = ensemble.leader()
+    assert leader.strategy.punts, (
+        f"the leading build at pick 0 is {leader.strategy.name}, which concedes nothing"
+    )
+    assert leader.weight > ensemble.by_name()["Balanced"].weight
 
 
 def test_end_state_equals_current_only_when_the_roster_is_full(board, draft):

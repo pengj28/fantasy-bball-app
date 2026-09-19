@@ -19,12 +19,14 @@ the league rather than scoring the model:
   * NO IMPUTATION, because there is nothing left to impute. Every roster is nine real
     players by the time this runs.
 
-WHAT IS SHARED WITH THE ENGINE, AND HAS TO BE. The contributing lineup is the top seven
-of nine by baseline value (section 5.2) -- some ranking has to choose who sits, the
-league's own rule is daily lineups this project does not model, and applying the SAME
-rule to all sixteen teams keeps the comparison symmetric. Positional legality is not
-scored at all; `legal_lineups` reports it as a diagnostic instead, because the moment a
-scorer starts rewarding coverage it stops measuring what it says it measures.
+WHAT IS SHARED WITH THE ENGINE, AND HAS TO BE. The contributing lineup comes from
+`top_contributors(..., settings.contributors)` -- the engine's own rule, applied to all
+sixteen teams so the comparison stays symmetric. This sharing is why the harness CANNOT
+adjudicate the lineup rule itself: moving `contributors` moves the scorer for both arms.
+Phase 12's S3 settled it against the real NBA calendar instead, and set
+`contributors = roster_spots`, which makes this call the identity. Positional legality is
+not scored at all; `legal_lineups` reports it as a diagnostic instead, because the moment
+a scorer starts rewarding coverage it stops measuring what it says it measures.
 """
 from __future__ import annotations
 

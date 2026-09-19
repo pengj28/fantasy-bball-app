@@ -74,6 +74,33 @@ function walkAwayHint(row) {
     + 'this is not an opening bid and is not capped by what opponents may pay.'
 }
 
+// Phase 12 S6. Three causes of a zero value render identically and mean completely
+// different things, so the backend sends the reason and the UI prints it rather than
+// leaving the reader to guess which one they are looking at.
+//
+// `builds_disagree` is the one worth stopping for: a blended value of -0.00004 against a
+// cross-build spread of 0.053 does not mean "no signal", it means the builds disagree
+// violently and their weighted mean happened to cancel. That is a pick that decides your
+// build, displayed as though it were a nobody.
+const VALUE_NOTES = {
+  already_there: {
+    mark: '=',
+    hint: 'Already in your projected roster — buying him changes nothing, because the '
+      + 'model assumed you get him. Not a judgement on the player.',
+  },
+  no_lineup_gain: {
+    mark: '·',
+    hint: 'Does not improve your lineup at any price: he is worse than the weakest '
+      + 'body your remaining budget already buys. Price-blind by design — the '
+      + 'walk-away curve is what handles price.',
+  },
+  builds_disagree: {
+    mark: '!',
+    hint: 'NOT no-signal. The builds disagree sharply about this player and their '
+      + 'weighted mean cancels to ~0. Check the build chips before passing.',
+  },
+}
+
 function clearingPrice(row) {
   if (row.expected_clearing_price == null) return '—'
   return Math.round(row.expected_clearing_price)
@@ -170,6 +197,13 @@ export default function Board({ rows, onStage, stagedId }) {
               <th className="num" title="Live value minus neutral-state baseline value">
                 Fit
               </th>
+              <th
+                className="num spreadhead"
+                title="How much the punt builds disagree about this player: the
+weight-weighted SD of their per-build marginals. A caveat on the value, never priced into it."
+              >
+                Spread
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -232,6 +266,23 @@ export default function Board({ rows, onStage, stagedId }) {
                 </td>
                 <td className={`num ${row.fit_delta > 0 ? 'pos' : row.fit_delta < 0 ? 'neg' : 'dim'}`}>
                   {row.fit_delta === 0 ? '0' : row.fit_delta.toFixed(3)}
+                </td>
+                <td
+                  className={`num spread ${row.value_note === 'builds_disagree' ? 'disagree' : 'dim'}`}
+                  title={row.value_note
+                    ? VALUE_NOTES[row.value_note].hint
+                    : 'The builds broadly agree about this player.'}
+                >
+                  {/* Leading zero dropped, as the FG%/FT% columns already do: the
+                      value is a spread in win-units and never reaches 1, and the three
+                      digits are what fits a 13-inch laptop without a horizontal scroll
+                      on draft night. */}
+                  {row.strategy_sensitivity != null
+                    ? row.strategy_sensitivity.toFixed(3).replace(/^0/, '')
+                    : '—'}
+                  {row.value_note && (
+                    <span className="note-mark">{VALUE_NOTES[row.value_note].mark}</span>
+                  )}
                 </td>
               </tr>
             ))}

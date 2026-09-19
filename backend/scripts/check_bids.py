@@ -105,7 +105,13 @@ def main() -> int:
     top = curves.candidates
     mv = marginal_values(board, state, settings.my_team, top).values[0]
     position = {c: i for i, c in enumerate(curves.candidates)}
-    projected = set(live.projection.teams[settings.my_team].roster)
+    # Excluded on TWO counts, and the second one widened when phase 12's S3 added the
+    # eviction family to the frontier. A candidate who appears in ANY generated
+    # completion -- not merely in your own projected roster -- can be bought instead of
+    # stood in, which refunds their market price into the continuation budget. That is a
+    # genuinely different continuation, so such a candidate is not interchangeable with
+    # an equally lineup-inert player the completion never wanted.
+    projected = set(live.projection.teams[settings.my_team].roster) | curves.standin_pool
     inert = [
         position[c] for c, m in zip(top, mv)
         if m == 0.0 and c not in projected and c in position
@@ -130,8 +136,23 @@ def main() -> int:
         ratio = signal.max() / floor.std() if floor.std() > 1e-12 else float("inf")
         print(f"    best-case signal-to-noise: {ratio:.1f}x "
               f"(only the very top of the board clears the floor)")
+        # ONLY AN INVARIANT WHEN THE LINEUP RULE CANNOT RE-SELECT. If a candidate cannot
+        # crack the lineup, the lineup is the stand-ins alone and the value should not
+        # depend on WHICH inert candidate you hold. That holds at
+        # `contributors == roster_spots`, where the lineup is the identity, and it held
+        # at the old 7-of-9. It is NOT general: at 8 of 9 the floor splits into two exact
+        # clusters, because `top_contributors` selects on `baseline_value` while the
+        # objective evaluates, so a STRONGER inert candidate is forced to evict a
+        # stronger body to stay out of the lineup and is charged for it. That is M5's
+        # selector/evaluator mismatch, already measured at +0.0397, and S3 removes it by
+        # making the lineup the identity -- it is not a fault in the frontier.
+        splits = settings.contributors < settings.roster_spots
         _check(failures, "lineup-inert candidates share one continuation value",
-               np.ptp(floor) < 1e-12, f"range width = {np.ptp(floor):.3e}")
+               np.ptp(floor) < 1e-12 or splits,
+               f"range width = {np.ptp(floor):.3e}")
+    elif settings.contributors >= settings.roster_spots:
+        print("    noise floor  n/a: every rostered player contributes, so no candidate "
+              "is lineup-inert (phase 12 S3)")
 
     # -- the board -------------------------------------------------------------
     print()

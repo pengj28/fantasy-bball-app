@@ -20,10 +20,12 @@ def clean_settings():
 
 def test_defaults_match_the_league():
     s = get_settings()
-    assert (s.teams, s.budget, s.roster_spots, s.contributors) == (16, 200, 9, 7)
+    assert (s.teams, s.budget, s.roster_spots, s.contributors) == (16, 200, 9, 9)
     assert s.total_roster_spots == 144
     assert s.total_budget == 3200
-    assert s.kappa == pytest.approx(14 / 13, abs=1e-9)
+    # 18/17, not 14/13: kappa is 2N/(2N-1) over CONTRIBUTING players, and S3 measured
+    # the daily 7-slot cap at 0.2% of roster VOR and moved contributors 7 -> 9.
+    assert s.kappa == pytest.approx(18 / 17, abs=1e-9)
 
 
 def test_edit_propagates_without_restart():

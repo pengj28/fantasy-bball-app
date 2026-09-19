@@ -70,6 +70,20 @@ class WeeklyStats:
     #: treated as deterministic -- see the note in `weekly_stats`.
     pct_makes_var: np.ndarray
 
+    #: (n_players, n_percentage) the three accumulators behind the SCHEDULE-COMPOSITION
+    #: variance of a team percentage: `m^2 V`, `m a V` and `a^2 V`, where `m` and `a` are
+    #: PER-GAME makes and attempts and `V` is the variance of the player's weekly game
+    #: count. Per-game, deliberately -- these are not weekly quantities, and scaling them
+    #: by expected games would count the schedule twice.
+    #:
+    #: They are plain per-player sums, which is the whole reason this term is affordable:
+    #: a team's schedule variance is a function of three sums, so additivity, the
+    #: subtract-and-add swap and the vectorised candidate batch all survive. See
+    #: `winprob.category_moments`, which is where they combine.
+    pct_sched_mm: np.ndarray
+    pct_sched_ma: np.ndarray
+    pct_sched_aa: np.ndarray
+
     #: (n_players,) availability a = gp/82 actually applied. 1.0 for a generic
     #: playing week.
     availability: np.ndarray
@@ -179,6 +193,36 @@ def weekly_stats(
     )
     pct_makes_var = pct_attempts * rate * (1.0 - rate)
 
+    # -- schedule composition, the term section 4.5 left out ----------------------
+    # The comment above is right that a heavy week moves ONE player's makes and attempts
+    # together and cancels. It is wrong for a TEAM ratio over heterogeneous shooters: if
+    # your 92% free-throw guard happens to play four games in a week your centre plays
+    # two, the team's FT% is dragged UP, and a week the other way drags it down. Nothing
+    # cancels, because the players being reweighted shoot at different rates.
+    #
+    # Phase 11 sized the omission at +10.1% of FG% variance and +17.4% of FT%, and phase
+    # 8 independently measured the engine overstating roster separation by ~9%
+    # (`resample = 0.903 x parametric + 0.052`). Missing variance produces exactly that
+    # sign, from two directions, at the same magnitude.
+    #
+    # First-order (delta method) in the players' weekly game counts G_i, for P = N/D:
+    #
+    #     dP/dG_i  = (m_i - P a_i) / D  =  a_i (p_i - P) / D
+    #     Var(P)  ~= sum_i (a_i (p_i - P) / D)^2 V_i
+    #              =  ( S1 - 2 P S2 + P^2 S3 ) / D^2
+    #
+    # which is EXACTLY zero when every player shoots the team rate -- the cancellation
+    # the old comment assumed, recovered as the special case it always was.
+    #
+    # G_i is taken as independent across players, as everywhere else in this model. Two
+    # players on the same NBA team actually share a schedule exactly, so this understates
+    # the term for a roster stacked on one club; that is a third dependence, distinct
+    # from the counting/percentage covariance noted in `category_moments`, and neither is
+    # in scope here.
+    pct_sched_mm = makes_rate**2 * vg
+    pct_sched_ma = makes_rate * attempts_rate * vg
+    pct_sched_aa = attempts_rate**2 * vg
+
     return WeeklyStats(
         person_ids=np.array([p.person_id for p in players], dtype=np.int64),
         counting_categories=tuple(counting_categories),
@@ -188,6 +232,9 @@ def weekly_stats(
         pct_makes=pct_makes,
         pct_attempts=pct_attempts,
         pct_makes_var=pct_makes_var,
+        pct_sched_mm=pct_sched_mm,
+        pct_sched_ma=pct_sched_ma,
+        pct_sched_aa=pct_sched_aa,
         availability=a,
     )
 

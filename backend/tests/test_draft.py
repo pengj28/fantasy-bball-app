@@ -334,7 +334,9 @@ def test_league_resize_changes_derived_state_without_a_restart(draft):
     draft.record(203999, "Me", 60)
     assert draft.state().team("Me").unfilled == 8
 
-    # 7 is the floor here: settings refuse a roster smaller than the 7 contributors.
+    # Since S3 set contributors = roster_spots, shrinking the roster alone would leave
+    # 9 contributors against 7 spots; `update_settings` pulls it down rather than
+    # rejecting a resize the user would reasonably expect to just work.
     update_settings(roster_spots=7)
     assert draft.state().team("Me").unfilled == 6
 

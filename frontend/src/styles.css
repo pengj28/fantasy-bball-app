@@ -412,3 +412,12 @@ td.clearing { color: var(--dim); }
   padding-left: 8px;
   font-weight: 600;
 }
+
+/* Phase 12 S6: build disagreement, shown as a caveat and never as a price. The mark
+   beside it says WHICH kind of zero a zero is -- see VALUE_NOTES in Board.jsx.
+   Tighter than the other numeric columns on purpose: it is the last column and the
+   board has to clear a 13-inch laptop without a horizontal scrollbar on draft night. */
+.spread { font-variant-numeric: tabular-nums; padding-left: 2px; padding-right: 4px; }
+th.spreadhead { padding-left: 2px; padding-right: 4px; }
+.spread.disagree { color: var(--warn, #c77); font-weight: 600; }
+.note-mark { margin-left: 0.25em; opacity: 0.65; }

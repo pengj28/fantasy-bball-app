@@ -132,7 +132,7 @@ Plus two invariants this build established that the spec states only implicitly:
 | 9 | The open problem | §16.5, §12 | ⬜ diagnosed, not fixed |
 | 10 | **The league added two categories** | §2–§4 amendments | ✅ built — harness not re-run |
 | 11 | Outside review + seven measurements | — | ✅ done — two of its own verdicts withdrawn |
-| 12 | **The remodel** | §12, §16.5 | 🚧 S1–S2 built and gates pass; S3 next |
+| 12 | **The remodel** | §12, §16.5 | 🚧 S1–S4 built; S5 next, and it now owns two withdrawn numbers |
 
 **352 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
 URL, keyboard-driven live entry. Four of the five planned tabs are built; "My Team" stays
@@ -1910,12 +1910,13 @@ output — real, measured at +0.020, and cheap to remove, but not the cause of t
 
 ---
 
-## Phase 12 — The remodel 🚧 **S1–S2 built; S3 next**
+## Phase 12 — The remodel 🚧 **S1–S4 built; S5 next**
 
 *Three further measurements withdrew two of Phase 11's own verdicts, and the result is a
-different and much shorter critical path. S1 and S2 are now implemented and pass their
-gates; everything from S3 onward remains a build order with a falsification test attached
-to each step.*
+different and much shorter critical path. S1–S4 are now implemented. S1, S2 and S3 pass
+their gates; S4's own falsification did not, and the reasoning for keeping the term anyway
+is recorded under S4. S3 also exposed a real defect in S1, written up there. Everything
+from S5 onward remains a build order with a falsification test attached to each step.*
 
 ### M6–M8: the three probes that reordered everything
 
@@ -2135,7 +2136,7 @@ No new costly batch was launched for this implementation checkpoint.
 
 ---
 
-**S3 — Settle the lineup model against the real NBA schedule.**
+**S3 — Settle the lineup model against the real NBA schedule. ✅**
 
 Demoted from Phase 11's P1 by M6 and M7, but still a genuine misreading of the league
 format: 7 active *daily* slots is not "the bottom 2 sit all week", and the current rule
@@ -2163,9 +2164,95 @@ nearer 10%.
 
 *Falsification:* the schedule simulation itself. No model code changes until it reports.
 
+**Built result (2026-09-19).** It reported, and it said "small" without ambiguity.
+
+`backend/scripts/fetch_schedule.py` caches the real 2026-27 slate (30 teams, 156 game
+days, 80 of 82 games published — the 12 unscheduled slots are NBA Cup placeholders,
+uniform at 2 per team, so clustering is unaffected). `backend/scripts/check_lineup.py`
+then deals 4,000 random 9-man rosters out of the 144-player rosterable tier and counts
+what the daily cap actually takes:
+
+| | share |
+|---|---:|
+| daily-cap loss, the real rule | **0.915%** of player-games |
+| value-weighted loss | **0.201%** of roster VOR |
+| current rule (`contributors = 7`) | **4.493%** of roster VOR |
+
+Stable to the third digit across seeds (0.912–0.922% over 4k–12k rosters). The plan asked
+whether the truth was nearer 1% or nearer 10%: it is **0.92%**, about 3× the naive
+binomial 0.3%, so clustering and same-team correlation are both real and both modest.
+
+**The value number is 4.5× smaller than the game number, and that gap is the point.**
+When nine players and seven slots collide you sit the weakest man *available*, so a rule
+that discards games uniformly overstates what the cap takes. Any haircut calibrated on the
+0.92% would over-correct by that factor. **Even with nobody ever injured** (`--healthy`,
+all nine playing all 80 games) it is 3.1% of games but still only 0.595% of value — so the
+verdict does not rest on this season's gp forecast being right.
+
+So: **`contributors = roster_spots`, and no congestion haircut.** 0.2% is an order of
+magnitude below phase 8's SEM of ~0.009; the honest model of a 0.2% effect is zero. κ
+moved 1.0769 → 1.0588 as predicted, and `update_settings` now pulls `contributors` down
+when `roster_spots` shrinks, by the same rule and for the same reason as `team_names` —
+otherwise a mid-draft league resize fails on a setting the user never touched.
+
+Two notes on the measurement itself. Measuring value required **VOR, not the G-score
+aggregate**: a first pass summed `aggregate` and produced *negative* loss shares, because a
+G-score is centred on a reference pool and 66 of the 144 rosterable players carry a
+negative one. And **4.49% is not phase 11's 16.2%** and does not claim to be — that was
+discarded production on imputed rosters, this is discarded VOR on random rosters. Different
+constructions, same verdict.
+
+Free corroboration of a FITTED constant on the way past: the slate gives 3.20 games per
+team-week at 80 of 82 scheduled, and 3.20 × 82/80 = 3.28 = `GAMES_PER_WEEK`, exactly.
+
+### S3 exposed a real defect in S1, and it had to be fixed for S3 to land
+
+Setting `contributors = 9` collapsed the board: walk-away went from a median **+$19.7
+above** market to **−$14.9 below**, only 3 of 145 rows kept a non-zero valuation, and
+`check_bids` failed. A sweep says there is no cliff at `contributors == roster_spots` —
+walk-away − market runs +173, +57, +20, −12.5, −14.9 for contributors 5→9, and
+`roster_spots = 10, contributors = 9` gives +19.9 — so **the board's entire price level
+was a function of how many roster slots the model believed were free.** That is itself
+worth recording: phase 5's "$0 on 57% of lots" was being *masked* by the 7-of-9 discard
+inflating every valuation.
+
+But one number in the collapsed board was impossible: a **free** Tyrese Haliburton scored
+**−0.020**. Buying a top-4 player for nothing cannot hurt a roster that has a slot for
+him. The cause:
+
+> `willingness_to_pay` built the candidate's continuation ONLY by running greedy from
+> scratch over `unfilled - 1` slots. It never considered the other affordable way to carry
+> a new player — take the full continuation you would have run anyway and **evict one
+> body**. Those rosters cost strictly less than a continuation you could already afford,
+> so the frontier was maximising over too small a feasible set.
+
+Measured: `base continuation minus a $2 body, plus free Haliburton` scores **+0.076** at
+$196 of a $200 budget, against the frontier's **−0.020**. Greedy is myopic and
+path-dependent through the per-slot budget split, so a fresh 8-slot run is simply a
+*different* roster from the 9-slot one minus a body — often worse. Under `contributors = 7`
+the lineup discarded the two weakest bodies anyway, so the comparison could not see which
+of them you were carrying and the omission stayed hidden.
+
+Adding the eviction family fixes it, costs ~7s for a full board refresh, and cannot break
+monotonicity: options only ever get *added*, each has a fixed cost, so the feasible set
+stays nested in budget. Result at `contributors = 9`: walk-away − market median −$14.9 →
+**−$6.3**, max −$1.0 → **+$32.2**, Jokic $73 → **$118**, Haliburton $0 → **$70**, and
+`check_bids` passes. The continuation gate still reports **0 of 32** inversions.
+
+One gate needed widening rather than fixing. `check_bids`'s "lineup-inert candidates share
+one continuation value" excluded only *your own projected roster*; a candidate appearing in
+**any** generated completion can be bought instead of stood in, which refunds their market
+price into the budget and is a genuinely different continuation. With the exclusion
+widened, `contributors = 7` passes exactly (51 rows, range width 0). At 8 of 9 the floor
+splits into two exact clusters — that is **M5's selector/evaluator mismatch**, not a
+frontier fault: `top_contributors` selects on `baseline_value` while the objective
+evaluates, so a *stronger* inert candidate is forced to evict a *stronger* body to stay out
+of the lineup. S3 removes it by making the lineup the identity, and the check now states
+that precondition instead of asserting something false.
+
 ---
 
-**S4 — Add the percentage composition variance term.**
+**S4 — Add the percentage composition variance term. ✅ built; its falsification did not pass**
 
 Phase 11 sized the omission at **+10.1% of FG% variance and +17.4% of FT%**, and phase 8
 independently measured the engine overstating roster separation by ~9%
@@ -2195,15 +2282,89 @@ item, not this one; do not try to fix both here.
 *Falsification:* re-fit `resample ≈ β × parametric` over 800 team-scores and require β to
 move toward 1.0. If it does not, the term is right but something else dominates.
 
+**Built result (2026-09-19).** The term is in, and its own falsification did not pass. Both
+halves of that sentence matter.
+
+`variance.py` carries three per-player accumulators per percentage category — `m²V`, `maV`,
+`a²V` on **per-game** rates — and `category_moments` combines them into
+`(S1 − 2P·S2 + P²·S3)/D²`. Additivity, the subtract-and-add swap and the vectorised
+candidate batch all survive untouched; the layout went 24 → 30 columns and nothing else
+changed. Verified directly: the term is **exactly zero** when every player shoots the team
+rate (2.8e-14, clipped), which is the cancellation section 4.5 assumed in general and which
+really does hold in that special case.
+
+**The sizing did not reproduce.** Phase 11 predicted +10.1% of FG% variance and +17.4% of
+FT%. Measured on the real top-9 lineup: **+3.4% and +3.3%**, ranging 0.9–6.2% and 2.7–15.1%
+across random rosters. Roughly a third of the claim.
+
+**And phase 8's β = 0.903 does not reproduce either — it is now ~1.03.**
+`backend/scripts/check_pct_variance.py` fits `resample ≈ β × parametric` over 800
+team-scores, building the before-arm by *zeroing the three new columns* rather than by
+reverting code, so one roster set goes through one code path and the only difference is the
+term under test:
+
+| | β | corr |
+|---|---:|---:|
+| without the S4 term | 1.0316 | 0.9915 |
+| with the S4 term | 1.0345 | 0.9919 |
+
+Stable across seeds and across `contributors` 7 vs 9 (β 1.032–1.043 in every cell), so
+**S3 is not responsible.** The sign has flipped: the parametric scorer now sits slightly
+*narrow*, not 9% wide, and adding variance therefore moves β **away** from 1.0 by 0.003
+while moving correlation **toward** 1.0 by 0.0004 — in 4 runs of 4, both directions
+consistent.
+
+⚠️ **What is NOT established:** whether β moved because the league went to eleven
+categories or because this script deals random partitions where phase 8 used harness
+drafts. That confound is real and this script cannot break it. **S5 owns it.**
+
+**The term stays anyway, and the reasoning is the repo's own.** It is a correct variance
+that was genuinely missing, its derivation is verified, and it improves correlation in
+every run. Deleting correct physics because one calibration statistic moved 0.003 in the
+wrong direction — when that statistic already sat within 4% of 1.0 before the term existed
+— is tuning against noise, which §12 rules out in both directions. So the gate script tests
+what can honestly be gated (the term cancels exactly; it moves the spread by a second-order
+0.25%) and reports β as a **finding** rather than a pass/fail.
+
+**The real casualty is the motivation, not the term.** "The engine overstates roster
+separation by ~9%" was one of the two independent measurements Phase 11 used to argue for
+this work. It is nine-category history and it is now withdrawn pending S5.
+
 ---
 
 **S5 — Re-measure everything at eleven categories.** N ≥ 200 paired, both scorers, after
 S1–S4. Until this runs, `−0.0381`, `57.4%`, `$144`, `+0.535` and `118 of 145` are
 nine-category history and must not be cited as the current state.
 
+**S5 now owns three specific questions that S1–S4 handed it, and it is the only thing that
+can answer any of them.**
+
+1. **Is the post-S3 board better or worse?** S3 changed the price level of the entire board
+   and nothing here validates the direction. At `contributors = 7`: 1 of 145 walk-aways
+   blank, 139 of 145 green, the top nine valued at **$890** against a $200 budget. At
+   `contributors = 9`: **84 of 145** blank, 19 green, top nine at **$588**. The blanks are
+   concentrated where they are cheap — 53 of 62 below $12, 9 of 33 in $25–50, **0 of 12
+   above $50** — so the tier that decides a draft is fully priced and sits near market
+   (Jokić $118 vs $140, SGA $118 vs $117). That is a much better shape than phase 9's "$0
+   on 57% of lots", which was a seat that could not spend its budget on anyone. But 58% is
+   58%, and only a paired run at N ≥ 200 distinguishes "correctly conservative" from
+   "phase 9 again, wearing a different hat".
+2. **Why is β ≈ 1.03 when phase 8 measured 0.903?** Two candidate causes and S4's script
+   separates neither: eleven categories versus nine, and random partitions versus harness
+   drafts. Running the fit on the harness's own finished drafts at eleven categories breaks
+   the confound directly.
+3. **Does the S4 term help or hurt outcomes?** It moved β 0.003 the wrong way and
+   correlation 0.0004 the right way, both far below anything a calibration statistic can
+   settle. The harness measures win rate, which is the quantity that actually matters.
+
+Note the harness's own `sim/scorer.py` now reads `settings.contributors` at 9, so an S5 run
+grades a different lineup rule than every number above it in this file. That is intended —
+S3 changed the model, and the scorer sharing the rule is exactly why the harness could not
+adjudicate it — but it means **S5 is a re-baseline, not a comparison against −0.0381.**
+
 ---
 
-**S6 — The display batch** (cheap, independent, do whenever). Three zeroes that render
+**S6 — The display batch ✅** (cheap, independent, do whenever). Three zeroes that render
 identically and mean different things: `already_there` ("we already assumed you get him" —
 9 rows, and the reason Giannis shows no punt chips), the displacement gate ("he does not
 improve your lineup at any price" — 368 rows), and a cancelled blend ("the builds disagree
@@ -2211,6 +2372,30 @@ violently and the mean is meaningless" — OG Anunoby at −0.00004 against a cr
 of 0.053). Add a `strategy_sensitivity` column, `sqrt(Σ_s w_s (Δ_s − Δ̄)²)`, and **do not
 price it** — Finding 12 already measured what happens when strategy dispersion is turned
 into a premium. Sortable board columns can ride along.
+
+**Built result (2026-09-19).** `marginal_values` already computed both zero *causes* and
+threw them away; it now returns `already_there` and `displaces`, `PuntEnsemble` carries the
+underlying `MarginalResult`, and every board row gains `value_note` and
+`strategy_sensitivity`. At pick 0, of 428 rows:
+
+| note | rows | means |
+|---|---:|---|
+| `no_lineup_gain` | 313 | worse than the weakest body the budget already buys |
+| `None` | 102 | an ordinary value |
+| `already_there` | 9 | in your projected roster; buying him changes nothing |
+| `builds_disagree` | 4 | the mean cancelled, the builds did not agree |
+
+The four are Ryan Kalkbrenner (−0.000208 against a spread of 0.0217), Jalen Suggs
+(+0.000337 / 0.0263), Cameron Johnson and Bobby Portis — rows that read as "nobody" and
+actually mean "this pick decides your build". The board shows a **Spread** column with a
+mark beside it (`=`, `·`, `!`) carrying the reason in its tooltip; `builds_disagree` is the
+only one coloured, because it is the only one where the displayed number is misleading
+rather than merely uninformative.
+
+Note the displacement gate is **313 rows now, not the 368 of M6** — S1's frontier, S3's
+lineup rule and the eviction fix have all moved it. Nothing prices off any of this: the
+thresholds that decide a note live in `pricing/live.py` as presentation constants and
+deliberately not in `constants.py`.
 
 ---
 

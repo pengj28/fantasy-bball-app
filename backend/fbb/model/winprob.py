@@ -44,9 +44,15 @@ class Contributions:
     """Per-player additive weekly quantities, laid out as one matrix.
 
     Column layout, in order: counting means, counting variances, percentage makes,
-    percentage attempts, percentage shooting variances. Keeping them in a single array
-    means building a team is `values[lineup].sum(axis=0)` and swapping a player is a
-    subtract-and-add, both of which vectorise over a whole candidate batch.
+    percentage attempts, percentage shooting variances, then the three schedule-
+    composition accumulators (`m^2 V`, `m a V`, `a^2 V`) per percentage category. Keeping
+    them in a single array means building a team is `values[lineup].sum(axis=0)` and
+    swapping a player is a subtract-and-add, both of which vectorise over a whole
+    candidate batch.
+
+    Every block is a PLAIN SUM over players, including the three added in phase 12's S4.
+    That is the property the whole layer rests on, and it is why a variance term that
+    looks irreducibly team-level costs three columns rather than a rewrite.
     """
 
     #: (n_players, width)
@@ -91,6 +97,9 @@ def contributions(weekly: WeeklyStats) -> Contributions:
                 weekly.pct_makes,
                 weekly.pct_attempts,
                 weekly.pct_makes_var,
+                weekly.pct_sched_mm,
+                weekly.pct_sched_ma,
+                weekly.pct_sched_aa,
             ],
             axis=1,
         ),
@@ -107,8 +116,24 @@ def category_moments(
     Counting categories are already means and variances of a sum. Percentage categories
     are not: the team's figure is a RATIO of sums, `sum(makes)/sum(attempts)`, which is
     exactly why adding a player shifts numerator and denominator together and why the
-    projection schema refuses to store a bare percentage. With attempts held
-    deterministic, `Var(ratio) = Var(sum makes) / (sum attempts)^2`.
+    projection schema refuses to store a bare percentage.
+
+    A percentage carries TWO variances, and phase 12's S4 added the second:
+
+      shooting    `Var(sum makes) / D^2`, with attempts held deterministic. Shooting luck
+                  at a fixed number of attempts.
+      schedule    `(S1 - 2 P S2 + P^2 S3) / D^2`. Which of your shooters happened to play
+                  four games this week and which played two. Zero exactly when every
+                  player shoots the team rate, and largest when they differ most -- which
+                  is why FT% carries more of it than FG%.
+
+    They add because the two mechanisms are independent given the week's game counts.
+
+    NOT MODELLED, and worth naming rather than burying: the same `G_i` drives a player's
+    counting totals, so schedule shocks correlate the percentage categories WITH the
+    counting ones. The Poisson-binomial DP above assumes categories independent, so that
+    dependence is unrepresented here. It is the category-covariance item on phase 12's
+    secondary list, not this one.
     """
     n_c, n_p = layout.n_counting, layout.n_percentage
     counting_mean = totals[..., 0:n_c]
@@ -116,10 +141,20 @@ def category_moments(
     makes = totals[..., 2 * n_c:2 * n_c + n_p]
     attempts = totals[..., 2 * n_c + n_p:2 * n_c + 2 * n_p]
     makes_var = totals[..., 2 * n_c + 2 * n_p:2 * n_c + 3 * n_p]
+    sched_mm = totals[..., 2 * n_c + 3 * n_p:2 * n_c + 4 * n_p]
+    sched_ma = totals[..., 2 * n_c + 4 * n_p:2 * n_c + 5 * n_p]
+    sched_aa = totals[..., 2 * n_c + 5 * n_p:2 * n_c + 6 * n_p]
 
     safe = np.where(attempts > 0, attempts, 1.0)
     pct_mean = np.where(attempts > 0, makes / safe, 0.0)
-    pct_var = np.where(attempts > 0, makes_var / safe**2, 0.0)
+    # Clipped at zero only against float cancellation: the quadratic form is a sum of
+    # squares and cannot be negative in exact arithmetic, but `S1 - 2 P S2 + P^2 S3`
+    # evaluates it in a form that can land a few ulps below zero when every shooter sits
+    # at the team rate -- which is precisely the case it is supposed to send to zero.
+    sched_var = np.maximum(
+        sched_mm - 2.0 * pct_mean * sched_ma + pct_mean**2 * sched_aa, 0.0
+    )
+    pct_var = np.where(attempts > 0, (makes_var + sched_var) / safe**2, 0.0)
 
     return (
         np.concatenate([pct_mean, counting_mean], axis=-1),

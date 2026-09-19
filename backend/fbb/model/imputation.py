@@ -64,7 +64,9 @@ class ProjectedTeam:
     standins: tuple[int, ...]
 
     #: The contributing lineup: top N of the roster by baseline value. Section 5.2 --
-    #: no real starter/bench slot data exists, so the bottom two of a 9-man roster sit.
+    #: no real starter/bench slot data exists. Phase 12's S3 measured the real daily cap
+    #: at 0.2% of roster VOR and set `contributors = roster_spots`, so this is now the
+    #: whole roster; the note below describes the retired 7-of-9 rule.
     #: A consequence worth stating: once a team's top 7 are locked in, an 8th or 9th
     #: player's marginal value is genuinely ~0. That is not a bug.
     lineup: tuple[int, ...]

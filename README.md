@@ -190,8 +190,21 @@ It verifies that fit delta is exactly zero before the first pick, that the infla
 ticker reads 0%, that walk-away is not capped by expected clearing, and that the old
 mechanical `market + $1` max-bid artifact is gone. It also prints the **noise floor of the
 willingness-to-pay curve**, measured on candidates who cannot affect your lineup and whose
-curves must therefore be identical. Phase 12's feasible frontier has collapsed that
-spread to numerical zero.
+curves must therefore be identical. Since Phase 12's S3 made the lineup the whole roster,
+no candidate is lineup-inert and that floor is reported as `n/a` rather than silently
+skipped.
+
+Three more, none of which needs to run on draft day:
+
+```bash
+.venv/bin/python backend/scripts/check_continuation.py   # S1: the frontier is monotone
+.venv/bin/python backend/scripts/check_lineup.py         # S3: what the 7-slot cap costs
+.venv/bin/python backend/scripts/check_pct_variance.py   # S4: the schedule variance term
+```
+
+`check_lineup.py` needs the schedule cache, which is one command and one network call:
+`.venv/bin/python backend/scripts/fetch_schedule.py`. `check_pct_variance.py` needs the
+game-log cache from `fetch_game_logs.py`.
 
 ## Draft day
 
@@ -231,10 +244,25 @@ no reason to be anywhere else while the room is bidding.
 **What to trust on the board, and what not to.** Market price is the stable reference.
 The **walk-away** column is your roster's intrinsic WTP crossing, not an opening bid;
 **expected clear** estimates what the strongest rival may make you pay; **surplus** is the
-difference. Before the first pick, 5 of 145 current curves render as `—`. **A `—` means no
-signal, not "worth nothing"** — use market price for those players. The ⭐ (fits your
-build) and green tint (at least one auction increment of expected surplus) are separate
-signals and stay useful.
+difference. **A `—` means no signal, not "worth nothing"** — use market price for those
+players. The ⭐ (fits your build) and green tint (at least one auction increment of expected
+surplus) are separate signals and stay useful.
+
+Before the first pick, **84 of 145 rows render as `—`**, and where they sit matters more
+than the count: every player above $50 is priced, 9 of 33 are blank in the $25–50 band, and
+53 of 62 are blank below $12. So the blanks are concentrated exactly where a blank costs
+you nothing — pay market for a $2 player — and the expensive tier that actually decides a
+draft is fully priced, near market (Jokić $118 against a $140 market, SGA $118 against
+$117). ⚠️ This changed sharply under Phase 12's S3: at the old `contributors = 7` only 1 of
+145 was blank, but that board also called 139 of 145 players a bargain and valued the top
+nine at $890 against a $200 budget. Neither reading is validated yet; **S5's harness run is
+what adjudicates it.**
+
+The **Spread** column is how much the punt builds disagree about a player, with a mark
+beside it saying which kind of zero a zero is: `=` already in your projected roster, `·`
+does not improve your lineup at any price, `!` the builds disagree and their mean cancelled.
+Only `!` is coloured, because it is the only one where the displayed value misleads. Spread
+is a caveat on the number and is deliberately never priced into it.
 
 ## After the draft
 

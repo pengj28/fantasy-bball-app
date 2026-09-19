@@ -19,6 +19,24 @@ If the candidate already appears in a generated completion, that option is regen
 with the candidate in the real roster. Otherwise the player would be counted twice and
 the apparent value of exactly the most natural stand-in would collapse to zero.
 
+TWO FAMILIES OF OPTION, AND THE SECOND ONE IS NOT OPTIONAL. Building `unfilled - 1` slots
+from scratch is not the only affordable way to carry a new player: you can also take the
+FULL continuation you would otherwise have run and evict one body to clear the roster
+spot. Those rosters are feasible -- they cost strictly less than a continuation you could
+already afford -- so a frontier that leaves them out is maximising over too small a set.
+
+Leaving them out was a real defect and phase 12's S3 exposed it. A free Tyrese Haliburton
+scored -0.020 against the greedy-8 family while `base continuation minus a $2 body, plus
+Haliburton` scored +0.076 at $196 of a $200 budget. Greedy is myopic and path-dependent
+through the per-slot budget split, so a fresh 8-slot run is simply a DIFFERENT roster from
+the 9-slot one minus a body -- often a worse one. Under `contributors = 7` the gap was
+hidden, because the lineup discarded the two weakest bodies anyway and the comparison
+could not see which of them you were carrying; at `contributors = roster_spots` every body
+counts and the omission flipped the sign on most of the board.
+
+Adding options can only RAISE the frontier, and each added option has a fixed cost, so the
+feasible set stays nested in budget and monotonicity survives untouched.
+
 THE OUTPUT IS A WALK-AWAY PRICE, NOT A BIDDING POLICY. Phase 12 removed the opponent
 model's expected clearing price from this number: what somebody else may pay is useful
 auction information, but it cannot lower what the player is worth to your roster.
@@ -66,6 +84,14 @@ class WtpCurves:
     #: Diagnostic only.
     contributes: np.ndarray
 
+    #: Every pool index appearing in any generated completion option. Diagnostic only,
+    #: and it exists because "is this candidate a natural stand-in" is the difference
+    #: between two candidates who are equally lineup-inert: one of them is somebody the
+    #: continuation was going to roster anyway, so buying them refunds a stand-in's
+    #: market price into the budget and the two genuinely differ. A check that treats
+    #: both as interchangeable is asking the wrong question.
+    standin_pool: frozenset[int] = frozenset()
+
 def willingness_to_pay(
     board,
     state: DraftState,
@@ -107,6 +133,7 @@ def willingness_to_pay(
             crossing=np.zeros(len(candidates)),
             feasibility_cap=max(cap, 0.0),
             contributes=np.zeros(len(candidates), dtype=bool),
+            standin_pool=frozenset(),
         )
 
     prices = np.linspace(0.0, cap, grid_points)
@@ -129,6 +156,19 @@ def willingness_to_pay(
         budgets=budgets,
         pool=pool,
         objective=objective,
+    )
+    # The eviction family: full continuations, one body of which the candidate replaces.
+    full = completion_options(
+        board,
+        real=real,
+        unfilled=me.unfilled,
+        budgets=budgets,
+        pool=pool,
+        objective=objective,
+    )
+    price = board.market_price
+    standin_pool = frozenset(
+        int(i) for option in (*shared, *full) for i in option.standins
     )
     replacements = {
         (option, candidate): replacement
@@ -174,6 +214,23 @@ def willingness_to_pay(
             totals.append(layout.totals(lineup))
             costs.append(cost)
 
+        # Evict one body from each full continuation and put the candidate in its place.
+        # When the candidate IS one of the bodies, the only sound eviction is that body:
+        # you are buying them outright instead of standing them in, and evicting anyone
+        # else would count them twice.
+        for option in full:
+            bodies = option.standins
+            evictable = ((int(candidate),) if candidate in bodies else bodies)
+            for body in evictable:
+                standins = tuple(i for i in bodies if i != body)
+                roster = (*real, int(candidate), *standins)
+                lineup = top_contributors(
+                    roster, baseline, get_settings().contributors
+                )
+                contribution.append(candidate in lineup)
+                totals.append(layout.totals(lineup))
+                costs.append(option.cost - float(price[body]))
+
         start = len(all_totals)
         all_totals.extend(totals)
         spans.append(slice(start, len(all_totals)))
@@ -211,6 +268,7 @@ def willingness_to_pay(
         crossing=crossing,
         feasibility_cap=cap,
         contributes=contributes,
+        standin_pool=standin_pool,
     )
 
 

@@ -14,9 +14,15 @@ worth stating up front is that `live == baseline` at pick 0, so fit delta starts
 exactly 0 and grows only as real picks differentiate you.
 
 WHAT "ADDING C" MEANS. The roster is already full at 9 (real picks plus stand-ins), and
-only the top 7 contribute. So buying C means C joins and the weakest current contributor
-drops out of the lineup: C's value is what they add OVER THE STAND-IN THEY DISPLACE, not
-over nothing. If C would not crack the top 7, their marginal value is legitimately ~0.
+only `settings.contributors` contribute. So buying C means C joins and the weakest current
+contributor drops out of the lineup: C's value is what they add OVER THE STAND-IN THEY
+DISPLACE, not over nothing. If C would not crack the lineup, their marginal value is
+legitimately ~0.
+
+Since phase 12's S3 set `contributors = roster_spots`, the lineup is now the whole roster
+and there is no "would not crack it" case: C always displaces the weakest body. The
+displacement gate that zeroed 368 of 428 candidates was a consequence of the old 7-of-9
+rule, not of this reasoning.
 
 THE ONE CHEAP TRICK. Per-`(team, candidate)` lineup stats and every Phi evaluation are
 independent of which categories a strategy punts -- only the post-Phi mask and the DP
@@ -26,7 +32,7 @@ this reason.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Sequence
 
@@ -57,6 +63,18 @@ class MarginalResult:
 
     #: Which categories each strategy concedes.
     excluded: tuple[tuple[str, ...], ...]
+
+    #: (n_candidates,) WHY a marginal is zero, which the number itself cannot say.
+    #: `already_there` is "we already assumed you get him -- the projected lineup is
+    #: identical either way"; `displaces` False is "he does not improve your lineup at
+    #: any price". They render identically as 0.00 and mean completely different things,
+    #: which is phase 12's S6. Both are diagnostics: nothing prices off them.
+    already_there: np.ndarray = field(
+        default_factory=lambda: np.zeros(0, dtype=bool)
+    )
+    displaces: np.ndarray = field(
+        default_factory=lambda: np.zeros(0, dtype=bool)
+    )
 
     def for_strategy(self, index: int = 0) -> np.ndarray:
         return self.values[index]
@@ -139,6 +157,8 @@ def marginal_values(
             values=np.zeros((len(masks), len(candidates))),
             base_objective=np.zeros(len(masks)),
             excluded=tuple(tuple(e) for e in excluded),
+            already_there=np.zeros(len(candidates), dtype=bool),
+            displaces=np.zeros(len(candidates), dtype=bool),
         )
 
     me = projection.teams[team]
@@ -153,7 +173,7 @@ def marginal_values(
     # -- candidate lineups ----------------------------------------------------
     # Only the weakest current contributor can be displaced, and only by a candidate who
     # out-values them. Everyone else leaves the lineup untouched, which is the correct
-    # answer rather than an approximation: a player who cannot crack the top 7 adds
+    # answer rather than an approximation: a player who cannot crack the lineup adds
     # nothing to a weekly total.
     weakest = min(me.lineup, key=lambda i: (baseline[i], i)) if me.lineup else None
     candidate_idx = np.asarray(candidates, dtype=int)
@@ -204,6 +224,8 @@ def marginal_values(
         values=values,
         base_objective=base_objective,
         excluded=tuple(tuple(e) for e in excluded),
+        already_there=already_there,
+        displaces=displaces,
     )
 
 

@@ -46,7 +46,7 @@ should answer it:
     that resolves to a minimum-bid player -- which is a fair model of the waiver wire,
     and is stated on screen rather than left as a silent assumption.
   * The side that ends up OVER the roster limit keeps everyone, and a warning says so.
-    The extra body changes almost nothing on purpose: only the top seven contribute to a
+    The extra body changes almost nothing on purpose: only `settings.contributors` contribute to a
     weekly total, so a tenth man is worth ~0 by construction, exactly as `imputation.py`
     says of a ninth.
 
