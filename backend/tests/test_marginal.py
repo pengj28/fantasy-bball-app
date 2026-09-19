@@ -14,7 +14,8 @@ import pytest
 from backend.fbb.league.events import DraftLog
 from backend.fbb.league.state import Draft, DraftError, derive
 from backend.fbb.model.imputation import (
-    opponent_weights, project_rosters,
+    Projection, available_pool, completion_objective, completion_options,
+    opponent_weights, project_rosters, project_team, top_contributors,
 )
 from backend.fbb.model.marginal import (
     fit_delta, marginal_values, neutral_projection, undrafted_candidates,
@@ -215,6 +216,66 @@ def test_imputation_steers_toward_legal_position_coverage(board):
                       for i in projection.teams["Me"].roster])
     assert state.satisfied, f"uncovered: {state.uncovered}"
     assert not state.over_center_cap
+
+
+def test_completion_optimises_the_threshold_objective_not_price_similarity(board):
+    """Phase 12 S1: every team leaves the price-matched bootstrap behind together."""
+    state = derive(())
+    pool = available_pool(board, state)
+    settings = get_settings()
+    reference_team = project_team(
+        board,
+        name="reference",
+        real=(),
+        unfilled=settings.roster_spots,
+        budget_remaining=settings.budget,
+        pool=pool,
+    )
+    reference = Projection(teams={
+        name: reference_team for name in settings.team_names
+    })
+    objective = completion_objective(board, reference.opponents_of(settings.my_team))
+    completed = project_rosters(board, state).teams[settings.my_team]
+
+    old = objective.layout.totals(reference_team.lineup)
+    new = objective.layout.totals(completed.lineup)
+    assert objective.score(new)[0] > objective.score(old)[0] + 0.05
+
+
+def test_completion_options_are_real_affordable_rosters(board):
+    """The monotone frontier may reuse a cheaper option only because it truly fits."""
+    state = derive(())
+    pool = available_pool(board, state)
+    projection = project_rosters(board, state)
+    settings = get_settings()
+    objective = completion_objective(
+        board, projection.opponents_of(settings.my_team)
+    )
+    budgets = (40.0, 100.0, 200.0)
+    options = completion_options(
+        board,
+        real=(),
+        unfilled=settings.roster_spots,
+        budgets=budgets,
+        pool=pool,
+        objective=objective,
+    )
+
+    assert options
+    assert all(option.cost <= option.budget + 1e-12 for option in options)
+    values = np.array([
+        objective.score(objective.layout.totals(top_contributors(
+            option.standins,
+            board.scored.baseline_value,
+            settings.contributors,
+        )))[0]
+        for option in options
+    ])
+    frontier = [
+        values[np.array([option.cost <= budget for option in options])].max()
+        for budget in budgets
+    ]
+    assert frontier == sorted(frontier)
 
 
 def test_the_contributing_lineup_is_the_top_seven(board):

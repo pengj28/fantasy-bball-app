@@ -179,10 +179,6 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
             "temperature": live.ensemble.temperature,
             "leading_strategy": live.leader(),
             "feasibility_cap": live.curves.feasibility_cap,
-            # Phase 5's finding, surfaced rather than hidden: when most curves are not
-            # already non-increasing, individual max bids are being read off a noisy
-            # sample and the UI should say so.
-            "wtp_non_monotone": live.curves.non_monotone,
             "wtp_curves": len(live.curves.candidates),
             # How many walk-away prices collapsed to nothing. NOT the same claim as
             # "worth $0": the curve is already at or below zero at a price of $0, so the

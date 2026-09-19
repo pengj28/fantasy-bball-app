@@ -643,25 +643,24 @@ slots behind this one**. Buying a player at $100 leaves a different roster than 
 same player at $60, so worth-to-you is a *declining curve in price* and "max bid" is not a
 scaled valuation — it is a crossing point.
 
-The curve is affordable to compute only because imputation is per-team independent: each
-trial price re-imputes **only your team** at `budget − P`, holding every opponent at their
-current projected roster. That answers "what is C worth to my budget", which is the
-question, rather than re-equilibrating the entire board, which is not.
+The curve is affordable because imputation is per-team independent. Opponents stay at
+their current projected rosters while the engine generates your completion options **once
+per budget point**, independent of the candidate. For candidate C at price P it evaluates
+every generated completion whose actual frozen-price cost fits `budget − P` and takes the
+best. If C already appears in an option, one best affordable replacement is swapped in.
 
-**Do not bisect this curve.** The trend is non-increasing but each sample re-picks a
-*specific real undrafted player* as a stand-in. A small price change can cross a value-tier
-boundary, swap in a different real player, and that player's own quirks (e.g. a low-GP star
-whose live marginal is negative despite a high static baseline) make win probability *hop*
-independently of price. Bisection trusts monotonicity at every step, locks onto one bad
-sample, and returns $0 for an obviously valuable player — caught live on Embiid. So:
+That construction supplies monotonicity rather than fitting it afterwards:
 
-1. a **fixed 9-point grid** from $0 to the feasibility cap (`GRID_POINTS = 9`, a named knob
-   and the top-ranked suspect for the open problem);
-2. an **isotonic (PAVA) fit** onto the non-increasing cone — the L2 projection, not a
-   running minimum, because a running minimum throws away every sample after a bad one
-   whereas PAVA averages a hop with its neighbours and keeps the level;
-3. **linear interpolation** for the crossing, with three honest cases: already ≤ 0 at $0 →
-   walk away; still positive at the cap → the cap is the answer; otherwise interpolate.
+1. generate objective-greedy completions on the fixed 9-point budget grid;
+2. at each budget take the maximum over every generated roster that is actually
+   affordable there;
+3. linearly interpolate the zero crossing.
+
+Any roster affordable at B is affordable above B, so each larger budget's feasible set
+contains the smaller one's. The raw curves are therefore non-increasing by construction.
+Phase 12 retired the isotonic/PAVA layer and its non-monotonicity warning; the grid now
+generates candidate-independent roster options rather than repeatedly sampling a noisy
+price-matched rule.
 
 The grid is the same for every candidate, which is not an approximation — the feasibility
 cap depends on your budget and unfilled slots, never on who you're bidding on.
@@ -681,11 +680,10 @@ The opponent ceiling is applied **here, separately**, rather than being mixed in
 curve, because it is a fact about the *room* rather than about your valuation — and
 because mixing it in would hide where the `+$1` artifact comes from.
 
-**Cost management:** the WTP lookahead costs ~9 re-imputations per player, so it is run
-only over the rosterable tier (VOR > 0, ~145 of ~430). Sub-replacement rows report
-`max_bid = None`, which is honest — their walk-away price is $1 by definition of being
-priced at the floor, and pretending to have run a lookahead on them would be a lie about
-where the number came from.
+**Cost management:** the main continuation search costs ~9 completions per refresh, not
+~9 per player. Candidate rows are vector additions followed by one batched objective
+evaluation; only candidates already present in an option need a one-body replacement.
+The lookahead remains restricted to the rosterable tier (VOR > 0, ~145 of ~430).
 
 **The output is a walk-away price, not a bidding policy.** A seat that literally bids its
 max-bid output loses nearly every contested lot, because the opponent ceiling caps you at
@@ -708,9 +706,10 @@ A purchase appends one event. Then, in order:
 2. **Live exchange rate** re-solves: remaining budget shrinks by the price paid, unfilled
    slots by 1, remaining positive VOR by that player's VOR. Every `market_price` on the
    board moves. The inflation ticker is the ratio to the frozen rate.
-3. **All 16 rosters are re-imputed.** The drafted player leaves the available pool, so
-   every team that had him as a stand-in gets a different one; the buying team's budget
-   target for each remaining slot drops; position guidance updates.
+3. **All 16 rosters are re-imputed.** A price-matched reference room is built first, then
+   every team is completed objective-greedily against that same frozen room in one
+   simultaneous pass. Freezing the reference avoids an order-dependent best-response
+   loop while changing the completion rule for every team together.
 4. **Opponent strengths** change → **opponent weights** (softmax over z-scored strengths)
    re-sharpen. Early this is near-flat by itself; it sharpens as rosters differentiate.
 5. **Category win probabilities** for you vs each opponent are recomputed from the new
@@ -793,7 +792,9 @@ a genuinely bad roster".
 curves are not already non-increasing, and **118 of 145** max bids collapse to $0.
 **(Stale — that is a nine-category measurement. The live eleven-category board reports 11
 of 145 today. Every figure in this section predates Phase 10 and must be re-measured
-before it is acted on; see Phase 11 in `PLAN.md`.)** Over
+before it is acted on; see Phase 12 in `PLAN.md`. S1 has now removed this mechanism: the
+implemented frontier reports 0/145 inversions and the genuinely lineup-inert noise floor
+is one exact value across 69 rows.)** Over
 19,785 real bids in the harness, the crossing is $0 on **57.4%** of lots priced above the
 floor. A seat that bids nothing on more than half the lots cannot spend a budget — and
 spend is the strongest correlate of the result: **the engine spends $144 of $200**, and
@@ -909,39 +910,32 @@ These are asserted by the test suite and each one encodes a bug that already hap
 
 ---
 
-> **This section has been superseded in part.** An external review plus four
-> measurements (Phase 11 in `docs/PLAN.md`) reordered the priorities and overturned two
-> of the diagnoses above. Read that section before acting on this one.
+> **This section has been superseded.** Phase 11 reordered the priorities and Phase 12
+> identified and replaced the completion rule. Read Phase 12 in `docs/PLAN.md` before
+> treating these as open questions.
 
 ## 18. What a second opinion would be most useful on
 
 Ranked by how much is at stake, and phrased so that "the current design is right" is an
 acceptable answer.
 
-1. **The WTP curve.** It is the number on screen and it collapses on 57% of lots. Is the
-   right fix a denser/adaptive grid, a smoothed (non-discrete) stand-in, a control-variate
-   that removes the selection-slack asymmetry, or abandoning the price-sweep formulation
-   for something else entirely? Note the two traced mechanisms are **not** the same fix.
-2. **The selection-slack asymmetry specifically.** Base fills 9 and discards 2; a priced
-   alternative fills 8 and discards 1. Is there a clean way to make the comparison
-   slot-count-symmetric without giving up the "displace the weakest contributor" model?
-3. **The opponent ceiling.** Dropping it is worth ~0.02 of win rate in self-play, but the
+1. **The opponent ceiling.** Dropping it is worth ~0.02 of win rate in self-play, but the
    harness's bots overpay for stars by 1.41× early, so part of that gain may be the
    simulated market being hot. How would you separate those two readings?
-4. **The linear G-score aggregate as the seed.** It over-charges extreme single-category
+2. **The linear G-score aggregate as the seed.** It over-charges extreme single-category
    weakness (Giannis, −3.70 in a category with 0.45 of spread) because a linear sum can
    lose a category unboundedly while the threshold objective cannot lose it more than once.
    Is there a bounded aggregate that preserves Rosenof's linearity theorem, or is the punt
    ensemble the right and only remedy?
-5. **Category independence in the Poisson-binomial DP.** PTS/FGMI at −0.94 and TO/FGMI at
+3. **Category independence in the Poisson-binomial DP.** PTS/FGMI at −0.94 and TO/FGMI at
    +0.811 mean the 11 Bernoullis are far from independent. Worth a Gaussian-copula or
    factor-structure DP, or is the measured ~±0.02–0.03 too small to justify it?
-6. **The punt temperature anneal.** Both endpoints (3.0 → 0.4, linear in fill fraction) are
+4. **The punt temperature anneal.** Both endpoints (3.0 → 0.4, linear in fill fraction) are
    admitted guesses, and Finding 12 shows the temperature is doing the work option value
    would otherwise require. Is there a principled way to set it — and should the anneal be
    in fill fraction or in something like the entropy of the viability distribution?
-7. **Whether the board should sort by live personal value rather than static baseline.**
-8. **Displaying a cancelled blend.** A specialist whose builds disagree (blend −0.00004,
+5. **Whether the board should sort by live personal value rather than static baseline.**
+6. **Displaying a cancelled blend.** A specialist whose builds disagree (blend −0.00004,
    cross-build sd 0.053) currently reads as "worthless". What is the right scalar, or pair
    of scalars, to show instead — and should the *price* use something other than the mean
    in that case, given that `max_s Δ` has already been measured and rejected?

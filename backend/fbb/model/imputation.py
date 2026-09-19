@@ -20,24 +20,35 @@ identity is the phase checkpoint, and it is why the neutral baseline state in
 
 THE STAND-IN IS A REAL UNDRAFTED PLAYER, not a synthetic average stat line. Reusing a
 real player's category profile is simpler than inventing one, and it gets replaced by
-real picks as the draft proceeds. It is a statistical "what a player at this price looks
-like", NOT a reservation -- imputation is per-team independent and two teams may impute
-the same player. That independence is what makes re-imputing a single team cheap, which
-the willingness-to-pay lookahead in phase 5 depends on.
+real picks as the draft proceeds. It is a statistical continuation, NOT a reservation --
+imputation is per-team independent and two teams may impute the same player.
+
+PHASE 12 CHANGED HOW THE CONTINUATION IS CHOSEN. Matching each slot to a similarly
+priced player produced rosters that were both badly suboptimal and non-monotone in
+budget. Every team is now completed greedily on the threshold objective against one
+FROZEN, price-matched reference room. Freezing the reference before refitting all teams
+is deliberate: it changes every team in one simultaneous pass, preserves pick-zero
+symmetry, and avoids inventing an order-dependent best-response loop.
 """
 from __future__ import annotations
 
 import bisect
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Mapping, Sequence
 
 import numpy as np
 
-from ..constants import TOP_TEAM_WEIGHT_BETA
+from ..constants import END_STATE_AFFORDABILITY_TOLERANCE, TOP_TEAM_WEIGHT_BETA
 from ..league.positions import slot_guidance
 from ..league.state import DraftState
 from ..settings import get_settings
 from .numerics import safe_zscore, softmax
+from .variance import player_availability, weekly_stats
+from .winprob import (
+    Contributions, category_moments, category_win_probability, contributions,
+    matchup_win_probability, negated_mask,
+)
 
 
 @dataclass(frozen=True)
@@ -79,14 +90,58 @@ class Projection:
 class AvailablePool:
     """Undrafted players, sorted ascending by FROZEN price, for the bisect search.
 
-    Built once per draft state and handed to every `project_team` call. The
-    willingness-to-pay lookahead re-imputes one team ~1,300 times per refresh (a
-    candidate x price grid), and re-sorting the pool inside each of those would be the
-    whole cost of the phase.
+    Built once per draft state and shared by the price-matched bootstrap, every team's
+    objective completion, and the candidate-independent WTP frontier.
     """
 
     indices: tuple[int, ...]
     prices: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class CompletionObjective:
+    """The fixed room a continuation roster is optimised against.
+
+    Opponent moments and weights are frozen before a team's stand-ins are replaced.
+    That makes the completion a one-step simultaneous best response rather than a
+    sequential process whose answer depends on which team happened to be updated first.
+    """
+
+    layout: Contributions
+    opponent_mu: np.ndarray
+    opponent_var: np.ndarray
+    opponent_weight: np.ndarray
+    masks: tuple[np.ndarray | None, ...]
+    strategy_weight: np.ndarray
+    negated: np.ndarray
+
+    def score(self, totals: np.ndarray) -> np.ndarray:
+        """Objective for one or more additive team-total rows."""
+        totals = np.atleast_2d(totals)
+        if self.opponent_mu.shape[0] == 0:
+            return np.zeros(totals.shape[0])
+
+        mu, var = category_moments(totals, self.layout)
+        p = category_win_probability(
+            mu[:, None, :], var[:, None, :],
+            self.opponent_mu[None, :, :], self.opponent_var[None, :, :],
+            self.negated,
+        )
+        result = np.zeros(totals.shape[0])
+        for weight, mask in zip(self.strategy_weight, self.masks):
+            result += weight * (
+                matchup_win_probability(p, mask) @ self.opponent_weight
+            )
+        return result
+
+
+@dataclass(frozen=True)
+class CompletionOption:
+    """One generated continuation and the frozen-price budget it actually uses."""
+
+    budget: float
+    standins: tuple[int, ...]
+    cost: float
 
 
 def available_pool(board, state: DraftState) -> AvailablePool:
@@ -102,6 +157,191 @@ def available_pool(board, state: DraftState) -> AvailablePool:
     )
 
 
+def live_contributions(board) -> Contributions:
+    """Per-player weekly contributions at real projected availability."""
+    return _cached_contributions(board)
+
+
+@lru_cache(maxsize=4)
+def _cached_contributions(board) -> Contributions:
+    players = board.pool.players
+    weekly = weekly_stats(
+        players,
+        availability=player_availability(players),
+        counting_categories=board.scored.weekly.counting_categories,
+        percentage_categories=board.scored.weekly.percentage_categories,
+    )
+    return contributions(weekly)
+
+
+def completion_objective(
+    board,
+    opponents: Sequence[ProjectedTeam],
+    *,
+    excluded: Sequence[Sequence[str]] = ((),),
+    blend: np.ndarray | None = None,
+) -> CompletionObjective:
+    """Build the threshold objective used to choose continuation players."""
+    layout = live_contributions(board)
+    categories = set(layout.categories)
+    masks: list[np.ndarray | None] = []
+    for group in excluded:
+        unknown = set(group) - categories
+        if unknown:
+            raise ValueError(
+                f"unknown category/categories to exclude: {sorted(unknown)}; "
+                f"active categories are {list(layout.categories)}"
+            )
+        masks.append(
+            None if not group
+            else np.array([c in set(group) for c in layout.categories], dtype=bool)
+        )
+
+    if blend is None:
+        strategy_weight = np.ones(len(masks))
+    else:
+        strategy_weight = np.asarray(blend, dtype=float)
+        if strategy_weight.shape != (len(masks),):
+            raise ValueError(
+                f"blend has {strategy_weight.shape} weights for {len(masks)} "
+                "exclusion sets"
+            )
+
+    if opponents:
+        totals = np.stack([layout.totals(team.lineup) for team in opponents])
+        opponent_mu, opponent_var = category_moments(totals, layout)
+        weights = opponent_weights(np.array([team.strength for team in opponents]))
+    else:
+        n_categories = len(layout.categories)
+        opponent_mu = np.zeros((0, n_categories))
+        opponent_var = np.zeros((0, n_categories))
+        weights = np.zeros(0)
+
+    return CompletionObjective(
+        layout=layout,
+        opponent_mu=opponent_mu,
+        opponent_var=opponent_var,
+        opponent_weight=weights,
+        masks=tuple(masks),
+        strategy_weight=strategy_weight,
+        negated=negated_mask(layout.categories),
+    )
+
+
+def completion_options(
+    board,
+    *,
+    real: Sequence[int],
+    unfilled: int,
+    budgets: Sequence[float],
+    pool: AvailablePool,
+    objective: CompletionObjective,
+) -> tuple[CompletionOption, ...]:
+    """Generate one affordable objective-greedy completion per budget.
+
+    These are options, not a fitted value curve. A caller obtains a monotone frontier by
+    maximising its objective over every option whose actual cost is within the budget.
+    As budget grows that feasible set can only expand, which is the Phase 12 guarantee.
+    """
+    price = board.market_price
+    options: list[CompletionOption] = []
+    seen: set[tuple[int, ...]] = set()
+    for budget in sorted(set(float(value) for value in budgets)):
+        standins = _objective_impute_slots(
+            real=real,
+            unfilled=unfilled,
+            budget_remaining=budget,
+            min_bid=get_settings().min_bid,
+            players=board.pool.players,
+            baseline=board.scored.baseline_value,
+            price=price,
+            available=pool.indices,
+            objective=objective,
+        )
+        if standins in seen:
+            continue
+        seen.add(standins)
+        options.append(CompletionOption(
+            budget=budget,
+            standins=standins,
+            cost=float(price[list(standins)].sum()) if standins else 0.0,
+        ))
+    return tuple(options)
+
+
+def replacements_for_completion(
+    board,
+    *,
+    real: Sequence[int],
+    option: CompletionOption,
+    candidates: Sequence[int],
+    pool: AvailablePool,
+    objective: CompletionObjective,
+) -> dict[int, CompletionOption]:
+    """Best one-body swap for each candidate present in a shared completion.
+
+    Regenerating the whole greedy path for every collision restores correctness but
+    destroys the frontier's main speed advantage. Only one body is missing, so choose
+    the best affordable final body against the actual candidate roster. All collisions
+    for one completion share one vectorised objective call.
+    """
+    price = board.market_price
+    relevant = set(candidates) & set(option.standins)
+    if not relevant:
+        return {}
+
+    all_totals: list[np.ndarray] = []
+    rows: list[tuple[int, tuple[int, ...], float, list[int], slice]] = []
+    for candidate in relevant:
+        remaining = tuple(i for i in option.standins if i != candidate)
+        spent = float(price[list(remaining)].sum()) if remaining else 0.0
+        budget_left = option.budget - spent
+        taken = set(real) | set(remaining) | {candidate}
+        roster = (*real, candidate, *remaining)
+        guidance = slot_guidance(
+            [board.pool.players[i].positions for i in roster], 1
+        )
+        affordable = [
+            int(i) for i in pool.indices
+            if i not in taken and price[i] <= budget_left + 1e-12
+        ]
+        usable = [
+            i for i in affordable
+            if guidance.accepts(board.pool.players[i].positions)
+        ]
+        choices = usable or affordable
+        if not choices:
+            continue
+        start = len(all_totals)
+        all_totals.extend(_candidate_lineup_totals(
+            roster,
+            choices,
+            board.scored.baseline_value,
+            get_settings().contributors,
+            objective.layout,
+        ))
+        rows.append((
+            candidate,
+            remaining,
+            spent,
+            choices,
+            slice(start, len(all_totals)),
+        ))
+
+    if not all_totals:
+        return {}
+    scores = objective.score(np.stack(all_totals))
+    result: dict[int, CompletionOption] = {}
+    for candidate, remaining, spent, choices, span in rows:
+        pick = choices[int(np.argmax(scores[span]))]
+        result[candidate] = CompletionOption(
+            budget=option.budget,
+            standins=(*remaining, pick),
+            cost=spent + float(price[pick]),
+        )
+    return result
+
+
 def project_team(
     board,
     *,
@@ -110,30 +350,38 @@ def project_team(
     unfilled: int,
     budget_remaining: float,
     pool: AvailablePool,
+    objective: CompletionObjective | None = None,
 ) -> ProjectedTeam:
-    """Complete ONE team's roster. The unit of work; `project_rosters` is a loop.
+    """Complete one team's roster against a frozen room objective.
 
-    Exposed because imputation is per-team independent, which is what lets the
-    willingness-to-pay curve ask "what would my roster look like if I bought C at $P"
-    by re-imputing a single team at `budget - P` while every opponent stays put. That
-    independence is stated in this module's docstring as a property of the design; this
-    function is where phase 5 spends it.
+    `objective=None` is the price-matched bootstrap used only to construct the frozen
+    reference room. Ordinary callers pass an objective built from that reference.
 
     `real` is taken as given, so a caller can hand in "my actual picks plus the
-    candidate". Anyone in `real` is automatically excluded from being drawn as their own
-    stand-in, because `_impute_slots` treats the existing roster as taken.
+    candidate". Anyone in `real` is automatically excluded from being drawn twice.
     """
     settings = get_settings()
-    standins = _impute_slots(
-        real=real,
-        unfilled=unfilled,
-        budget_remaining=budget_remaining,
-        min_bid=settings.min_bid,
-        players=board.pool.players,
-        price=board.market_price,
-        available=pool.indices,
-        available_prices=pool.prices,
-    )
+    if objective is None:
+        standins = _impute_slots(
+            real=real,
+            unfilled=unfilled,
+            budget_remaining=budget_remaining,
+            min_bid=settings.min_bid,
+            players=board.pool.players,
+            price=board.market_price,
+            available=pool.indices,
+            available_prices=pool.prices,
+        )
+    else:
+        options = completion_options(
+            board,
+            real=real,
+            unfilled=unfilled,
+            budgets=(budget_remaining,),
+            pool=pool,
+            objective=objective,
+        )
+        standins = options[0].standins if options else ()
     baseline = board.scored.baseline_value
     full = tuple(real) + standins
     return ProjectedTeam(
@@ -146,10 +394,60 @@ def project_team(
 
 
 def project_rosters(board, state: DraftState) -> Projection:
-    """Fill every team's empty slots with budget-appropriate real undrafted players."""
-    index_by_id = board.scored.index_by_id()
-    pool = available_pool(board, state)
+    """Complete every team in one simultaneous objective-greedy refit.
 
+    First build the old price-matched room as a reference. Then optimise every team's
+    continuation against that same frozen room. Updating the reference after each team
+    would make the result depend on league ordering; iterating to a best-response fixed
+    point has no convergence guarantee and would be a different model.
+    """
+    pool = available_pool(board, state)
+    reference = price_matched_projection(board, state, pool=pool)
+
+    teams: dict[str, ProjectedTeam] = {}
+    completed: dict[tuple, ProjectedTeam] = {}
+    for name, roster in state.teams.items():
+        real = reference.teams[name].real
+        unfilled = roster.unfilled
+        budget = roster.budget_remaining
+        opponents = reference.opponents_of(name)
+        # Empty teams are identical early in a draft. Keying by the actual reference
+        # rows preserves exact semantics while avoiding fifteen repeated greedy solves.
+        key = (
+            real,
+            unfilled,
+            float(budget),
+            tuple((team.lineup, team.strength) for team in opponents),
+        )
+        projected = completed.get(key)
+        if projected is None:
+            objective = completion_objective(board, opponents)
+            projected = project_team(
+                board,
+                name=name,
+                real=real,
+                unfilled=unfilled,
+                budget_remaining=budget,
+                pool=pool,
+                objective=objective,
+            )
+            completed[key] = projected
+        teams[name] = ProjectedTeam(
+            name=name,
+            real=projected.real,
+            standins=projected.standins,
+            lineup=projected.lineup,
+            strength=projected.strength,
+        )
+    return Projection(teams=teams)
+
+
+def price_matched_projection(
+    board, state: DraftState, *, pool: AvailablePool | None = None
+) -> Projection:
+    """The retired completion rule, retained only as the simultaneous refit reference."""
+    index_by_id = board.scored.index_by_id()
+    pool = pool if pool is not None else available_pool(board, state)
     teams: dict[str, ProjectedTeam] = {}
     for name, roster in state.teams.items():
         real = tuple(
@@ -216,6 +514,83 @@ def _impute_slots(
         budget_left = max(0.0, budget_left - float(price[pick]))
 
     return tuple(chosen)
+
+
+def _objective_impute_slots(
+    *,
+    real: Sequence[int],
+    unfilled: int,
+    budget_remaining: float,
+    min_bid: int,
+    players,
+    baseline: np.ndarray,
+    price: np.ndarray,
+    available: Sequence[int],
+    objective: CompletionObjective,
+) -> tuple[int, ...]:
+    """Greedily fill slots by the real threshold objective, under an exact budget.
+
+    The 1.15 affordability tolerance remains the frozen search heuristic, but it is
+    clipped by the actual feasible spend after reserving minimum bids. That second cap
+    is what makes every returned completion genuinely reusable at any larger budget.
+    """
+    taken = set(real)
+    chosen: list[int] = []
+    budget_left = float(budget_remaining)
+    contributors = get_settings().contributors
+
+    for slot in range(max(unfilled, 0)):
+        slots_left = unfilled - slot
+        reserved = min_bid * (slots_left - 1)
+        max_affordable = budget_left - reserved
+        if max_affordable < min_bid:
+            break
+        target = max(float(min_bid), max_affordable / slots_left)
+        ceiling = min(max_affordable, target * END_STATE_AFFORDABILITY_TOLERANCE)
+
+        roster = (*real, *chosen)
+        guidance = slot_guidance(
+            [players[i].positions for i in roster], slots_left
+        )
+        affordable = [
+            int(i) for i in available
+            if i not in taken and price[i] <= ceiling + 1e-12
+        ]
+        if not affordable:
+            break
+
+        usable = [i for i in affordable if guidance.accepts(players[i].positions)]
+        candidates = usable or affordable
+        totals = _candidate_lineup_totals(
+            roster, candidates, baseline, contributors, objective.layout
+        )
+        scores = objective.score(totals)
+        pick = candidates[int(np.argmax(scores))]
+        chosen.append(pick)
+        taken.add(pick)
+        budget_left -= float(price[pick])
+
+    return tuple(chosen)
+
+
+def _candidate_lineup_totals(
+    roster: Sequence[int],
+    candidates: Sequence[int],
+    baseline: np.ndarray,
+    contributors: int,
+    layout: Contributions,
+) -> np.ndarray:
+    """Lineup totals after adding each candidate to `roster`."""
+    lineup = top_contributors(roster, baseline, contributors)
+    base = layout.totals(lineup)
+    candidate_idx = np.asarray(candidates, dtype=int)
+    if len(lineup) < contributors:
+        return base[None, :] + layout.values[candidate_idx]
+
+    weakest = min(lineup, key=lambda i: (baseline[i], i))
+    displaces = baseline[candidate_idx] > baseline[weakest]
+    delta = layout.values[candidate_idx] - layout.values[weakest]
+    return base[None, :] + np.where(displaces[:, None], delta, 0.0)
 
 
 def _nearest_acceptable(

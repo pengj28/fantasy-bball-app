@@ -10,11 +10,10 @@ What this checks that a unit test cannot:
     opponent ceiling sitting one dollar over market when every team is symmetric;
   * the `+$1` bargain artifact, counted rather than assumed, so the $3 threshold can be
     seen doing its job;
-  * THE NOISE FLOOR OF THE WTP CURVE, which is the number that matters most here. It is
-    measured on candidates who cannot affect the lineup at all: their true curve is
-    whatever having one fewer slot to fill is worth, identical for all of them, so any
-    spread between them is imputation-composition noise. Compare that spread against the
-    signal on candidates who DO change the lineup before believing any max bid.
+  * THE NOISE FLOOR OF THE WTP CURVE, which Phase 12's completion frontier should have
+    collapsed. It is measured on candidates who cannot affect the lineup at all: their
+    true curve is whatever having one fewer slot to fill is worth, identical for all of
+    them, so any spread between them is completion-composition noise.
 
 Run it after a re-saved projections file or any change to phases 3-5:
 
@@ -30,7 +29,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend.fbb.league.state import derive                      # noqa: E402
-from backend.fbb.model.marginal import marginal_values, undrafted_candidates  # noqa: E402
+from backend.fbb.model.marginal import marginal_values  # noqa: E402
 from backend.fbb.pricing.board import static_board               # noqa: E402
 from backend.fbb.pricing.live import live_board                  # noqa: E402
 from backend.fbb.settings import get_settings                    # noqa: E402
@@ -87,17 +86,25 @@ def main() -> int:
            "a bid broke the ceiling")
 
     # -- the noise floor -------------------------------------------------------
-    top = undrafted_candidates(board, state)[:80]
-    mv = marginal_values(board, state, settings.my_team, top).values[0]
     curves = live.curves
+    top = curves.candidates
+    mv = marginal_values(board, state, settings.my_team, top).values[0]
     position = {c: i for i, c in enumerate(curves.candidates)}
-    inert = [position[c] for c, m in zip(top, mv) if m == 0.0 and c in position]
+    projected = set(live.projection.teams[settings.my_team].roster)
+    inert = [
+        position[c] for c, m in zip(top, mv)
+        if m == 0.0 and c not in projected and c in position
+        and not curves.contributes[position[c]]
+    ]
     active = [position[c] for c, m in zip(top, mv) if m > 0.0 and c in position]
 
     print()
     print("  WTP CURVE DIAGNOSTICS")
-    print(f"    raw curves that are not already non-increasing: "
-          f"{curves.non_monotone} of {len(curves.candidates)}")
+    monotone = int(sum(np.any(np.diff(row) > 1e-12) for row in curves.raw))
+    print(f"    frontier curves with an inversion: {monotone} of "
+          f"{len(curves.candidates)}")
+    _check(failures, "every WTP curve is structurally non-increasing", monotone == 0,
+           f"{monotone} curves inverted")
     if inert and active:
         floor = curves.raw[inert, 0]
         signal = curves.raw[active, 0]
@@ -105,9 +112,11 @@ def main() -> int:
               f"the lineup: sd {floor.std():.4f}, range [{floor.min():+.4f}, {floor.max():+.4f}]")
         print(f"    signal       wtp($0) over {len(active)} who can: "
               f"median {np.median(signal):+.4f}, max {signal.max():+.4f}")
-        ratio = signal.max() / floor.std() if floor.std() > 0 else float("inf")
+        ratio = signal.max() / floor.std() if floor.std() > 1e-12 else float("inf")
         print(f"    best-case signal-to-noise: {ratio:.1f}x "
               f"(only the very top of the board clears the floor)")
+        _check(failures, "lineup-inert candidates share one continuation value",
+               np.ptp(floor) < 1e-12, f"range width = {np.ptp(floor):.3e}")
 
     # -- the board -------------------------------------------------------------
     print()
@@ -130,8 +139,8 @@ def main() -> int:
         for line in failures:
             print(f"  - {line}")
         return 1
-    print("PASS -- reference shape holds. Read the noise floor above before trusting")
-    print("any individual max bid: phase 5's finding is that it is large.")
+    print("PASS -- reference shape holds, the frontier is monotone, and the old")
+    print("lineup-inert completion noise floor has collapsed.")
     return 0
 
 

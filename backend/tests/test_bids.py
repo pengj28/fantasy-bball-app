@@ -2,10 +2,9 @@
 
 Three tests carry this phase.
 
-`test_bisection_locks_onto_a_hop_that_the_grid_survives` is landmine 13, demonstrated
-rather than asserted: the same hopped curve is run through both readings, and bisection
-comes back with a materially lower crossing because it discards every sample except the
-one path it walks.
+`test_the_completion_frontier_is_monotone_without_smoothing` is Phase 12's structural
+replacement for landmine 13: sampled values decline because higher budgets include every
+completion available below them, not because PAVA edits a hopped curve after the fact.
 
 `test_a_substitutable_player_bids_market_however_small_the_marginals` is the generation-1
 failure. It works in the regime where generation 1 broke -- marginals around 1e-4, where
@@ -33,7 +32,7 @@ from backend.fbb.pricing.highlight import (
 from backend.fbb.pricing.live import live_board
 from backend.fbb.pricing.market import live_rate
 from backend.fbb.pricing.wtp import (
-    isotonic_decreasing, max_bids, willingness_to_pay, zero_crossing,
+    max_bids, willingness_to_pay, zero_crossing,
 )
 from backend.fbb.settings import get_settings, reset_settings
 
@@ -80,33 +79,7 @@ def _spend_down(draft, board, team, count):
     return bought
 
 
-# -- isotonic regression and the crossing --------------------------------------
-
-def test_isotonic_leaves_an_already_decreasing_curve_alone():
-    values = np.array([0.4, 0.3, 0.1, -0.2, -0.5])
-    assert np.allclose(isotonic_decreasing(values), values)
-
-
-def test_isotonic_pools_adjacent_violators_into_their_mean():
-    # [1, 3, 2]: the 3 violates, so it merges with the 1 into 2, and the trailing 2
-    # is then not an increase. The L2 projection is the flat sequence.
-    assert np.allclose(isotonic_decreasing(np.array([1.0, 3.0, 2.0])), [2.0, 2.0, 2.0])
-
-
-def test_isotonic_output_is_never_increasing():
-    rng = np.random.default_rng(0)
-    for _ in range(50):
-        fit = isotonic_decreasing(rng.normal(size=9))
-        assert np.all(np.diff(fit) <= 1e-12)
-
-
-def test_isotonic_preserves_the_total():
-    """PAVA only redistributes mass between pooled blocks, so the sum is unchanged.
-    That is what stops the fit from shifting the curve's LEVEL, which would move every
-    crossing on the board in the same direction."""
-    values = np.array([0.2, 0.17, 0.14, 0.11, -0.30, 0.05, -0.01, -0.04, -0.07])
-    assert isotonic_decreasing(values).sum() == pytest.approx(values.sum())
-
+# -- the crossing --------------------------------------------------------------
 
 def test_zero_crossing_interpolates_inside_the_bracketing_interval():
     prices = np.array([0.0, 10.0, 20.0])
@@ -121,72 +94,6 @@ def test_zero_crossing_returns_the_cap_when_the_curve_stays_positive():
 def test_zero_crossing_is_zero_when_the_player_is_worthless_for_free():
     prices = np.array([0.0, 10.0, 20.0])
     assert zero_crossing(prices, np.array([-0.1, -0.2, -0.3])) == 0.0
-
-
-# -- LANDMINE 13: do not bisect ------------------------------------------------
-
-def _bisect_crossing(prices, values):
-    """Adaptive bisection over the same samples -- the approach section 7.3 forbids.
-
-    Written out so the failure is demonstrated rather than asserted. It trusts
-    monotonicity at every step: one negative sample sends it left and every sample on
-    the right is then never looked at again.
-    """
-    lo, hi = 0, len(values) - 1
-    if values[lo] <= 0:
-        return 0.0
-    if values[hi] > 0:
-        return float(prices[hi])
-    while hi - lo > 1:
-        mid = (lo + hi) // 2
-        if values[mid] > 0:
-            lo = mid
-        else:
-            hi = mid
-    span = values[lo] - values[hi]
-    return float(prices[lo] + values[lo] / span * (prices[hi] - prices[lo]))
-
-
-def test_bisection_locks_onto_a_hop_that_the_grid_survives():
-    """One bad sample at the bisection midpoint, and the two readings disagree.
-
-    The underlying curve declines smoothly and crosses around $140. A single hopped
-    sample sits at $96 -- in the real engine that is a value-tier boundary swapping a
-    different real stand-in into the imputed roster, which moves win probability
-    independently of price. Bisection samples $96 first, believes it, and never looks
-    to the right of it again. The isotonic fit pools that sample with its neighbours and
-    keeps every other sample's evidence.
-    """
-    prices = np.linspace(0, 192, 9)
-    smooth = np.array([0.20, 0.17, 0.14, 0.11, 0.08, 0.05, -0.01, -0.04, -0.07])
-    hopped = smooth.copy()
-    hopped[4] = -0.30
-
-    truth = zero_crossing(prices, smooth)
-    grid = zero_crossing(prices, isotonic_decreasing(hopped))
-    bisected = _bisect_crossing(prices, hopped)
-
-    assert truth == pytest.approx(140.0, abs=1.0)
-    # Both readings are dragged down by the hop; the grid is dragged strictly less,
-    # because it is the only one that still sees the samples beyond the hop.
-    assert bisected < grid < truth
-    assert grid - bisected >= 5.0
-
-
-def test_bisection_returns_nothing_for_a_player_worth_paying_for():
-    """The Embiid case, and the one this board actually reproduces.
-
-    The shape is taken from a measured curve: the $0 sample comes out slightly NEGATIVE
-    because the free-player roster draws a different set of imputed stand-ins, while
-    every sample after it is strongly positive. Bisection checks the left endpoint,
-    sees a negative, and returns $0 for a player worth most of the budget. The isotonic
-    fit pools that one sample with the block above it and the crossing survives.
-    """
-    prices = np.linspace(0, 192, 9)
-    hopped = np.array([-0.05, 0.30, 0.25, 0.20, 0.15, 0.10, 0.05, -0.05, -0.15])
-
-    assert _bisect_crossing(prices, hopped) == 0.0
-    assert zero_crossing(prices, isotonic_decreasing(hopped)) > 100.0
 
 
 # -- generation 2: the additive lambda -----------------------------------------
@@ -299,12 +206,26 @@ def test_the_grid_spans_zero_to_the_feasibility_cap(board, draft):
     assert curves.prices[-1] == pytest.approx(me.max_bid)
 
 
-def test_the_smoothed_curve_is_never_increasing(board, draft):
+def test_the_completion_frontier_is_monotone_without_smoothing(board, draft):
     state = draft.state()
     curves = willingness_to_pay(
         board, state, get_settings().my_team, undrafted_candidates(board, state)[:10]
     )
-    assert np.all(np.diff(curves.smoothed, axis=1) <= 1e-12)
+    assert np.all(np.diff(curves.raw, axis=1) <= 1e-12)
+
+
+def test_a_candidate_already_in_the_shared_completion_is_swapped_out(board, draft):
+    """The natural stand-in must not be counted twice or lose its whole WTP curve."""
+    state = draft.state()
+    team = get_settings().my_team
+    live = live_board(board, state)
+    candidate = live.projection.teams[team].standins[0]
+    curves = willingness_to_pay(
+        board, state, team, (candidate,), projection=live.projection
+    )
+
+    assert np.isfinite(curves.raw).all()
+    assert np.all(np.diff(curves.raw[0]) <= 1e-12)
 
 
 def test_max_bid_respects_both_caps(board, draft):

@@ -132,9 +132,9 @@ Plus two invariants this build established that the spec states only implicitly:
 | 9 | The open problem | §16.5, §12 | ⬜ diagnosed, not fixed |
 | 10 | **The league added two categories** | §2–§4 amendments | ✅ built — harness not re-run |
 | 11 | Outside review + seven measurements | — | ✅ done — two of its own verdicts withdrawn |
-| 12 | **The remodel** | §12, §16.5 | ⬜ designed, not started — **start here** |
+| 12 | **The remodel** | §12, §16.5 | 🚧 S1 built and falsification gates pass; S2 next |
 
-**355 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
+**352 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
 URL, keyboard-driven live entry. Four of the five planned tabs are built; "My Team" stays
 folded into the draft sidebar on purpose, because switching tabs mid-auction is the one
 thing you cannot afford. **The engine prices the real eleven-category league** as of the
@@ -366,7 +366,7 @@ that TOV's G-score correlates strongly negatively with the sum of every other ca
 high-usage ones who also turn it over. It is also precisely why `VIABILITY_FIT_WEIGHT`
 keeps the two roster-agnostic components from outvoting roster fit.
 
-## Phase 5 — Bids & highlighting ✅ built, with one finding open
+## Phase 5 — Bids & highlighting ✅ built; finding closed by Phase 12
 
 *Commit `f16ecca`. Spec §7.3, §8.*
 
@@ -385,6 +385,11 @@ keeps the two roster-agnostic components from outvoting roster fit.
 - [x] The live exchange rate and the inflation ticker (§7.2's second rate, which phase 1
       left unbuilt — imputation still converts with the frozen one)
 - [x] `check_bids.py`
+
+> **Historical implementation record.** Phase 12 S1 replaced the per-candidate
+> re-imputation and PAVA steps with an objective-greedy feasible-set frontier. The
+> measurements below explain why that replacement was necessary; they are not the live
+> implementation anymore.
 
 **Generation 1 stayed forbidden.** `test_a_substitutable_player_bids_market_however_small_the_marginals`
 pins the reason: at marginals of 1e-4, 1e-1 and 1e-8 alike, a team whose marginal equals
@@ -1905,12 +1910,12 @@ output — real, measured at +0.020, and cheap to remove, but not the cause of t
 
 ---
 
-## Phase 12 — The remodel ⬜ **start here**
+## Phase 12 — The remodel 🚧 **S1 built; S2 next**
 
-*Designed, not started. Three further measurements withdrew two of Phase 11's own
-verdicts, and the result is a different and much shorter critical path. No model code has
-changed yet; everything below is a build order with a falsification test attached to each
-step.*
+*Three further measurements withdrew two of Phase 11's own verdicts, and the result is a
+different and much shorter critical path. S1 is now implemented and passes both of its
+falsification tests; everything from S2 onward remains a build order with a falsification
+test attached to each step.*
 
 ### M6–M8: the three probes that reordered everything
 
@@ -1956,7 +1961,7 @@ conflated the completion rule with the lineup rule; those numbers are withdrawn.
 
 | Completion rule | non-monotone | worst | obj @ $200 | @ $150 | @ $100 | @ $60 |
 |---|---|---|---|---|---|---|
-| **A — nearest-price** (`imputation.py` today) | **17 of 32** | +0.14619 | 0.50000 | 0.48535 | 0.33742 | 0.33185 |
+| **A — nearest-price** (retired by S1) | **17 of 32** | +0.14619 | 0.50000 | 0.48535 | 0.33742 | 0.33185 |
 | **B — best affordable by baseline** (the shape `punt.py`'s end-state fill already uses) | 11 of 32 | +0.05869 | 0.51885 | 0.50040 | 0.32879 | 0.41886 |
 | **C — greedy by objective, affordable** | 13 of 32 | +0.07613 | **0.65926** | 0.63259 | **0.58361** | 0.52215 |
 
@@ -2011,7 +2016,7 @@ proceed past a step whose test has not run.
 
 ---
 
-**S1 — Replace the completion rule, and make the frontier monotone by construction.**
+**S1 — Replace the completion rule, and make the frontier monotone by construction. ✅**
 
 The fix is not a better sampler on top of the current completion; it is to stop asking
 "which player costs about `target`" and start asking "what is the best roster this budget
@@ -2055,6 +2060,36 @@ return the same number. If PAVA is still load-bearing after this, S1 failed.
 
 *Retire on success:* `isotonic_decreasing` and `zero_crossing`'s dependence on it, plus
 the `non_monotone` diagnostic that exists to count the symptom.
+
+**Built result (2026-09-18).** Both gates pass, and three implementation verdicts are now
+settled rather than implied by the design:
+
+- Every team is changed in one **simultaneous one-step refit**. The old nearest-price
+  room is built only as a frozen opponent reference; every team's continuation is then
+  chosen greedily on the threshold objective against that same reference. Updating teams
+  sequentially would make league ordering causal, while iterating best responses has no
+  convergence guarantee. The frozen reference is the smallest well-defined answer.
+- The 1.15 affordability tolerance alone is **not a budget constraint**. Each greedy
+  choice is now additionally capped by dollars actually left after reserving minimum
+  bids, so every generated completion really costs `≤ B`. Without this, the feasible-set
+  proof would be false even if the code took a running maximum.
+- WTP generates the completion options once across the budget grid, reuses every option
+  at every larger affordable budget, and evaluates candidate rows in one batch. If the
+  candidate already appears in an option, one best affordable replacement is swapped in;
+  the candidate is never double-counted.
+
+Measured gates:
+
+| Gate | Before | After S1 |
+|---|---:|---:|
+| Implemented continuation inversions, $200 → $40 by $5 | 17/32 nearest; 13/32 objective-greedy | **0/32** |
+| WTP curves with any inversion at pick 0 | 145/145 (nine-category history) | **0/145** |
+| `wtp($0)` spread over genuinely lineup-inert, non-stand-in candidates | sd 0.013 (nine-category history) | **69 rows, one exact value; range width < 1e-12** |
+
+`isotonic_decreasing`, `WtpCurves.smoothed`, the `non_monotone` diagnostic, the API signal
+and the frontend warning are retired. `zero_crossing` remains, but now interpolates an
+already-monotone feasible frontier rather than a PAVA fit. The old Phase 5 warning was a
+useful alarm; after S1 it would be stale misinformation.
 
 ---
 
@@ -2194,7 +2229,7 @@ right functional form.
 **Tests that will need editing** (from a grep, so a fresh session can scope the work):
 `test_marginal.py`, `test_matchups.py`, `test_draft.py`, `test_sim.py`, `test_settings.py`
 for the lineup rule; `test_bids.py`, `test_pricing.py`, `test_marginal.py`, `test_sim.py`
-for the ceiling. 355 tests pass today; that is the baseline to hold.
+for the ceiling. 352 tests pass today; that is the baseline to hold.
 
 ### What stays frozen, again
 

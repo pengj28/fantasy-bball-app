@@ -6,10 +6,10 @@ rests on one property: **more budget cannot be worth less**. Any completion affo
 `B` is affordable at `B' > B`, so a correct continuation value is monotone by a
 feasible-set argument, with no fitting involved.
 
-The build does not have that property. `wtp.py` carries an isotonic (PAVA) fit precisely
-because the raw curves hop, and phase 5 recorded 145 of 145 raw curves arriving
-non-monotone. This script measures the hop at its source -- the completion rule -- rather
-than at the curve, and it is the falsification test Phase 12's S1 must pass.
+Before Phase 12 the build did not have that property. `wtp.py` carried an isotonic (PAVA)
+fit because raw curves hopped, and phase 5 recorded 145 of 145 raw curves arriving
+non-monotone. This script keeps the three old generators for comparison and adds the
+implemented feasible-set frontier; only that last row is the S1 pass/fail gate.
 
 WHY IT SWEEPS THE OBJECTIVE AND NOT BASELINE VALUE. Phase 11 checked monotonicity in
 summed `baseline_value`, found it clean (0 inversions of 19), and wrongly concluded the
@@ -18,17 +18,14 @@ against the actual top-weighted `P(>=6)` the same rule inverts on 17 of 32 steps
 worst by +0.146 -- twice the best single punt available at eleven categories. The yardstick
 was the whole error, so this script only offers the objective.
 
-THE THREE RULES. `nearest` is `imputation.py` today: fill each slot with whoever costs
-about the slot's budget share. `baseline` is the shape `punt.py`'s end-state fill already
-uses: the best affordable player, by value rather than by price. `objective` is greedy on
-the real objective. Expect the ordering to be stark -- price-matching does not merely
-estimate the room noisily, it models every manager as someone who buys whoever costs
-about the right amount, and it lands ~0.25 of objective below what the same budget buys.
+THE FOUR ROWS. `nearest` is the retired rule: fill each slot with whoever costs about its
+budget share. `baseline` is the shape `punt.py`'s end-state fill uses: best affordable by
+linear G-score value. `objective` is greedy on the threshold objective. `frontier` takes
+the best actually affordable roster generated at this or any lower budget.
 
-Greedy is myopic and path-dependent through the per-slot budget split, so even rule C
-inverts. Monotonicity is not meant to come from the generator: it comes from taking a
-running maximum over the budget grid. This script deliberately does NOT apply that, so
-that S1's implementation has an honest before-and-after to point at.
+Greedy is myopic and path-dependent through the per-slot budget split, so even the raw
+objective generator inverts. Monotonicity comes from the frontier's nested feasible set,
+not from claiming that greedy search itself is monotone.
 """
 from __future__ import annotations
 
@@ -43,7 +40,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from backend.fbb.league.positions import slot_guidance
 from backend.fbb.league.state import derive
 from backend.fbb.model.imputation import (
-    available_pool, opponent_weights, project_rosters, project_team,
+    available_pool, completion_objective, completion_options, opponent_weights,
+    project_rosters, project_team, top_contributors,
 )
 from backend.fbb.model.marginal import live_contributions
 from backend.fbb.model.winprob import (
@@ -52,7 +50,7 @@ from backend.fbb.model.winprob import (
 from backend.fbb.pricing.board import static_board
 from backend.fbb.settings import get_settings
 
-RULES = ("nearest", "baseline", "objective")
+RULES = ("nearest", "baseline", "objective", "frontier (implemented)")
 
 
 def main() -> int:
@@ -79,6 +77,7 @@ def main() -> int:
     mu_b, var_b = category_moments(theirs, layout)
     weights = opponent_weights(np.array([o.strength for o in opponents]))
     negated = negated_mask(layout.categories)
+    frontier_objective = completion_objective(board, opponents)
 
     def objective(totals: np.ndarray) -> np.ndarray:
         """(n,) top-weighted P(>=majority) for a batch of summed contribution rows."""
@@ -139,19 +138,41 @@ def main() -> int:
     failures = 0
     for rule in RULES:
         values = []
-        for budget in budgets:
-            if rule == "nearest":
-                team = project_team(
-                    board, name=settings.my_team, real=(),
-                    unfilled=settings.roster_spots,
-                    budget_remaining=float(budget), pool=pool,
-                )
-                lineup = team.lineup
-            else:
-                roster = complete(budget, rule)
-                from backend.fbb.model.imputation import top_contributors
-                lineup = top_contributors(roster, baseline, settings.contributors)
-            values.append(float(objective(layout.totals(lineup))[0]))
+        if rule == "frontier (implemented)":
+            options = completion_options(
+                board,
+                real=(),
+                unfilled=settings.roster_spots,
+                budgets=budgets,
+                pool=pool,
+                objective=frontier_objective,
+            )
+            option_values = np.array([
+                float(objective(layout.totals(top_contributors(
+                    option.standins, baseline, settings.contributors,
+                )))[0])
+                for option in options
+            ])
+            option_costs = np.array([option.cost for option in options])
+            values = [
+                float(option_values[option_costs <= budget + 1e-12].max())
+                for budget in budgets
+            ]
+        else:
+            for budget in budgets:
+                if rule == "nearest":
+                    team = project_team(
+                        board, name=settings.my_team, real=(),
+                        unfilled=settings.roster_spots,
+                        budget_remaining=float(budget), pool=pool,
+                    )
+                    lineup = team.lineup
+                else:
+                    roster = complete(budget, rule)
+                    lineup = top_contributors(
+                        roster, baseline, settings.contributors
+                    )
+                values.append(float(objective(layout.totals(lineup))[0]))
 
         rises = [
             (budgets[i], values[i] - values[i - 1])
@@ -159,7 +180,7 @@ def main() -> int:
             if values[i] > values[i - 1] + 1e-12
         ]
         worst = max((d for _, d in rises), default=0.0)
-        if rises:
+        if rises and rule == "frontier (implemented)":
             failures += 1
         print(f"{rule:<24} {len(rises):>6} of {len(values) - 1:<5} "
               f"{'+' + format(worst, '.5f'):>10} {values[0]:>9.5f} {values[-1]:>9.5f}")
@@ -169,11 +190,9 @@ def main() -> int:
 
     print()
     if failures:
-        print("NON-MONOTONE. A correct continuation value cannot fall when budget rises;")
-        print("every inversion above is a hop the WTP curve inherits and PAVA hides.")
-        print("Phase 12 S1 passes when the implemented rule reports 0 inversions.")
+        print("FAILED. The implemented frontier still falls when budget rises.")
     else:
-        print("MONOTONE on every rule swept.")
+        print("PASS. The implemented feasible-set frontier has 0 inversions.")
     return 0
 
 

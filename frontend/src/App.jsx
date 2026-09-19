@@ -82,8 +82,6 @@ export default function App() {
 
   const { me, board, standings, strengths, rates, signals, league, history } = snap
   const ticker = rates.inflation * 100
-  const noisy = signals.wtp_curves > 0
-    && signals.wtp_non_monotone / signals.wtp_curves > 0.5
   // Phase 8 measured a seat that reads collapsed curves as valuations losing by 0.038
   // win rate, so the count of blanks is stated outright rather than left to be noticed.
   const collapsed = signals.wtp_collapsed ?? 0
@@ -183,11 +181,6 @@ export default function App() {
               {signals.wtp_curves} curves came back flat, so those players have no
               walk-away figure at all — use market price for them rather than reading the
               blank as “worth nothing”.</>
-            )}
-            {noisy && (
-              <> {signals.wtp_non_monotone} of {signals.wtp_curves} curves are
-              not cleanly declining, so treat individual walk-away figures as soft and
-              lead with market price.</>
             )}
             {pfGuessed > 0 && (
               <> <strong>A “?” on PF is a positional average.</strong> No source projects

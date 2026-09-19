@@ -34,11 +34,11 @@ import numpy as np
 
 from ..league.state import DraftState, derive
 from ..settings import get_settings, settings_version
-from .imputation import Projection, opponent_weights, project_rosters
-from .variance import player_availability, weekly_stats
+from .imputation import (
+    Projection, live_contributions, opponent_weights, project_rosters,
+)
 from .winprob import (
-    Contributions, category_moments, category_win_probability, contributions,
-    matchup_win_probability, negated_mask,
+    category_moments, category_win_probability, matchup_win_probability, negated_mask,
 )
 
 
@@ -60,29 +60,6 @@ class MarginalResult:
 
     def for_strategy(self, index: int = 0) -> np.ndarray:
         return self.values[index]
-
-
-def live_contributions(board) -> Contributions:
-    """Per-player weekly contributions at REAL availability.
-
-    Distinct from `board.scored.weekly`, which is a generic playing week at a = 1 because
-    G-scores must not double-count durability. The live layer wants expected production,
-    so it applies `gp/82` here -- linearly, the same way the static layer does, which is
-    what stops the two layers from disagreeing at fragile stars (landmine 11).
-    """
-    return _cached_contributions(board)
-
-
-@lru_cache(maxsize=4)
-def _cached_contributions(board) -> Contributions:
-    players = board.pool.players
-    weekly = weekly_stats(
-        players,
-        availability=player_availability(players),
-        counting_categories=board.scored.weekly.counting_categories,
-        percentage_categories=board.scored.weekly.percentage_categories,
-    )
-    return contributions(weekly)
 
 
 def undrafted_candidates(board, state: DraftState) -> tuple[int, ...]:

@@ -63,7 +63,8 @@ from typing import Sequence
 
 from ..league.state import DraftError, DraftState
 from ..model.imputation import (
-    AvailablePool, Projection, available_pool, project_rosters, project_team,
+    AvailablePool, Projection, available_pool, completion_objective, project_rosters,
+    price_matched_projection, project_team,
 )
 from ..settings import get_settings
 from .matchups import LeagueBoard, league_board, league_board_payload
@@ -130,7 +131,10 @@ def traded_projection(
     settings = get_settings()
     index_by_id = board.scored.index_by_id()
     pool = pool if pool is not None else available_pool(board, state)
-    teams = dict(project_rosters(board, state).teams)
+    base = project_rosters(board, state)
+    reference = price_matched_projection(board, state, pool=pool)
+    teams = dict(base.teams)
+    changed: dict[str, tuple[tuple[int, ...], int, float]] = {}
 
     for name, sends, receives in (
         (trade.team_a, set(trade.a_sends), trade.b_sends),
@@ -140,17 +144,41 @@ def traded_projection(
         kept = [p.person_id for p in roster.purchases if p.person_id not in sends]
         after = kept + list(receives)
         real = tuple(index_by_id[pid] for pid in after if pid in index_by_id)
+        changed[name] = (
+            real,
+            settings.roster_spots - len(after),
+            roster.budget_remaining,
+        )
 
-        teams[name] = project_team(
+    # Both hypothetical sides enter the SAME frozen bootstrap before either is
+    # objective-refit. Otherwise the answer would depend on which side this loop visits
+    # first, and even a no-op trade would not reproduce the ordinary projection.
+    reference_teams = dict(reference.teams)
+    for name, (real, unfilled, budget) in changed.items():
+        reference_teams[name] = project_team(
             board,
             name=name,
             real=real,
             # Negative when the team is over the limit; `_impute_slots` adds nobody,
             # which is the right answer -- an over-full roster needs no stand-in.
-            unfilled=settings.roster_spots - len(after),
+            unfilled=unfilled,
             # Money does not move in a trade, so each side keeps its own.
-            budget_remaining=roster.budget_remaining,
+            budget_remaining=budget,
             pool=pool,
+        )
+
+    hypothetical_reference = Projection(teams=reference_teams)
+    for name, (real, unfilled, budget) in changed.items():
+        teams[name] = project_team(
+            board,
+            name=name,
+            real=real,
+            unfilled=unfilled,
+            budget_remaining=budget,
+            pool=pool,
+            objective=completion_objective(
+                board, hypothetical_reference.opponents_of(name)
+            ),
         )
     return Projection(teams=teams)
 
