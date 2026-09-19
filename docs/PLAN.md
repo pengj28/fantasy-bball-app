@@ -1337,6 +1337,125 @@ value used to leave a team *below* an unspent one and now leaves it above. The t
 pins the identity that produces the gap rather than its direction, because the direction
 was never the property.
 
+### Finding 12 — should the board price each player at their BEST punt build? No. Researched, not changed.
+
+*Two proposals, pulling against each other: (a) value each player at `max_s marginal(p, s)`,
+their best build; (b) reward players who stay useful across MANY builds as the draft
+evolves, because flexibility has option value. Both are coherent instincts and they
+conflict. This is what the measurement says.*
+
+**THE DECISION PROBLEM, stated properly.** What a player is worth is
+
+```
+V(p) = E_futures[ max_s U(roster + p, s) ]  -  E_futures[ max_s U(roster, s) ]
+```
+
+— the best you can do WITH him, minus the best you could already do WITHOUT him. The max
+is INSIDE the expectation, which is what creates option value: you commit to a build
+later, under uncertainty, so a player who is useful in more of the futures you might end
+up in is genuinely worth more.
+
+**PROPOSAL (a) IS NOT THAT, AND IS STRICTLY WORSE THAN WHAT IS ALREADY THERE.**
+`max_s Δ(p,s)` is not `max_s U(+p,s) − max_s U(s)`: it credits a player with the full
+improvement under their best build while ignoring that you could have switched to that
+build *without* them and banked part of it already. It is therefore an upper bound, and
+measured at 96 picks on the real board it is a loose one:
+
+| | mean value | rank corr with the decision-theoretic object | mean rank gap |
+|---|---|---|---|
+| `max_s Δ` (proposal a) | +0.0558 | 0.863 | 9.1 places |
+| **current blend** | +0.0039 | **0.965** | **4.8 places** |
+| the object itself | +0.0132 | — | — |
+
+`max_s Δ` overstates by **322% on average** and is an upper bound on *every single
+candidate* (verified, not assumed). Pricing off it would systematically overbid the whole
+board, which is the one failure mode a draft cannot absorb. **The current blend is already
+much closer to the right answer than the proposed replacement.**
+
+**THE CURRENT BLEND IS THE FIRST-ORDER TERM OF THE RIGHT FUNCTIONAL, which is why.**
+If you model "which build will I end up in" as a soft choice with temperature `T`, the
+correct value is a smooth maximum, and expanding it:
+
+```
+LSE_β(base + Δ) − LSE_β(base)  =  Σ_s w_s Δ_s  +  (β/2)·Var_w(Δ)  +  O(Δ³),   β = 1/T
+                                  \_____________/
+                                  exactly `weights @ normalized`, the current code
+```
+
+Verified numerically: the residual falls as Δ² for the first-order form and Δ³ with the
+variance term added. So the existing design is not an approximation someone settled for
+— it is the correct object's leading term, and the annealed temperature is doing exactly
+the job option value requires (near-uniform early when the build is unknown, concentrated
+late when it is not).
+
+**AND THE MISSING TERM IS THE OPTIONALITY PREMIUM, which is why it is tempting.** The
+second-order term `(1/2T)·Var_w(Δ)` is a bonus for players whose value varies across
+builds. Measured on the real board it is **1.0–2.4% of the blend at the median** and moves
+**at most 2 board places anywhere**, with zero players moving more than 5 places at any
+point after pick 0.
+
+**THE DECIDING ARGUMENT: the premium is not identifiable.** Both the smooth maximum and
+its variance term require adding `fit_s` (an end-state probability) to `Δ_s` (a
+slope-normalised marginal). Those are different units, so the sum needs a conversion
+constant `k` that nobody has measured. It is not a detail — it *is* the answer:
+
+| `k` | candidates whose acquisition would change the best build, at 64 picks |
+|---|---|
+| 0.01 | **0** |
+| 0.1 | **0** |
+| 1 | 37 |
+| 10 | 177 (every live candidate) |
+| 100 | 177 |
+
+The entire build-switching effect — the thing an optionality premium would pay for —
+is manufactured by choosing `k`. At conservative `k` it does not exist at all, and the
+ranking the "correct" object produces is itself unstable in `k` (rank corr against the
+`k = 1` ordering falls to 0.767 by `k = 100`). An earlier draft of this section reported
+"24 switchers at 32 picks, 37 at 64" as a finding; that was an artifact of implicitly
+setting `k = 1` and is withdrawn.
+
+So implementing either proposal means inventing a new un-derived constant, in the layer
+§12 records a full sweep of producing nothing but confidence intervals straddling zero,
+to buy an effect measured at ~1–2% — against a harness whose own SEM is ~0.009 win rate
+and which cannot resolve anything below ~0.02. **The model does not change.**
+
+**Why the two instincts nevertheless both felt right.** They are describing the same
+thing from opposite ends, and the pool settles it: the per-strategy marginal vectors
+correlate at **+0.63 to +0.78** across builds. Strategies mostly agree about who is good,
+so "best build value" and "useful across builds" are nearly the same ranking, and the gap
+where they differ is the 1–2% above.
+
+### Finding 13 — what IS wrong is display: a cancelled blend reads as "no signal"
+
+The one real problem in this area survives the analysis above, and it is not a pricing
+problem.
+
+For a genuine specialist the builds disagree so violently that the weighted mean cancels
+to approximately zero. OG Anunoby at pick 0: **blended `−0.00004`, cross-build sd
+`0.053`** — the spread is over a thousand times the reported value. The board prints a
+number indistinguishable from "worthless" when the truth is "large value, and its sign
+depends on which build you commit to."
+
+That is the same failure class this repo already handles correctly twice: a collapsed
+walk-away price renders `—` and says "no signal, not a zero", and the league board emits
+`null` on the diagonal rather than the 0.5 it computes. A cancelled blend deserves the
+same treatment and does not currently get it.
+
+**The related case, from Finding 11a: `already_there` and the displacement gate zero a
+marginal for two completely different reasons and the screen cannot tell them apart.**
+Giannis's marginal is 0 because the imputation already projects him onto my roster;
+Jaren Jackson Jr.'s is 0 because his baseline cannot displace my weakest contributor.
+The first means "we assumed you get him anyway", the second means "he does not improve
+your lineup". Both render as a blank row with no chips. `strategy_chips` is structurally
+incapable of firing for either, because it compares per-strategy marginals that are all
+exactly zero — so the fix cannot live in the chip logic.
+
+Phase 9 already names this split as its first move ("split the 57% of collapsed curves
+into 'candidate cannot crack the lineup' versus 'noise floor ate the signal' — they need
+different fixes and the split costs one extra field"). Finding 13 is that the same split
+is needed on screen, not only in the seat's log, and that a third case — "the builds
+disagree and cancelled" — belongs in it.
+
 ### Finding 11 — the post-build sanity audit: what survived, and what did not
 
 *Asked directly: does the top of the board make sense, is Giannis really that cheap, and
