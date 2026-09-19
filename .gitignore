@@ -8,6 +8,11 @@ backend/data/*.html
 #   .venv/bin/python backend/scripts/fetch_game_logs.py
 backend/data/game_logs_*.npz
 
+# Daily-schedule cache for Phase 12's S3 lineup measurement. Same contract as the game
+# logs above -- public NBA data, derived, and regenerable in one command:
+#   .venv/bin/python backend/scripts/fetch_schedule.py
+backend/data/schedule_*.npz
+
 # NOT IGNORED, deliberately: backend/data/pf_rates.json
 #
 # Derived public data like the game logs above, but unlike them the DRAFT needs it -- PF
