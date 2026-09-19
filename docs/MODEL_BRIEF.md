@@ -790,7 +790,10 @@ Rank 1–16: mean 10.5, **dead last in 21 of 200**. The failure mode is "occasio
 a genuinely bad roster".
 
 **Mechanism 1 — the WTP curve collapses.** At pick 0 on the real pool: **145 of 145** raw
-curves are not already non-increasing, and **118 of 145** max bids collapse to $0. Over
+curves are not already non-increasing, and **118 of 145** max bids collapse to $0.
+**(Stale — that is a nine-category measurement. The live eleven-category board reports 11
+of 145 today. Every figure in this section predates Phase 10 and must be re-measured
+before it is acted on; see Phase 11 in `PLAN.md`.)** Over
 19,785 real bids in the harness, the crossing is $0 on **57.4%** of lots priced above the
 floor. A seat that bids nothing on more than half the lots cannot spend a budget — and
 spend is the strongest correlate of the result: **the engine spends $144 of $200**, and
@@ -808,10 +811,21 @@ contributors are identified:
    imputed roster holds a gp-25 player whose static baseline earns him a lineup spot he
    can't repay in live production; by $120 the price tier drops below him and healthy
    70–80 GP players replace him — so **win probability rises as roster baseline falls**.
-2. **A selection-slack asymmetry** (inferred from sign and size, not proven). The base
-   fills 9 slots and contributes its best 7, discarding 2. Any priced alternative fills 8
-   and contributes 7, discarding 1. The base gets more chances to discard a badly-balanced
-   stand-in and measures better **for a reason that has nothing to do with the candidate**.
+2. **A pool-draw asymmetry.** (This repo previously recorded it as a *slot* asymmetry —
+   "the base fills 9 and discards 2, the alternative fills 8 and discards 1". That was
+   measured in Phase 11 and is **false**: both states hold nine players, contribute seven
+   and discard two, so slot scarcity is modelled correctly.) What does differ is the
+   number of free draws from the pool, 9 against 8: the base gets one extra chance at a
+   lucky stand-in before keeping its best 7. That is genuine optionality, but the discard
+   rule inflates it.
+
+3. **The real driver, traced in Phase 11: the lineup is SELECTED by the static seed and
+   EVALUATED by the live objective.** `top_contributors` sorts by `baseline_value` while
+   the objective is top-weighted `P(≥6)`. Measured at pick 0, the baseline sort leaves
+   **+0.0397** of objective on the table against the best 7 of 9, and as budget moves the
+   surviving 7 flip for reasons unrelated to price. Sweeping budget, summed baseline value
+   is monotone (0 inversions of 19) while the **objective is not (17 of 32 steps rise, the
+   worst by +0.146 — larger than the best single punt at eleven categories)**.
 
 **Mechanism 2 — the opponent ceiling costs about half the remaining gap.** It sits below
 the crossing on 12.3% of lots. Dropping it (`--policy crossing`) moves the delta from
@@ -821,13 +835,15 @@ valuation by your model of what others will pay loses every lot that model under
 **Mechanism 3 — closed off.** `--policy additive` (bid your own gen-2 number) is a
 disaster, −0.329 and dead last 175/200, for the pooled-λ reason in §12.
 
-**Category independence is assumed by the DP and is false.** PTS and FGMI are ~94%
-anti-correlated at G-score level and TO/FGMI sit at +0.811, so the league is nearer **ten**
-categories than eleven, and a high-usage star now loses three correlated usage taxes close
-to automatically. A separate measurement found the DP's independence error at the
-team-week level *halves* when the two new categories are added, so it is not worse than
-before — but it is the first assumption to re-check if anything downstream looks wrong.
-Correlated resampling was estimated at ~±0.02–0.03 of win rate.
+**Category independence is assumed by the DP and is false**, though the usual evidence
+cited for it is the wrong statistic. PTS/FGMI at ~−0.94 and TO/FGMI at +0.811 are
+**cross-player** correlations of G-scores; the DP's assumption concerns **weekly category
+outcomes conditional on two fixed rosters**, which is a different object. The relevant
+measurement is Finding 3's, at the team-week level, and it says the independence error
+*halves* at eleven categories. Correlated resampling was estimated at ~±0.02–0.03 of win
+rate. (The cross-player figures do say something real — the league is nearer ten
+categories than eleven, and a high-usage star now pays three correlated usage taxes close
+to automatically — but that is a statement about the rules, not about the DP.)
 
 **PF is more minutes-coupled in the model than in reality.** Matched on MPG band against
 real logs, `corr(PF/g, MPG)` runs 0.46–0.79 in the model against 0.28–0.60 in the data,
@@ -881,6 +897,10 @@ These are asserted by the test suite and each one encodes a bug that already hap
 11. The `+$1` ceiling artifact is never highlighted as a bargain.
 
 ---
+
+> **This section has been superseded in part.** An external review plus four
+> measurements (Phase 11 in `docs/PLAN.md`) reordered the priorities and overturned two
+> of the diagnoses above. Read that section before acting on this one.
 
 ## 18. What a second opinion would be most useful on
 

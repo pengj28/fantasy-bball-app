@@ -1674,3 +1674,223 @@ code path unchanged. They also paid a dividend the freeze did not promise: scori
 pairs put §4.2's objective on screen next to a plain win rate, and the gap between the
 two columns is the clearest picture the project has of what top-weighting actually does
 — see the Δ top-weighted finding in phase 7b.
+
+---
+
+## Phase 11 — An outside review, and four measurements that reorder phase 9 ⬜
+
+*An external reviewer was given `docs/MODEL_BRIEF.md` and returned eleven structural
+criticisms plus a proposed priority order. Its central claim: the measured regression is
+structural rather than under-tuned, and the dominant failure is not the WTP grid. **That
+claim is largely right, but not for the reasons given** — three of the mechanisms it
+proposes are wrong, and two of this repo's own recorded diagnoses are wrong too. Nothing
+was changed in this phase; it is measurement plus a revised roadmap.*
+
+### The four measurements
+
+All at pick 0 on the real eleven-category board, `scratchpad/probe*.py`.
+
+**M1 — the top-7 rule discards 16.2% of roster value and zeroes 88% of the board.**
+
+| Quantity | Value |
+|---|---|
+| Projected roster baseline value, all 9 | 3.550 |
+| …top 7 only | 2.974 |
+| **Discarded by `contributors = 7`** | **0.576 (16.2%)** |
+| Candidates with marginal **exactly** 0.0 | **377 of 428 (88.1%)** |
+| …displacement-gated | 368 |
+| …`already_there` | 9 |
+| **Zeroed inside the rosterable tier (VOR > 0)** | **94 of 145** |
+
+The gate is `baseline[C] ≤ baseline[weakest contributor]`, and the weakest contributor of
+a fully-imputed roster is Cade Cunningham at 0.321. Every one of the 368 is a player the
+board reports as worth exactly nothing to you.
+
+**M2 — `already_there` is a rounding error and the displacement gate is the whole
+problem.** Finding 11a and Finding 13 both lead with `already_there` (it is what silences
+Giannis). It accounts for **9 rows**. The displacement gate accounts for **368**. The
+write-ups have the emphasis exactly backwards.
+
+**M3 — the "selection-slack asymmetry" does not exist as phase 5 describes it.** Phase 5
+says "the base fills 9 slots and contributes its best 7, discarding 2. Any priced
+alternative fills 8 and contributes 7, discarding 1." Measured:
+
+```
+base      : roster=9  standins=9  lineup=7  discards=2
+with cand : roster=9  standins=8  lineup=7  discards=2
+```
+
+**Both states hold nine players and discard two.** Slot scarcity is already modelled
+correctly and there is no slot-count asymmetry to remove. What does differ is the number
+of free **pool draws** — 9 against 8 — so the base gets one extra chance at a lucky
+stand-in and then keeps the best 7 of 9. That is genuine optionality (nine unknown future
+picks really are worth more than eight plus a fixed player), but its **magnitude is
+inflated by the discard rule**, and under M5 it largely disappears.
+
+**M4 — the continuation value is violently non-monotone in budget, and the cause is not
+the one the reviewer proposed.** Sweeping my own budget with everything else held:
+
+| Measured in | Non-monotone steps | Worst inversion |
+|---|---|---|
+| Summed roster **baseline value** | **0 of 19** | — |
+| Top-weighted **objective** | **17 of 32** | **+0.146 as budget FELL $5** |
+
++0.146 is larger than any real signal in this model — the best single punt at eleven
+categories is +0.072. So the reviewer's conclusion (the continuation model is incoherent,
+and PAVA is patching a symptom) is **confirmed**, but its stated mechanism — "nearest-price
+matching picks a worse specific player when budget rises" — is **falsified**: nearest-price
+imputation is perfectly monotone in baseline value.
+
+**M5 — the real cause: the lineup is SELECTED by the static seed and EVALUATED by the
+live objective.** They are different value functions, so the selector does not pick the
+lineup the evaluator wants:
+
+```
+lineup chosen by baseline_value : 0.50000
+best 7 of 9 by the objective    : 0.53971   (+0.0397, exhaustive over all 36)
+baseline picks : Damian Lillard (base 0.417, gp 50), Tre Jones  (base 0.440, gp 68)
+objective wants: Keegan Murray  (base 0.287, gp 72), Cason Wallace (base 0.289, gp 78)
+```
+
+That is phase 5's "gp-25 player whose static baseline earns him a lineup spot he cannot
+repay in live production" — now localised to a single line, `top_contributors`, and
+generalised. As budget moves the stand-in set changes, which 7 of 9 survive the baseline
+sort flips, and the objective hops **for a reason unrelated to the budget**. This is the
+mechanism behind the WTP curve's non-monotonicity, and it is much cheaper to fix than
+rebuilding a continuation frontier: 9-choose-7 is **36 combinations**.
+
+### Two methodological facts that constrain every experiment below
+
+**The harness cannot adjudicate the top-7 question.** `sim/scorer.py:81` calls
+`top_contributors(..., settings.contributors)` — the independent scorer **shares the
+lineup rule with the engine**, deliberately and with a docstring saying so. Setting
+`contributors = 9` therefore changes the scoring rule for both arms symmetrically, and
+measures "does the engine draft better when everyone believes all nine contribute", not
+"is nine more correct than seven". This is precisely the shared-miscalibration trap
+§13.3 exists to prevent, present for this specific assumption. **Priority 1 has to be
+settled against the real NBA schedule, not against the harness.**
+
+**Every headline failure number is a nine-category number, and at least one has moved.**
+The live board today reports `wtp_collapsed = 11 of 145`, against the 118 of 145 that
+phase 5, the README and the brief all quote. The 57.4%-of-lots and $144-spend figures are
+from the same pre-Phase-10 harness and are equally suspect. **Re-measuring is a
+prerequisite for the roadmap, not a step in it.**
+
+### Verdicts on the eleven criticisms
+
+| # | Criticism | Verdict | Class | Impact |
+|---|---|---|---|---|
+| 1 | Top-7 is wrong for a daily-lineup league | **Agree** | modelling error | **large** |
+| 2 | Don't fix WTP with `GRID_POINTS`; continuation value is incoherent | **Agree on conclusion, reject mechanism** | modelling error | **large** |
+| 3 | Selection slack may be real opportunity cost | **Disagree** (and phase 5 is wrong too) | documentation error | small |
+| 4 | Separate intrinsic value from acquisition cost | **Agree, blocked on data** | modelling error | moderate |
+| 5 | Drop the opponent ceiling from `max_bid` | **Agree** | modelling error | **+0.020, measured** |
+| 6 | Replace `sum(G)` with a contextual neutral value | **Partially agree, defer** | approximation | moderate |
+| 7 | Category dependence; my framing of it was wrong | **Agree, deprioritise** | approximation | ±0.02–0.03 |
+| 8 | Bootstrap `P(strategy optimal)` instead of a temperature | **Partially agree, defer** | approximation | small |
+| 9 | Board sort key | **Agree** | UI | trivial |
+| 10 | Show strategy sensitivity, don't price it | **Agree** | UI | small |
+| 11 | Percentage schedule variance does not cancel for a team | **Agree — bigger than expected** | modelling error | **+10–17% variance** |
+
+**On #3.** Rejected as stated, and phase 5's own wording is withdrawn (M3). The reviewer's
+advice — "do not remove the slot-consumption penalty" — is right, but there is no penalty
+to remove: it was never there to begin with.
+
+**On #7, a correction I owe.** `MODEL_BRIEF.md` justified the independence concern with
+"PTS and FGMI are ~94% anti-correlated". The reviewer is right that this is the wrong
+statistic: that is a **cross-player** correlation of G-scores, and the DP's assumption is
+about **weekly category outcomes conditional on two fixed rosters**. Finding 3's team-week
+measurement is the relevant evidence and it says the error *halves* at eleven categories.
+The brief has been corrected.
+
+**On #11, which the reviewer under-sold.** The current justification — makes and attempts
+move together when game count changes, so schedule variance cancels — is valid for one
+player's own percentage and false for a team ratio over heterogeneous shooters. Using the
+reviewer's own first-order term `dP/dG_i = A_i(p_i − P)/Σ_j G_j A_j` on the real projected
+lineup:
+
+```
+fg_pct:  modelled sd 0.03069   omitted sd 0.00976   variance inflation +10.1%
+ft_pct:  modelled sd 0.04295   omitted sd 0.01791   variance inflation +17.4%
+```
+
+FT% is worse because FT shooters are far more heterogeneous than FG shooters. **This is
+a candidate explanation for a number already measured from a different direction:** phase
+8 found `resample = 0.903 × parametric + 0.052`, i.e. the engine's variance model
+overstates roster separation by ~9%. Missing variance is exactly what produces that sign.
+Two independent measurements pointing at the same magnitude moves this off the backlog.
+
+**On #4, a trap worth naming.** The bots' willingness is generated from `market_price`
+plus noise. Introducing an expected-clearing-price model without changing the bots grades
+the engine against its own assumption; changing the bots too makes the harness's room a
+thing we invented to match the model. Neither is a clean test, which is a second reason
+this sits below the structural fixes.
+
+**On #6, why it is deferred rather than rejected.** A contextual neutral value
+`E_R[U(R+p) − U(R)]` is circular in the current architecture — a static value is needed to
+build the rosters `R` that the contextual value is measured against — and under the
+present lineup rule it is degenerate, because 88% of those marginals are exactly zero
+(M1). After priority 1 it stops being degenerate and the fixed point becomes reasonable to
+iterate offline, once per projection update. Revisit then, not now.
+
+### The revised roadmap
+
+**P1 — Settle the lineup model against the real NBA schedule.** Not against the harness
+(see above). Fetch the 2026-27 daily schedule, and for random 9-man rosters compute the
+share of player-games lost to the 7-slot daily cap. A crude binomial estimate
+(9 players, P(game on a given day) ≈ 3.28/7 ≈ 0.469) puts `E[overflow]` near **0.3% of
+player-games**, which if it survives contact with the real clustered slate means
+`contributors = 7` should be `9` minus a congestion haircut, and the displacement gate
+should be deleted rather than tuned. *Cheapest falsification: the schedule fetch plus a
+20-line simulation. No model code changes until it reports.*
+
+**P2 — Make lineup selection and evaluation use the same value function.** Replace
+`top_contributors`' baseline sort with a selection that maximises the objective —
+exhaustively at 9-choose-7 = 36, or greedily if that proves hot in the WTP inner loop.
+Worth +0.0397 of objective at pick 0 on its own (M5), and it is the traced cause of the
+continuation value's 17-of-32 non-monotonicity (M4). *Cheapest falsification: re-run the
+budget sweep and count inversions; they should approach zero.* Do this **before** touching
+`GRID_POINTS`, and before considering the reviewer's beam-search frontier — which stays on
+the list only if P2 fails to restore monotonicity.
+
+**P3 — Remove the opponent ceiling from `max_bid`.** Keep it, renamed, as a separate
+"expected clearing price" column, and add "expected surplus". The conceptual argument and
+the measured +0.020 agree, and `wtp.py`'s own docstring already says the output is a
+walk-away price rather than a bidding policy — the ceiling contradicts it in code.
+*Cheapest falsification: `--policy crossing` at N=200, which already exists.*
+
+**P4 — Add the percentage composition variance term.** One extra term in
+`variance.py`, sized at +10.1% / +17.4% (above), with a standing prediction: it should
+move `resample ≈ 0.903 × parametric` toward 1.0. *Cheapest falsification: re-fit that
+regression over 800 team-scores and see whether the slope rises.*
+
+**P5 — Re-measure everything at eleven categories.** N ≥ 200 paired, both scorers, after
+P2–P4. Until this runs, `−0.0381`, `57.4%`, `$144` and `118 of 145` are all
+nine-category history and must not be cited as the current state.
+
+**P6 — Then, and only then, the secondary list.** Acquisition-cost modelling (P4 in the
+reviewer's order, demoted for the data and harness reasons above), contextual static
+value, category covariance by MVN + QMC, bootstrap strategy weights, board sort keys,
+strategy-sensitivity display.
+
+**What stays frozen.** Every GUESS constant, including `GRID_POINTS`,
+`PUNT_TEMPERATURE_*`, `TOP_TEAM_WEIGHT_BETA`, `END_STATE_AFFORDABILITY_TOLERANCE`,
+`OPPONENT_FIT_MARGIN` and `STRATEGY_FIT_THRESHOLD`. The reviewer and this repo agree, and
+phase 8's SEM of ~0.009 means none of them is resolvable anyway.
+
+### Is the dominant failure still "a WTP grid problem"?
+
+No, and that description should be retired. The chain that now has evidence behind it:
+
+```
+contributors = 7 misreads a daily-lineup league          [M1: 16.2% of value discarded]
+  → the displacement gate zeroes 368 of 428 candidates   [M1, M2: 94 of 145 rosterable]
+  → the lineup selector disagrees with the evaluator     [M5: +0.0397 left on the table]
+  → the continuation value hops with budget              [M4: 17 of 32 steps, up to +0.146]
+  → WTP curves are non-monotone and need PAVA to stand up
+  → crossings collapse, the seat under-bids, spend correlates with outcome at +0.535
+```
+
+The grid is the last link in that chain, which is why densifying it was always going to
+disappoint. The opponent ceiling is a separate, additive failure sitting on top of the
+output — real, measured at +0.020, and cheap to remove, but not the cause of the rest.
