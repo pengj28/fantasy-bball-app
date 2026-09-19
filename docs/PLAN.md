@@ -131,6 +131,8 @@ Plus two invariants this build established that the spec states only implicitly:
 | 8 | Self-play harness | §16.4, §13.2–13.3 | ✅ done — the regression reproduces |
 | 9 | The open problem | §16.5, §12 | ⬜ diagnosed, not fixed |
 | 10 | **The league added two categories** | §2–§4 amendments | ✅ built — harness not re-run |
+| 11 | Outside review + seven measurements | — | ✅ done — two of its own verdicts withdrawn |
+| 12 | **The remodel** | §12, §16.5 | ⬜ designed, not started — **start here** |
 
 **355 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
 URL, keyboard-driven live entry. Four of the five planned tabs are built; "My Team" stays
@@ -140,9 +142,11 @@ Phase 10 build.
 
 **The harness now exists, and the engine loses to it** — −0.0381 [−0.0549, −0.0213] under
 an independent scorer at N=200 paired trials, reproducing §12's regression on code that
-shares none of its lineage. The mechanism is measured rather than suspected: the seat
-bids **$0 on 57% of lots** and spends **$144 of $200**, and spend correlates with outcome
-at +0.535. Constants stay frozen; phase 9 is where a fix gets decided.
+shares none of its lineage. ⚠️ **Every number in that sentence is NINE-CATEGORY HISTORY.**
+So are "$0 on 57% of lots", "$144 of $200", "corr = +0.535" and "118 of 145 collapsed".
+They predate Phase 10 and at least one has already moved — the live board reports
+`wtp_collapsed = 11 of 145` today. Re-measuring is a prerequisite for the remodel, not a
+step in it. Constants stay frozen; **Phase 12 is where a fix gets decided.**
 
 ✅ **The league changed underneath all of this on 2026-09-18** — PF and FGMI were added,
 making it an 11-category league at `≥6` to win, **and Phase 10 has now built it.** The
@@ -1780,8 +1784,8 @@ prerequisite for the roadmap, not a step in it.**
 
 | # | Criticism | Verdict | Class | Impact |
 |---|---|---|---|---|
-| 1 | Top-7 is wrong for a daily-lineup league | **Agree** | modelling error | **large** |
-| 2 | Don't fix WTP with `GRID_POINTS`; continuation value is incoherent | **Agree on conclusion, reject mechanism** | modelling error | **large** |
+| 1 | Top-7 is wrong for a daily-lineup league | **Agree** — but **not** the root cause the chain below claims (Phase 12 M6–M7) | modelling error | moderate |
+| 2 | Don't fix WTP with `GRID_POINTS`; continuation value is incoherent | ~~Agree on conclusion, reject mechanism~~ → **AGREE ON BOTH (withdrawn, see Phase 12 M6–M8)** | modelling error | **largest single defect** |
 | 3 | Selection slack may be real opportunity cost | **Disagree** (and phase 5 is wrong too) | documentation error | small |
 | 4 | Separate intrinsic value from acquisition cost | **Agree, blocked on data** | modelling error | moderate |
 | 5 | Drop the opponent ceiling from `max_bid` | **Agree** | modelling error | **+0.020, measured** |
@@ -1880,7 +1884,11 @@ phase 8's SEM of ~0.009 means none of them is resolvable anyway.
 
 ### Is the dominant failure still "a WTP grid problem"?
 
-No, and that description should be retired. The chain that now has evidence behind it:
+No — that much stands. **But the chain below is SUPERSEDED by Phase 12's M6–M8, which
+tested it directly and falsified the two links in the middle.** It is kept as the record
+of what was believed before those three probes ran. The corrected chain is in Phase 12.
+
+~~The chain that now has evidence behind it:~~
 
 ```
 contributors = 7 misreads a daily-lineup league          [M1: 16.2% of value discarded]
@@ -1894,3 +1902,305 @@ contributors = 7 misreads a daily-lineup league          [M1: 16.2% of value dis
 The grid is the last link in that chain, which is why densifying it was always going to
 disappoint. The opponent ceiling is a separate, additive failure sitting on top of the
 output — real, measured at +0.020, and cheap to remove, but not the cause of the rest.
+
+---
+
+## Phase 12 — The remodel ⬜ **start here**
+
+*Designed, not started. Three further measurements withdrew two of Phase 11's own
+verdicts, and the result is a different and much shorter critical path. No model code has
+changed yet; everything below is a build order with a falsification test attached to each
+step.*
+
+### M6–M8: the three probes that reordered everything
+
+**M6 — fixing the lineup rule does NOT unzero the board.** Phase 11 (M1) found the
+displacement gate zeroing 377 of 428 candidates and blamed `contributors = 7`. Tested by
+moving the gate to the weakest of nine instead of the weakest of seven:
+
+```
+top 7 of 9 (current)   weakest = 0.321 (Cade Cunningham)   gated 371/428   rosterable 88/145
+all 9 contribute       weakest = 0.287 (Keegan Murray)     gated 368/428   rosterable 85/145
+```
+
+**Three rows.** The gate is not a top-7 artifact. It is the correct price-blind answer to
+the question being asked: against a roster already full of ~$22 stand-ins, a player worse
+than a $22 stand-in genuinely adds nothing *at zero price*. The marginal is price-blind by
+design — handling price is what the WTP curve is for. So this is an **interpretability
+problem, not a modelling error**: a correct answer to a question that is not useful for
+60% of the rosterable tier, displayed as though it were informative. Phase 11's M1/M2
+framing is corrected accordingly; the 16.2% of discarded roster value is still real and
+still worth fixing, but it is not what zeroes the board.
+
+**M7 — and it does not restore monotonicity either.** Run with `contributors = 9` through
+`FBB_SETTINGS_PATH` (live settings untouched), which removes the 7-of-9 selection problem
+*entirely* — there is no selection left to get wrong:
+
+| | non-monotone steps | worst inversion |
+|---|---|---|
+| `contributors = 7` | 17 of 32 | +0.14619 |
+| `contributors = 9` | **16 of 32** | +0.11545 |
+
+So M5's "the lineup is selected by the seed and evaluated by the objective" is real
+(+0.0397 of objective left on the table) but is **not** the driver of the hops.
+
+**M8 — the completion rule is the driver, and the reviewer had it right.** Phase 11
+rejected the reviewer's mechanism on the grounds that nearest-price imputation is monotone
+in *baseline value* (0 inversions of 19). That was the wrong yardstick: baseline is not
+the objective. Measured properly, against three completion rules:
+
+Run it with `.venv/bin/python backend/scripts/check_continuation.py`, which is the S1
+gate below. All three rules go through the *same* lineup rule, which matters — a first
+pass at this compared rule A under top-7 against rules B and C under all-9 and so
+conflated the completion rule with the lineup rule; those numbers are withdrawn.
+
+| Completion rule | non-monotone | worst | obj @ $200 | @ $150 | @ $100 | @ $60 |
+|---|---|---|---|---|---|---|
+| **A — nearest-price** (`imputation.py` today) | **17 of 32** | +0.14619 | 0.50000 | 0.48535 | 0.33742 | 0.33185 |
+| **B — best affordable by baseline** (the shape `punt.py`'s end-state fill already uses) | 11 of 32 | +0.05869 | 0.51885 | 0.50040 | 0.32879 | 0.41886 |
+| **C — greedy by objective, affordable** | 13 of 32 | +0.07613 | **0.65926** | 0.63259 | **0.58361** | 0.52215 |
+
+Three findings, and the third is the one that changes the build order.
+
+1. **Nearest-price is non-monotone because it selects on price alone.** The threshold
+   objective is acutely sensitive to *category composition* — that is the entire reason
+   punting works — and a price-matched completion's composition is arbitrary and jumps
+   discontinuously as the price target moves. The reviewer's claim, "more budget can
+   select a different stand-in who happens to produce a worse live roster", is **confirmed
+   and the Phase 11 rejection of it is withdrawn.**
+2. **Nearest-price is also badly suboptimal: 0.500 against 0.659 at full budget**, and the
+   gap *widens* as budget falls — 0.337 against 0.584 at $100, where price-matching has
+   its worst collapse. The model projects every team as a manager who buys whoever costs
+   about the right amount. That is not a noisy estimate of the room; it is a different and
+   much worse room.
+3. **Selecting by value is not enough on its own — it has to be value under the
+   OBJECTIVE.** Rule B, which picks the best affordable player by `baseline_value`, buys
+   almost nothing at full budget (0.519 against 0.500) and is actively worse at $100. Only
+   rule C, greedy on the threshold objective itself, opens a real gap. That is the same
+   lesson as M5 arriving from the other side: `baseline_value` is a linear G-score
+   aggregate and the objective is a category-composition-sensitive tail probability, and
+   optimising the first does not optimise the second. Any S1 implementation that completes
+   rosters by baseline value will reproduce most of this defect.
+
+And note **no rule is monotone** — 11 and 13 of 32 for B and C. Greedy is myopic and the
+per-slot budget split makes it path-dependent, so monotonicity cannot come from a better
+generator. It has to be imposed.
+
+### The corrected causal chain
+
+```
+imputation completes rosters by PRICE MATCHING, not by value
+  → the projected roster is ~0.25 of objective below what the same budget can buy  [M8]
+  → its category composition jumps discontinuously with budget                     [M8]
+  → the continuation value is non-monotone in budget                      [M4: 17/32, +0.146]
+  → WTP curves are non-monotone, and PAVA is required to make them stand up
+  → crossings collapse, the seat under-bids, spend correlates with outcome at +0.535
+
+separately, and NOT upstream of the above:
+  contributors = 7 discards 16.2% of production and costs +0.0397 of objective  [M1, M5]
+  the displacement gate zeroes 60% of the rosterable tier — correctly, but uselessly [M6]
+  the opponent ceiling caps valid bids                                 [+0.020, measured]
+```
+
+`GRID_POINTS` is not in this chain at all, at either end.
+
+### The build order
+
+Each step names the change, the reason, and **the test that would falsify it**. Do not
+proceed past a step whose test has not run.
+
+---
+
+**S1 — Replace the completion rule, and make the frontier monotone by construction.**
+
+The fix is not a better sampler on top of the current completion; it is to stop asking
+"which player costs about `target`" and start asking "what is the best roster this budget
+can still reach".
+
+```
+V̂(k, B) = max objective over generated completions of k slots costing ≤ B
+```
+
+Monotonicity does **not** come from the generator — M8 shows greedy-by-objective is still
+13-of-32 non-monotone, because greedy is myopic and the per-slot budget split makes it
+path-dependent. It comes from a one-line feasible-set argument: **any completion
+affordable at `B` is affordable at any `B' > B`, so take the running maximum over the
+budget grid.** That is the whole guarantee, it is free, and it is why this replaces PAVA
+rather than stacking on top of it.
+
+Three consequences worth deciding before writing code:
+
+- **It must be greedy on the OBJECTIVE, not on baseline value.** Rule B buys almost
+  nothing (M8). This is the same finding as M5, from the other direction.
+- **The rule must change for ALL teams at once.** Re-imputing your side with a competent
+  completion (0.66) while opponents keep the price-matched one (0.50) would make you look
+  overwhelmingly strong and shrink every marginal toward zero. The WTP path holds
+  opponents fixed while varying your budget, so an asymmetry here biases the output
+  directly. A room of price-takers is not the room.
+- **It makes the WTP curve CHEAPER, not more expensive.** Today the lookahead re-imputes
+  one team per `(candidate, price)` — ~1,305 imputations per refresh. A frontier indexed
+  by `(slots_remaining, budget_bucket)` is candidate-independent once position guidance is
+  approximated, so it is built **once per team per draft state** and every candidate is
+  then a single vector add on the existing additive contribution rows:
+  `totals = real + row[C] + completion_totals[k−1, B−P]`. The whole candidate × price grid
+  then goes through Φ in one pass, exactly as `marginal_values` already does. This is an
+  architectural simplification, not a new layer.
+- **Handle `C` already appearing in the completion** — swap the next-best in, or the
+  candidate is double-counted.
+
+*Falsification:* `backend/scripts/check_continuation.py` must report **0 inversions**
+for the implemented rule (it reports 17, 11 and 13 for the three rules today); then re-run `check_bids.py` and require the WTP noise floor over
+lineup-inert candidates to collapse toward a single value, since those candidates must all
+return the same number. If PAVA is still load-bearing after this, S1 failed.
+
+*Retire on success:* `isotonic_decreasing` and `zero_crossing`'s dependence on it, plus
+the `non_monotone` diagnostic that exists to count the symptom.
+
+---
+
+**S2 — Remove the opponent ceiling from `max_bid`.**
+
+`wtp.py`'s docstring already says the output is a walk-away price rather than a bidding
+policy, and then `max_bids` caps it with a bidding-policy quantity. Keep the ceiling,
+renamed, as its own column.
+
+```
+Walk-away price:          $52     ← own valuation only
+Expected clearing price:  $38     ← what the ceiling currently does, displayed honestly
+Expected surplus:         $14
+```
+
+**Knock-on that must not be missed:** `BARGAIN_HIGHLIGHT_MIN = 3.0` exists *only* because
+the ceiling mechanically returns `market + $1` on every player you out-value, producing
+~140 phantom `+$1` bargains. Remove the ceiling from `max_bid` and that artifact
+disappears — so the $3 threshold loses its justification and must be re-derived, not
+inherited.
+
+*Falsification:* `--policy crossing` at N=200 paired, both scorers, which already exists
+and previously moved the delta from −0.0381 to −0.0180.
+
+---
+
+**S3 — Settle the lineup model against the real NBA schedule.**
+
+Demoted from Phase 11's P1 by M6 and M7, but still a genuine misreading of the league
+format: 7 active *daily* slots is not "the bottom 2 sit all week", and the current rule
+discards 16.2% of every roster's production.
+
+**The harness cannot adjudicate this.** `sim/scorer.py:81` calls `top_contributors(...,
+settings.contributors)` — the independent scorer shares the lineup rule with the engine,
+deliberately and with a docstring saying so. Changing `contributors` moves the scoring
+rule for both arms symmetrically and measures the wrong thing. This is exactly the
+shared-miscalibration trap §13.3 exists to prevent, live for this one assumption.
+
+So: fetch the 2026-27 daily schedule, and for random 9-man rosters measure the share of
+player-games lost to the 7-slot cap. A binomial estimate (9 players, P(game on a given
+day) ≈ 3.28/7 ≈ 0.469) puts `E[overflow]` near **0.3% of player-games**; the real slate is
+clustered, so the true figure is higher, and the question is whether it is nearer 1% or
+nearer 10%.
+
+- **If it is small**, set `contributors = roster_spots`. `top_contributors` becomes the
+  identity, the 7-of-9 selection problem disappears outright (worth +0.0397), `strength`
+  and lineup totals coincide, and κ moves 1.0769 → 1.0588.
+- **If it is not small**, apply a **scalar congestion haircut** to every player's weekly
+  rate. **Do not write a per-day lineup DP.** Team totals must stay a plain sum over
+  player rows — that additivity is what makes the entire Φ/DP layer vectorise, and a
+  composition-dependent haircut would destroy it for a correction of a few percent.
+
+*Falsification:* the schedule simulation itself. No model code changes until it reports.
+
+---
+
+**S4 — Add the percentage composition variance term.**
+
+Phase 11 sized the omission at **+10.1% of FG% variance and +17.4% of FT%**, and phase 8
+independently measured the engine overstating roster separation by ~9%
+(`resample = 0.903 × parametric + 0.052`). Missing variance produces exactly that sign.
+
+The objection that this breaks additivity is wrong, and the decomposition is worth writing
+down because it is what makes the change small. With `V_i` the variance of player *i*'s
+weekly game count, `a_i` attempts per game, `m_i` makes per game, `p_i = m_i/a_i`,
+`D = Σ E[G_i] a_i` and `P = N/D` the team percentage:
+
+```
+Var_sched(P) = Σ_i (a_i(p_i − P)/D)² V_i
+             = ( S1 − 2P·S2 + P²·S3 ) / D²
+
+  S1 = Σ_i m_i²  V_i        S2 = Σ_i m_i a_i V_i        S3 = Σ_i a_i² V_i
+```
+
+All three are **plain sums of per-player quantities**, and `P` and `D` are already
+computed in `category_moments`. So this is three extra columns per percentage category —
+six in total — on the existing `Contributions` matrix, and one line in `category_moments`.
+Additivity, the subtract-and-add swap and the whole vectorised path survive untouched.
+
+Note it also induces covariance between the percentage and counting categories through the
+shared `G_i`, which the Poisson-binomial DP assumes away. That is the category-dependence
+item, not this one; do not try to fix both here.
+
+*Falsification:* re-fit `resample ≈ β × parametric` over 800 team-scores and require β to
+move toward 1.0. If it does not, the term is right but something else dominates.
+
+---
+
+**S5 — Re-measure everything at eleven categories.** N ≥ 200 paired, both scorers, after
+S1–S4. Until this runs, `−0.0381`, `57.4%`, `$144`, `+0.535` and `118 of 145` are
+nine-category history and must not be cited as the current state.
+
+---
+
+**S6 — The display batch** (cheap, independent, do whenever). Three zeroes that render
+identically and mean different things: `already_there` ("we already assumed you get him" —
+9 rows, and the reason Giannis shows no punt chips), the displacement gate ("he does not
+improve your lineup at any price" — 368 rows), and a cancelled blend ("the builds disagree
+violently and the mean is meaningless" — OG Anunoby at −0.00004 against a cross-build sd
+of 0.053). Add a `strategy_sensitivity` column, `sqrt(Σ_s w_s (Δ_s − Δ̄)²)`, and **do not
+price it** — Finding 12 already measured what happens when strategy dispersion is turned
+into a premium. Sortable board columns can ride along.
+
+---
+
+**S7 — The secondary list, in this order.** Acquisition-cost modelling separate from
+intrinsic value (blocked: no historical auction data in the repo, and the harness's bots
+derive willingness *from* `market_price`, so introducing a clearing-price model without
+changing the bots grades the engine against its own assumption — and changing them makes
+the room something we invented to match the model). Then contextual static value replacing
+`sum(G)` (currently circular and, at 88% zeros, degenerate — revisit after S1/S3). Then
+category covariance by MVN + quasi-Monte Carlo at 11 dimensions. Then bootstrap
+`P(strategy optimal)` in place of the annealed temperature, which calibrates the softmax
+rather than replacing it, since the Gumbel/LSE argument in Finding 12 says softmax is the
+right functional form.
+
+### Invariants: which survive, which change
+
+**Must survive, and are the checkpoints for the whole remodel:**
+
+- fit delta is **exactly** 0 for every candidate at pick 0, under any strategy weights;
+- the inflation ticker reads exactly 0% pre-draft, and a room paying par leaves it there;
+- `mean(percentage impact)` over the reference pool is exactly 0;
+- `P(A beats B) + P(B beats A) == 1` to 1e-12 over all 240 ordered pairs;
+- settings are read at call time;
+- λ is pooled over a board, never one player.
+
+**Change or retire:**
+
+- *"a candidate who cannot crack the top 7 has marginal exactly 0"* — restated at
+  `roster_spots` under S3, and the display stops treating it as a valuation (S6);
+- *the isotonic/PAVA tests* — retire with S1; monotonicity becomes structural;
+- *the `+$1` bargain-artifact test* — changes meaning under S2, since the artifact it pins
+  is produced by the ceiling being removed;
+- *κ = 14/13* — becomes 18/17 if S3 sets `contributors = 9`.
+
+**Tests that will need editing** (from a grep, so a fresh session can scope the work):
+`test_marginal.py`, `test_matchups.py`, `test_draft.py`, `test_sim.py`, `test_settings.py`
+for the lineup rule; `test_bids.py`, `test_pricing.py`, `test_marginal.py`, `test_sim.py`
+for the ceiling. 355 tests pass today; that is the baseline to hold.
+
+### What stays frozen, again
+
+`GRID_POINTS`, `PUNT_TEMPERATURE_HIGH/LOW`, `TOP_TEAM_WEIGHT_BETA`,
+`END_STATE_AFFORDABILITY_TOLERANCE`, `OPPONENT_FIT_MARGIN`, `STRATEGY_FIT_THRESHOLD`,
+`MIN_PICKS_FOR_INFERENCE`, `FIT_DELTA_STAR_PERCENTILE`. Every sweep of these produced CIs
+straddling zero, phase 8's SEM is ~0.009, and none of them appears anywhere in the
+corrected causal chain. The reviewer and this repo agree on this and it has now survived
+a second attempt to find a knob worth turning.

@@ -819,13 +819,24 @@ contributors are identified:
    lucky stand-in before keeping its best 7. That is genuine optionality, but the discard
    rule inflates it.
 
-3. **The real driver, traced in Phase 11: the lineup is SELECTED by the static seed and
-   EVALUATED by the live objective.** `top_contributors` sorts by `baseline_value` while
-   the objective is top-weighted `P(≥6)`. Measured at pick 0, the baseline sort leaves
-   **+0.0397** of objective on the table against the best 7 of 9, and as budget moves the
-   surviving 7 flip for reasons unrelated to price. Sweeping budget, summed baseline value
-   is monotone (0 inversions of 19) while the **objective is not (17 of 32 steps rise, the
-   worst by +0.146 — larger than the best single punt at eleven categories)**.
+3. **A lineup-selection mismatch.** `top_contributors` SELECTS the lineup by
+   `baseline_value` while the objective EVALUATES it — two different value functions. Worth
+   **+0.0397** of objective at pick 0 against the best 7 of 9. Real, but Phase 12's M7
+   showed it is *not* the driver of the hops: removing the selection entirely
+   (`contributors = 9`) leaves 16 of 32 budget steps still non-monotone.
+
+4. **The actual driver, per Phase 12's M8: the completion rule selects on PRICE, not on
+   value.** The threshold objective is acutely sensitive to category *composition*, and a
+   price-matched completion's composition jumps discontinuously as the budget target
+   moves. Nearest-price is also badly suboptimal — objective **0.500 against 0.659** for an
+   objective-greedy completion at the same budget, widening to 0.337 against 0.584 at $100.
+   Completing by `baseline_value` instead buys almost nothing (0.519), because a linear
+   G-score aggregate does not optimise a composition-sensitive tail probability.
+   Sweeping budget, summed baseline value is monotone (0 inversions of 19) while the
+   **objective is not (17 of 32 steps rise, worst +0.146 — twice the best single punt
+   available at eleven categories)**. The fix is a completion chosen for value plus a
+   running maximum over the budget grid, which is monotone by a feasible-set argument and
+   retires PAVA. See Phase 12, S1.
 
 **Mechanism 2 — the opponent ceiling costs about half the remaining gap.** It sits below
 the crossing on 12.3% of lots. Dropping it (`--policy crossing`) moves the delta from
