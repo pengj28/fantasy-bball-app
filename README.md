@@ -46,6 +46,19 @@ leaves $56 of its $200 unspent. Phase 9 is where a fix gets decided.
 >
 > **Every Phase 8–9 measurement still needs re-running**; all of them were taken under
 > nine categories and none carries over.
+>
+> ⚠️ **Read `market_price` as "worth under the new rules", not "what he will cost".** Your
+> leaguemates are looking at ESPN values that will not reflect an eleven-category
+> re-weighting this hard. And because the surplus pool shrank 38%, the top price is now
+> three times more sensitive to where replacement level lands than it was (±26% for an
+> ±8-rank shift, against ±8% at nine categories). Phase 10 Finding 11 has the audit.
+>
+> ⚠️ **The board under-rates players with one catastrophic category, and shows no punt
+> chip for them.** Giannis ranks #44 on the board but **#3 by true marginal value under
+> Punt FT%** — his `−3.70` in free-throw percentage is charged in full by a linear
+> aggregate, when the real objective cannot lose a category more than once. The punt
+> ensemble sees it; the on-screen chips do not, because his marginal is forced to zero.
+> If you are considering an FT% punt, do not read his row at face value.
 
 > 🎲 **Fouls are modelled, not sourced.** No public projection system forecasts PF — not
 > Hashtag, not DARKO, and not ESPN, who run this league's scoring. The rate is fitted from

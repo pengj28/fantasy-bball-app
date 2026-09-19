@@ -1291,12 +1291,39 @@ Measured on the same pool, same code, only the category set changed:
 
 $140 of a $200 budget on one player is a strong claim for a tool to make. It is not an
 arithmetic fault — the board still allocates exactly the spendable budget, which
-`check_board.py` verifies — it is **Finding 1's warning arriving**: `aggregate` is a
-linear sum over the categories, adding two more widens its spread, and dollars are linear
-in VOR. The threshold objective that the live layer actually maximises does not behave
-that way, and Finding 4 measured the *opposite* direction for real matchup edges (they
-shrink ~30% at eleven categories). So the static seed and the live objective now disagree
-about the top of the board more than they used to.
+`check_board.py` verifies.
+
+**THE MECHANISM IS COMPRESSION, NOT EXPANSION**, and an earlier draft of this section had
+it exactly backwards. Adding two categories does not widen the aggregate's spread; it
+NARROWS it, because PF and FGMI are both negatively correlated with the sum of the other
+nine, so adding them behaves like subtracting a fraction of the existing aggregate. That
+is Finding 1 restated — FGMI is ≈ `−0.93·G_pts + 0.56·G_fgpct`, so it cancels most of
+points. Measured on the same pool:
+
+| | aggregate sd | total VOR above replacement | Jokic VOR | his share | $/unit |
+|---|---|---|---|---|---|
+| 9 cats | 2.56 | 223.4 | 7.87 | 3.52% | $13.68 |
+| **11 cats** | **1.52** | **137.9** | **6.31** | **4.57%** | **$22.16** |
+
+So the pool compresses toward replacement level (total VOR −38%) while Jokic compresses
+less (−20%), his SHARE of the surplus rises, and since the fixed $3,056 is allocated in
+proportion to VOR share, his price rises. The $/unit exchange rate nearly doubles because
+the same money chases 38% fewer units.
+
+**Whether that is right depends on what the column means.** As a *relative allocation of
+a fixed budget* it is coherent, and it is even how auctions behave: flatten the field and
+the one player who still stands out commands a premium, because the money has to go
+somewhere. But it points the opposite way from Finding 4, which measured real matchup
+edges SHRINKING ~30% at eleven categories — the league gets more random, so Jokic buys
+less actual advantage. The linear seed and the threshold objective now disagree about the
+top of the board more than they used to, which is exactly the risk Finding 1 named.
+
+**Two practical consequences worth stating plainly.** First, `market_price` is a
+prediction of what the ROOM will pay, and the room is not running this model — they are
+looking at ESPN values that will not reflect an eleven-category re-weighting nearly this
+hard. A $140 market price for Jokic is very unlikely to be what actually happens in the
+auction. Second, see Finding 11 for what the independent scorer says the number should
+be.
 
 `test_pricing.py` keys its reference band on the live category count rather than carrying
 the nine-category `$75–115` forward, and the band is deliberately tight enough
@@ -1309,6 +1336,101 @@ spread compresses from 0.544 to 0.231 (PG was the deep one at −1.121; now SG i
 value used to leave a team *below* an unspent one and now leaves it above. The test now
 pins the identity that produces the gap rather than its direction, because the direction
 was never the property.
+
+### Finding 11 — the post-build sanity audit: what survived, and what did not
+
+*Asked directly: does the top of the board make sense, is Giannis really that cheap, and
+is $140 for Jokic defensible? Four things came back clean, four did not.*
+
+**CLEAN — the arithmetic is not the problem.**
+
+- The board decomposes exactly: `agg₁₁ = agg₉ + G_pf + G_fgmi` with a residual under
+  0.05 for every player checked. There is no hidden coupling; every rank change is the
+  two new columns and nothing else.
+- Signs: `corr(PF/game, G_pf) = −1.000`, `corr(FGMI, G_fgmi) = −1.000`.
+- **Jokic is #1 by TRUE marginal win probability under all twelve punt builds**, not just
+  by the linear seed. His rank is not in question.
+- The top 12 is defensible player-by-player. Ware (#9) and Kessler (#10) are the
+  aggressive calls, and they survive scrutiny: Kessler wins FG%, FGMI, REB and BLK from
+  one roster spot on .671 shooting and a league-best 2.4 FGMI. True marginal puts him at
+  #6, slightly BETTER than his board rank, so the board is if anything conservative.
+
+**NOT CLEAN — four issues, in descending order of how much they should change behaviour.**
+
+**11a. Giannis is not a #44 player, and the tool cannot tell you so.** True marginal rank
+among the rostered tier: **#24 balanced, #3 under Punt FT%, #3 under Punt FT%+TO**. The
+board says #44 at $22.
+
+The cause is not the new categories — they cost him 1.18 of aggregate against Jokic's
+1.10, i.e. almost identically. It is `G_ft% = −3.70`, in a category whose G-score spread
+is 0.45. Attempt-weighting is working as designed (.627 on 11.0 FTA/game is genuinely
+category-defining), but **a LINEAR aggregate charges all 3.70 of it, while the threshold
+objective cannot lose a category more than once.** Every extreme single-category weakness
+is over-charged by the seed, and Giannis is the most extreme case in the pool.
+
+The punt ensemble is the designed remedy and it *does* see him: forcing him into a lineup
+under Punt FT% is worth **+0.108** of objective. But the draft helper displays **no
+strategy chips at all** for Giannis, because his marginal is forced to exactly 0 — the
+imputation already projects him onto my roster at $22, so `already_there` fires. Jaren
+Jackson Jr. (board #128 / $1, true #74) is silenced the same way by the displacement
+gate. *The one canonical punt-FT% target in the league shows no punt signal.* That is the
+most actionable gap this audit found.
+
+**11b. The $140 mechanism is COMPRESSION, and the price is three times more fragile than
+it was.** See Finding 9 for the mechanism. The fragility is the new part:
+
+| | replacement rank ±8 moves the top price |
+|---|---|
+| 9 cats | $99 … $108 … $117 (±8%) |
+| **11 cats** | **$131 … $140 … $176 (±26%)** |
+
+Because the surplus pool shrank 38%, every price is now a bigger share of a smaller
+denominator, so the whole board is far more sensitive to where replacement level lands.
+$140 is not *wrong*, but it is not a number to defend to the dollar.
+
+**Three separate attempts to measure Jokic's true break-even price all failed**, and the
+reason is structural rather than fixable by more samples: once the fifteen opponents hold
+the expensive players, my seat's budget never binds, so the price of Jokic stops affecting
+which other players I can buy and the sweep goes flat. A greedy fill instead jumps between
+discrete rosters and produces a non-monotone curve ($80 beating $60, $165 beating $150).
+**The break-even price of a star is not answerable with the current harness**, and the
+honest statement is that it is unmeasured rather than confirmed.
+
+**11c. `market_price` is a prediction about the ROOM, and the room is not running this
+model.** Your leaguemates are looking at ESPN values that will not reflect an
+eleven-category re-weighting anywhere near this hard. A $140 Jokic, a $50 Kessler and a
+$1 Jaren Jackson Jr. are what *this* model believes; they are very unlikely to be the
+prices the auction actually clears at. Treat the column as "what he is worth under the
+new rules", not "what he will cost".
+
+**11d. PF is more minutes-coupled in the model than in reality**, matched on MPG band:
+
+| MPG band | real 2025-26 `corr(PF/g, MPG)` | model |
+|---|---|---|
+| 10–40 | 0.602 | 0.794 |
+| 15–40 | 0.493 | 0.662 |
+| 20–40 | 0.283 | 0.464 |
+| 25–40 | 0.045 | 0.153 |
+
+The cause is visible in the rate spread: shrunk PF/36 has sd 0.606 against a real 0.860,
+a ratio of 0.705. That is *statistically correct* — a conditional expectation is meant to
+have less spread than the quantity it estimates — but it has a consequence worth naming:
+inside the model, PF looks more like a tax on minutes and less like a skill that separates
+players than it will on the night. The direction is reassuring (the model UNDER-states how
+much fouls differentiate, so Finding 10's "PF is the noisiest category" is partly
+self-inflicted) but a genuinely high-foul player like Jackson is shrunk toward the mean
+and his penalty understated.
+
+**11e. The league now has three correlated usage taxes.** At G-score level over the top
+200: `corr(G_pts, G_fgmi) = −0.937`, `corr(G_tov, G_fgmi) = +0.811`. PTS and FGMI are very
+nearly the same axis with the sign flipped, so the league is closer to *ten* categories
+than eleven, and TO/FGMI/PF move together — a high-usage star now loses three categories
+close to automatically. That is what puts Doncic (32.7p / 8.7r / 8.8a) at #5 on 12.3 FGMI
+and 4.0 TO. It is a real property of the rules, not a modelling fault, but the
+Poisson-binomial DP treats the eleven as independent. Finding 3 measured that error
+empirically at the team-week level and found it *halves* at eleven categories, which is
+the right unit and the right reassurance — but it is the assumption most worth re-checking
+if anything downstream looks wrong.
 
 ### Finding 10 — PF is the noisiest category in the pool, which corroborates the decision to model it loosely
 
