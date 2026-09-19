@@ -6,10 +6,10 @@ obvious within thirty seconds of looking at real output.
 
 What this checks that a unit test cannot:
 
-  * the reference shape -- fit delta exactly 0 at pick 0, the ticker at exactly 0%, the
-    opponent ceiling sitting one dollar over market when every team is symmetric;
-  * the `+$1` bargain artifact, counted rather than assumed, so the $3 threshold can be
-    seen doing its job;
+  * the reference shape -- fit delta exactly 0 at pick 0, the ticker at exactly 0%, and
+    substitutable rows clearing one dollar over market when every team is symmetric;
+  * Phase 12 S2's separation: walk-away is the uncapped WTP crossing, expected clearing
+    remains visible, and green means at least one auction increment of expected surplus;
   * THE NOISE FLOOR OF THE WTP CURVE, which Phase 12's completion frontier should have
     collapsed. It is measured on candidates who cannot affect the lineup at all: their
     true curve is whatever having one fewer slot to fill is worth, identical for all of
@@ -67,23 +67,38 @@ def main() -> int:
            not any(r["star"] for r in live.rows),
            f"{sum(r['star'] for r in live.rows)} starred")
 
-    # -- the +$1 artifact ------------------------------------------------------
+    # -- valuation vs acquisition cost -----------------------------------------
     market = np.array([r["market_price"] for r in priced])
-    bid = np.array([r["max_bid"] for r in priced])
-    gap = bid - market
-    at_one = int((np.abs(gap - settings.min_bid) < 1e-9).sum())
+    walk = np.array([r["max_bid"] for r in priced])
+    clearing = np.array([r["expected_clearing_price"] for r in priced])
+    surplus = walk - clearing
+    market_gap = walk - market
+    phantom = int((np.abs(market_gap - settings.min_bid) < 1e-9).sum())
     print()
-    print(f"  max_bid - market     mean {gap.mean():+.1f}  median {np.median(gap):+.1f}"
-          f"  min {gap.min():+.1f}  max {gap.max():+.1f}")
-    print(f"  exactly +${settings.min_bid} (artifact)  {at_one} of {len(priced)} rows"
-          f"  -- highlighted as bargains: {sum(r['bargain'] for r in priced)}")
-    _check(failures, "the +$1 ceiling artifact is never a bargain",
-           not any(r["bargain"] and abs(r["max_bid"] - r["market_price"] - 1) < 1e-9
-                   for r in priced),
-           "a +$1 row was tinted green")
-    _check(failures, "no max bid exceeds its opponent ceiling",
-           all(r["max_bid"] <= r["opponent_ceiling"] + 1e-9 for r in priced),
-           "a bid broke the ceiling")
+    print(f"  walk-away - market   mean {market_gap.mean():+.1f}  "
+          f"median {np.median(market_gap):+.1f}  min {market_gap.min():+.1f}  "
+          f"max {market_gap.max():+.1f}")
+    print(f"  expected surplus     mean {surplus.mean():+.1f}  "
+          f"median {np.median(surplus):+.1f}  min {surplus.min():+.1f}  "
+          f"max {surplus.max():+.1f}")
+    print(f"  walk-away exactly market + ${settings.min_bid}: {phantom} of {len(priced)} rows"
+          f"  -- highlighted on surplus: {sum(r['bargain'] for r in priced)}")
+    substitutable = live.opponents.average_marginal >= 0
+    _check(failures, "substitutable rows clear at market plus one increment",
+           substitutable.any()
+           and np.allclose(clearing[substitutable],
+                           market[substitutable] + settings.min_bid),
+           "the symmetric-room acquisition estimate drifted")
+    _check(failures, "walk-away is not capped by expected clearing",
+           np.any(walk > clearing + 1e-9),
+           "no valuation cleared the room estimate")
+    _check(failures, "the mechanical market + $1 max-bid artifact is gone",
+           phantom == 0, f"{phantom} rows still equal market + one increment")
+    _check(failures, "green means at least one increment of expected surplus",
+           all(r["bargain"] == (r["expected_surplus"] is not None
+                                and r["expected_surplus"] >= settings.min_bid)
+               for r in priced),
+           "a highlight disagreed with expected surplus")
 
     # -- the noise floor -------------------------------------------------------
     curves = live.curves
@@ -120,15 +135,16 @@ def main() -> int:
 
     # -- the board -------------------------------------------------------------
     print()
-    print(f"{'#':>3} {'player':24} {'pos':9} {'$mkt':>5} {'maxbid':>7} {'ceil':>5} "
-          f"{'fit':>9} {'':2} {'builds'}")
-    print("-" * 92)
+    print(f"{'#':>3} {'player':24} {'pos':9} {'$mkt':>5} {'walk':>7} {'clear':>5} "
+          f"{'surplus':>7} {'fit':>9} {'':2} {'builds'}")
+    print("-" * 102)
     for row in live.rows[:30]:
         flags = ("*" if row["star"] else " ") + ("$" if row["bargain"] else " ")
         print(f"{row['rank']:>3} {row['name'][:24]:24} {'/'.join(row['positions']):9} "
               f"{row['market_price']:>5.0f} "
               f"{(row['max_bid'] if row['max_bid'] is not None else 0):>7.1f} "
-              f"{(row['opponent_ceiling'] if row['opponent_ceiling'] is not None else 0):>5.0f} "
+              f"{(row['expected_clearing_price'] if row['expected_clearing_price'] is not None else 0):>5.0f} "
+              f"{(row['expected_surplus'] if row['expected_surplus'] is not None else 0):>+7.1f} "
               f"{row['fit_delta']:>+9.4f} {flags:2} "
               f"{','.join(row['strategies'][:2])}")
 
@@ -139,8 +155,8 @@ def main() -> int:
         for line in failures:
             print(f"  - {line}")
         return 1
-    print("PASS -- reference shape holds, the frontier is monotone, and the old")
-    print("lineup-inert completion noise floor has collapsed.")
+    print("PASS -- walk-away and expected clearing are separate, the frontier is")
+    print("monotone, and the old lineup-inert completion noise floor stays collapsed.")
     return 0
 
 

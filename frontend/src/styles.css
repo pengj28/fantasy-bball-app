@@ -118,7 +118,7 @@ header {
 
 .layout {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 280px;
+  grid-template-columns: 260px minmax(0, 1fr) 220px;
   gap: 12px;
   padding: 12px;
   align-items: start;
@@ -176,7 +176,7 @@ aside { display: flex; flex-direction: column; gap: 12px; }
 .sug-meta { color: var(--dim); font-size: 11px; }
 
 .staged {
-  display: flex; align-items: center; gap: 10px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
   margin-top: 8px; padding-top: 8px;
   border-top: 1px solid var(--line);
   font-size: 12px;
@@ -273,19 +273,17 @@ tbody td {
 }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: #20263a; }
-/* Section 8: green tint is the market-bargain signal, the star is fit delta. Two
-   signals, never blended -- a row can be either, both or neither. */
+/* Section 8: green tint is expected surplus, the star is fit delta. Two signals,
+   never blended -- a row can be either, both or neither. */
 tbody tr.bargain { background: rgba(78, 201, 160, .09); }
 tbody tr.bargain:hover { background: rgba(78, 201, 160, .16); }
 tbody tr.staged-row { box-shadow: inset 2px 0 0 var(--accent); }
 th.num, td.num { text-align: right; }
 
-/* THE DECISION COLUMNS MUST NOT SCROLL OFF. Adding PF and FGMI widened the table past
-   the board pane, and the first thing to fall off the right edge was $ / walk-away /
-   fit -- the three columns the entire screen exists to produce. Thirteen dense stat
-   columns get tighter gutters so those three stay visible; the stat cells are tabular
-   numerals of three or four characters and read fine at this spacing, while the columns
-   that decide a bid keep their room.
+/* THE DECISION COLUMNS MUST NOT SCROLL OFF. Adding PF and FGMI, then expected clear and
+   surplus, widened the table past the board pane. The side rails above are deliberately
+   narrow and the dense stat columns below use tight gutters so $ / walk-away / clear /
+   surplus / fit remain visible; these are the columns the screen exists to produce.
 
    Measured rather than eyeballed: the table was 973px inside an 882px pane, so walk-away
    was clipped and fit was entirely off-screen at 1512px wide. */
@@ -302,6 +300,7 @@ td.name { white-space: nowrap; }
   background: #2a3145; color: var(--dim);
 }
 td.walkaway { color: var(--accent); }
+td.clearing { color: var(--dim); }
 
 .caveat {
   margin-top: 10px; padding: 8px 12px;

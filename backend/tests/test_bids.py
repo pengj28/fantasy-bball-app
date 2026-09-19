@@ -20,7 +20,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from backend.fbb.constants import BARGAIN_HIGHLIGHT_MIN, STRATEGY_FIT_THRESHOLD
+from backend.fbb.constants import STRATEGY_FIT_THRESHOLD
 from backend.fbb.league.events import DraftLog
 from backend.fbb.league.state import Draft, derive
 from backend.fbb.model.marginal import undrafted_candidates
@@ -180,7 +180,7 @@ def test_a_full_roster_bids_nothing(board, draft):
     assert np.all(result.bids[result.teams.index(other)] == 0.0)
 
 
-def test_the_ceiling_never_includes_your_own_bid(board, draft):
+def test_expected_clearing_never_includes_your_own_bid(board, draft):
     state = draft.state()
     candidates = undrafted_candidates(board, state)[:10]
     result = opponent_bids(board, state, candidates, board.market_price[list(candidates)])
@@ -189,7 +189,7 @@ def test_the_ceiling_never_includes_your_own_bid(board, draft):
     others = [i for i, t in enumerate(result.teams) if t != me]
     expected = result.bids[others].max(axis=0) + get_settings().min_bid
 
-    assert np.allclose(result.ceiling(me), expected)
+    assert np.allclose(result.expected_clearing(me), expected)
 
 
 # -- generation 3: the willingness-to-pay curve --------------------------------
@@ -228,15 +228,16 @@ def test_a_candidate_already_in_the_shared_completion_is_swapped_out(board, draf
     assert np.all(np.diff(curves.raw[0]) <= 1e-12)
 
 
-def test_max_bid_respects_both_caps(board, draft):
+def test_max_bid_is_the_crossing_under_only_your_feasibility_cap(board, draft):
     state = draft.state()
     candidates = undrafted_candidates(board, state)[:10]
     curves = willingness_to_pay(board, state, get_settings().my_team, candidates)
-    ceiling = np.full(len(candidates), 7.0)
-    bids = max_bids(curves, ceiling)
+    bids = max_bids(curves)
 
+    assert np.allclose(
+        bids, np.clip(curves.crossing, 0.0, curves.feasibility_cap)
+    )
     assert np.all(bids <= curves.feasibility_cap + 1e-9)
-    assert np.all(bids <= 7.0 + 1e-9)
     assert np.all(bids >= 0.0)
 
 
@@ -291,14 +292,13 @@ def test_nothing_is_starred_when_nothing_is_positive():
     assert not stars(values).any()
 
 
-def test_a_plus_one_bargain_is_not_a_bargain():
-    """Landmine 14. The opponent-budget ceiling hands back market + $1 on ~every player
-    you out-value the field on; ~140 rows once read exactly +$1.0."""
-    market = np.array([40.0, 40.0, 40.0])
-    max_bid = np.array([41.0, 42.0, 43.0])
+def test_a_bargain_has_at_least_one_auction_increment_of_expected_surplus():
+    """Phase 12 derives the green threshold from auction mechanics, not a tuned $3."""
+    clearing = np.array([40.0, 40.0, 40.0])
+    walk_away = np.array([40.99, 41.0, 43.0])
 
-    assert BARGAIN_HIGHLIGHT_MIN == 3.0
-    assert list(bargains(max_bid, market)) == [False, False, True]
+    assert get_settings().min_bid == 1
+    assert list(bargains(walk_away, clearing)) == [False, True, True]
 
 
 def test_strategy_chips_need_to_clear_balanced():
@@ -370,11 +370,24 @@ def test_below_replacement_rows_report_no_max_bid(board):
         assert has_bid == (board.replacement.vor[index_by_id[row["person_id"]]] > 0)
 
 
-def test_max_bid_never_exceeds_the_opponent_ceiling_on_the_real_board(board):
+def test_walk_away_and_expected_clearing_stay_separate_on_the_real_board(board):
     live = live_board(board, derive(()))
     priced = [r for r in live.rows if r["max_bid"] is not None]
 
     assert priced
+    assert any(
+        row["max_bid"] > row["expected_clearing_price"] + 1e-9
+        for row in priced
+    )
     for row in priced:
-        assert row["max_bid"] <= row["opponent_ceiling"] + 1e-9
         assert row["max_bid"] <= live.curves.feasibility_cap + 1e-9
+        if row["max_bid"] <= 0:
+            assert row["expected_surplus"] is None
+            assert not row["bargain"]
+        else:
+            assert row["expected_surplus"] == pytest.approx(
+                row["max_bid"] - row["expected_clearing_price"]
+            )
+            assert row["bargain"] == (
+                row["expected_surplus"] >= get_settings().min_bid
+            )

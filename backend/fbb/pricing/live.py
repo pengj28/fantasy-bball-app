@@ -7,12 +7,11 @@ twice and the pool pipeline three times per refresh.
 
 WHAT IS EXPENSIVE AND WHAT IS NOT. Fit delta and the punt ensemble are single vectorised
 passes over the whole undrafted pool, so they are computed for every row. The
-willingness-to-pay curve is not: it re-imputes your roster once per (candidate, price)
-and costs ~9 imputations per player. It is therefore run only over the ROSTERABLE tier
-(VOR > 0, ~145 of ~430), which is also the board's default view. Rows below replacement
-report `max_bid = None`, which is honest -- their walk-away price is the minimum bid by
-definition of being priced at the floor, and pretending to have run a lookahead on them
-would be a lie about where the number came from.
+willingness-to-pay frontier builds ~9 objective-greedy completions and evaluates the
+whole candidate grid in one batch, but remains the expensive half. It is therefore run
+only over the ROSTERABLE tier (VOR > 0, ~145 of ~430), which is also the board's default
+view. Rows below replacement report `max_bid = None`, which is honest -- their walk-away
+price was not computed.
 
 TWO PRICES, TWO RATES. Every dollar figure on the board is at the LIVE rate. The frozen
 pre-draft rate stays behind imputation, where using the live one would be circular. Both
@@ -101,23 +100,29 @@ def live_board(
     opponents = opponent_bids(
         board, state, bid_candidates, bid_prices, projection=projection,
     )
-    ceilings = opponents.ceiling(team)
+    expected_clearing = opponents.expected_clearing(team)
     curves = willingness_to_pay(
         board, state, team, bid_candidates,
         excluded=punts, blend=blend, projection=projection,
     )
-    bids = max_bids(curves, ceilings)
+    bids = max_bids(curves)
+    expected_surplus = bids - expected_clearing
 
     max_bid = np.full(len(candidates), np.nan)
-    ceiling = np.full(len(candidates), np.nan)
+    clearing = np.full(len(candidates), np.nan)
+    surplus = np.full(len(candidates), np.nan)
     max_bid[bid_rows] = bids
-    ceiling[bid_rows] = ceilings
+    clearing[bid_rows] = expected_clearing
+    # A zero crossing means "no signal", not an intrinsic value of zero. Subtracting a
+    # clearing estimate from it would manufacture a negative-surplus claim the model did
+    # not make, so those rows stay blank just like walk-away does in the UI.
+    surplus[bid_rows] = np.where(bids > 0, expected_surplus, np.nan)
 
     # -- flags ------------------------------------------------------------------
     cutoff = star_threshold(fit)
     starred = stars(fit, cutoff)
     green = np.zeros(len(candidates), dtype=bool)
-    green[bid_rows] = bargains(bids, bid_prices)
+    green[bid_rows] = bargains(bids, expected_clearing)
     chips = strategy_chips(
         ensemble.normalized, [s.strategy.name for s in ensemble.standings]
     )
@@ -134,8 +139,11 @@ def live_board(
             personal_value=float(ensemble.blended[position]),
             fit_delta=float(fit[position]),
             max_bid=None if np.isnan(max_bid[position]) else float(max_bid[position]),
-            opponent_ceiling=(
-                None if np.isnan(ceiling[position]) else float(ceiling[position])
+            expected_clearing_price=(
+                None if np.isnan(clearing[position]) else float(clearing[position])
+            ),
+            expected_surplus=(
+                None if np.isnan(surplus[position]) else float(surplus[position])
             ),
             star=bool(starred[position]),
             bargain=bool(green[position]),

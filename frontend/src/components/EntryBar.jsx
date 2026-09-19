@@ -155,6 +155,15 @@ export default function EntryBar({
               walk-away ${Math.round(staged.max_bid)}
             </span>
           )}
+          {staged.expected_clearing_price != null && (
+            <span>clear ${Math.round(staged.expected_clearing_price)}</span>
+          )}
+          {staged.expected_surplus != null && (
+            <span>
+              surplus {staged.expected_surplus >= 0 ? '+' : ''}
+              ${Math.round(staged.expected_surplus)}
+            </span>
+          )}
           <button type="button" className="link" onClick={() => onStage(null)}>
             clear
           </button>

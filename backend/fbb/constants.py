@@ -168,11 +168,6 @@ OPPONENT_FIT_MARGIN = 1.0
 #: Display-side: percentile of positive fit deltas among VISIBLE rows that earns a star.
 FIT_DELTA_STAR_PERCENTILE = 0.90
 
-#: Display-side: minimum (max_bid - market_price) to earn a green bargain tint.
-#: NOT > 0. The opponent-budget ceiling mechanically hands back a "+$1 bargain" on
-#: ~every player you out-value the field on; ~140 rows showed exactly +$1.0. Artifact.
-BARGAIN_HIGHLIGHT_MIN = 3.0
-
 #: Softmax temperature on punt viability, annealed linearly in league-wide roster fill
 #: fraction from HIGH (empty board) to LOW (full board). High temperature early means the
 #: blend is near-uniform -- you do not know your build yet, so the board stays balanced;

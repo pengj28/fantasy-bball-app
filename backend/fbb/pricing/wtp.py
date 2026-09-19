@@ -19,10 +19,9 @@ If the candidate already appears in a generated completion, that option is regen
 with the candidate in the real roster. Otherwise the player would be counted twice and
 the apparent value of exactly the most natural stand-in would collapse to zero.
 
-THE OUTPUT IS A WALK-AWAY PRICE, NOT A BIDDING POLICY. A seat that literally bids its
-max-bid output loses nearly every contested lot: the opponent ceiling caps you at
-modelled-others + $1, so any error in the opponent model loses the player. That is fine
-for a human in an ascending auction and fatal as a sealed bid. The UI must say so.
+THE OUTPUT IS A WALK-AWAY PRICE, NOT A BIDDING POLICY. Phase 12 removed the opponent
+model's expected clearing price from this number: what somebody else may pay is useful
+auction information, but it cannot lower what the player is worth to your roster.
 """
 from __future__ import annotations
 
@@ -57,8 +56,7 @@ class WtpCurves:
     #: (n_candidates, n_grid) values from the nested feasible completion frontier.
     raw: np.ndarray
 
-    #: (n_candidates,) dollars where the frontier crosses zero. NOT yet capped by
-    #: the opponent ceiling -- that is a separate signal and lives in `max_bids`.
+    #: (n_candidates,) dollars where the frontier crosses zero.
     crossing: np.ndarray
 
     #: The budget-feasibility cap: the most you could spend on ONE more player.
@@ -216,18 +214,14 @@ def willingness_to_pay(
     )
 
 
-def max_bids(curves: WtpCurves, ceiling: np.ndarray | None = None) -> np.ndarray:
-    """The final walk-away price: the crossing, under both of section 7.3's caps.
+def max_bids(curves: WtpCurves) -> np.ndarray:
+    """Your walk-away prices: WTP crossings capped only by your own feasibility.
 
-    The feasibility cap is already the right-hand end of the grid, so a curve that never
-    crosses is capped by construction. The opponent-budget ceiling is applied here,
-    separately, because it is a fact about the ROOM rather than about your valuation --
-    and because mixing it into the curve would hide where the `+$1` artifact comes from.
+    The grid ends at the feasibility cap, so a curve that never crosses is capped by
+    construction. Expected clearing price belongs beside this value, never inside it:
+    another team's willingness to pay does not change the player's value to your roster.
     """
-    bids = np.clip(curves.crossing, 0.0, curves.feasibility_cap)
-    if ceiling is None:
-        return bids
-    return np.minimum(bids, np.clip(np.asarray(ceiling, dtype=float), 0.0, None))
+    return np.clip(curves.crossing, 0.0, curves.feasibility_cap)
 
 
 def zero_crossing(prices: np.ndarray, values: np.ndarray) -> float:

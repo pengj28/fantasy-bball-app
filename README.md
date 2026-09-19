@@ -187,11 +187,11 @@ whole board for your seat and reports the reference shape:
 ```
 
 It verifies that fit delta is exactly zero before the first pick, that the inflation
-ticker reads 0%, and that the `+$1` opponent-ceiling artifact is never highlighted as a
-bargain. It also prints the **noise floor of the willingness-to-pay curve**, measured on
-candidates who cannot affect your lineup and whose curves must therefore be identical.
-That floor is currently large relative to the signal — read it before trusting any single
-max bid, and see the Phase 5 section of the plan for what is known about why.
+ticker reads 0%, that walk-away is not capped by expected clearing, and that the old
+mechanical `market + $1` max-bid artifact is gone. It also prints the **noise floor of the
+willingness-to-pay curve**, measured on candidates who cannot affect your lineup and whose
+curves must therefore be identical. Phase 12's feasible frontier has collapsed that
+spread to numerical zero.
 
 ## Draft day
 
@@ -228,13 +228,13 @@ no reason to be anywhere else while the room is bidding.
 | Screen shows a red error | It is the domain error's own sentence and it says what is wrong (who, how much, why it is refused). Fix the input and re-enter. |
 | Want a backup mid-draft | Export from Settings. Import validates against your league before it writes, so a backup from a different league or an older budget is refused rather than applied. |
 
-**What to trust on the board, and what not to.** Market price is the reliable column.
-The **walk-away** column is a ceiling, not an opening bid, and it is the number with a
-measured weakness: before the first pick, 118 of 145 curves come back flat and render as
-`—`. **A `—` means no signal, not "worth nothing"** — use market price for those players.
-Phase 8 measured a seat that reads those blanks as valuations losing by 0.038 win rate,
-so this is not a theoretical caveat. The ⭐ (fits your build) and green tint (cheap
-relative to your own valuation) are separate signals and stay useful.
+**What to trust on the board, and what not to.** Market price is the stable reference.
+The **walk-away** column is your roster's intrinsic WTP crossing, not an opening bid;
+**expected clear** estimates what the strongest rival may make you pay; **surplus** is the
+difference. Before the first pick, 5 of 145 current curves render as `—`. **A `—` means no
+signal, not "worth nothing"** — use market price for those players. The ⭐ (fits your
+build) and green tint (at least one auction increment of expected surplus) are separate
+signals and stay useful.
 
 ## After the draft
 
@@ -294,12 +294,10 @@ The resample scorer needs the game-log cache, which is **gitignored** (public NB
 derived, one command to rebuild). Without it the harness runs parametric-only and says
 so — a result from that alone is not a verdict.
 
-`--policy` picks how the engine's board becomes a bid, and it is the first thing to vary
-rather than any constant: the engine emits a *walk-away price*, not a bidding policy, and
-turning one into the other is a choice. `walk_away` is the number the app puts on screen,
-`crossing` drops the opponent-budget cap, `additive` bids market plus a fit premium. See
-`backend/fbb/sim/seats.py` for why that distinction is the harness's most consequential
-design decision.
+`--policy` picks how the engine's board becomes a bid. `walk_away` is the uncapped WTP
+crossing the app now puts on screen; `crossing` is retained as a historical alias so the
+Phase 12 S2 falsification command stays reproducible; `additive` bids market plus a fit
+premium. See `backend/fbb/sim/seats.py` for the semantics.
 
 Every number comes back with a SEM and a 95% CI, and `--log DIR` writes a per-draft JSONL
 carrying punt standings, nomination order, every purchase and every bid the engine made —

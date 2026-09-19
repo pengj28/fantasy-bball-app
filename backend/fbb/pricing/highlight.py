@@ -1,13 +1,13 @@
 """Two signals, never blended -- and the thresholds that keep them honest.
 
     fit delta (star)     = live personal value - neutral-state baseline value
-    market bargain (green) = your max bid - market price
+    expected surplus (green) = your walk-away - expected clearing price
 
 They answer different questions and a player can be either, both or neither. Fit delta
-says "your build has made this player worth more to you than their raw ranking"; bargain
-says "you can get them for less than they are worth to you". The strongest signal on the
-board is a row that is both, and collapsing them into one number destroys exactly that
-information.
+says "your build has made this player worth more to you than their raw ranking"; expected
+surplus says "the room may let you get them for less than they are worth to you". The
+strongest signal on the board is a row that is both, and collapsing them into one number
+destroys exactly that information.
 
 BOTH ARGUMENTS OF FIT DELTA MUST BE MODEL-B WIN-UNITS. Subtracting the G-score-based
 `baseline_value` from a Model-B marginal is a category error -- different model,
@@ -18,9 +18,8 @@ EVERY THRESHOLD HERE IS DISPLAY-SIDE AND DELIBERATE:
   * The star cutoff is a PERCENTILE of the positive fit deltas among VISIBLE rows, not a
     fixed number. Fit delta is a signed float whose scale moves through the draft, so
     "high" is inherently relative to what is on the board in front of you right now.
-  * The bargain cutoff is $3, NOT $0. The opponent-budget ceiling mechanically hands you
-    market + $1 on every player you out-value the field on -- roughly 140 rows once read
-    exactly +$1.0. Highlighting those is highlighting an artifact of the ceiling rule.
+  * Expected surplus must cover one legal auction increment. This threshold is derived
+    from the league's minimum bid at call time, not tuned against one board snapshot.
   * A per-strategy chip must clear Balanced by a margin, so float noise cannot produce
     one.
 """
@@ -30,9 +29,8 @@ from typing import Sequence
 
 import numpy as np
 
-from ..constants import (
-    BARGAIN_HIGHLIGHT_MIN, FIT_DELTA_STAR_PERCENTILE, STRATEGY_FIT_THRESHOLD,
-)
+from ..constants import FIT_DELTA_STAR_PERCENTILE, STRATEGY_FIT_THRESHOLD
+from ..settings import get_settings
 
 
 def star_threshold(
@@ -64,13 +62,15 @@ def stars(fit_delta: np.ndarray, threshold: float | None = None) -> np.ndarray:
 
 
 def bargains(
-    max_bid: np.ndarray,
-    market_price: np.ndarray,
-    minimum: float = BARGAIN_HIGHLIGHT_MIN,
+    walk_away: np.ndarray,
+    expected_clearing: np.ndarray,
+    minimum: float | None = None,
 ) -> np.ndarray:
-    """(n,) bool. Obtainable at least `minimum` dollars under their worth to you."""
-    return (np.asarray(max_bid, dtype=float)
-            - np.asarray(market_price, dtype=float)) >= minimum
+    """(n,) bool. Expected surplus covers at least one auction increment."""
+    if minimum is None:
+        minimum = float(get_settings().min_bid)
+    return (np.asarray(walk_away, dtype=float)
+            - np.asarray(expected_clearing, dtype=float)) >= minimum
 
 
 def strategy_chips(

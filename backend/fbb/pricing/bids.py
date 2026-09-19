@@ -28,10 +28,10 @@ passive bidder for structural reasons that have nothing to do with their roster.
 team's marginals are therefore slope-normalised against Balanced at that team's OWN
 projected roster -- the same correction phase 4 applies to the blend, applied per team.
 
-WHAT THIS IS FOR. Opponent bids are a ceiling check, not a valuation: your own number
-comes from the price-aware curve in `wtp.py`. Section 7.3 is explicit that running the
-expensive lookahead for all 15 opponents multiplies the per-refresh cost ~16x for a
-number nobody reads, and a same-order estimate is plenty for a ceiling.
+WHAT THIS IS FOR. Opponent bids estimate an expected clearing price, not your valuation:
+your own number comes from the price-aware curve in `wtp.py`. Running the expensive
+lookahead for all 15 opponents would multiply the per-refresh cost ~16x; a same-order
+estimate is enough to answer what the room may make you pay.
 """
 from __future__ import annotations
 
@@ -76,17 +76,17 @@ class OpponentBids:
     def by_team(self) -> Mapping[str, np.ndarray]:
         return {name: self.bids[i] for i, name in enumerate(self.teams)}
 
-    def ceiling(self, team: str) -> np.ndarray:
-        """(n_candidates,) the most `team` should ever have to pay.
+    def expected_clearing(self, team: str) -> np.ndarray:
+        """(n_candidates,) estimated price for `team` to beat the strongest rival.
 
         One minimum bid above the best any SINGLE opponent could rationally do. Not the
         second-highest and not a sum: an ascending auction ends one increment above the
         last rival still in it, so the binding constraint is the single strongest
         opponent bid, each already capped by that opponent's own feasibility.
 
-        This is also the source of the `+$1` bargain artifact (section 8): whenever you
-        out-value the field, the ceiling hands back market + $1 and ~every row looks
-        like a $1 "deal". That is why the bargain threshold is $3, not $0.
+        This used to cap the walk-away price. That mixed an acquisition-cost estimate
+        into intrinsic value and mechanically turned market + $1 into the displayed
+        max bid. Phase 12 keeps the estimate but displays it under its honest name.
         """
         min_bid = get_settings().min_bid
         others = [i for i, name in enumerate(self.teams) if name != team]

@@ -265,7 +265,7 @@ def _draft_record(
         ],
         "engine_bids": [
             {k: entry[k] for k in ("lot", "person_id", "market", "crossing",
-                                   "ceiling", "bid", "leader")}
+                                   "expected_clearing", "bid", "leader")}
             for entry in seat.log
         ],
     }

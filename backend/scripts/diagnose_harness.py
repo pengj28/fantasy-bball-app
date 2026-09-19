@@ -95,7 +95,11 @@ def _bids(rows: list[dict]) -> None:
     bid = np.array([b["bid"] for b in bids], dtype=float)
     market = np.array([b["market"] for b in bids], dtype=float)
     crossing = np.array([b["crossing"] for b in bids], dtype=float)
-    ceiling = np.array([b["ceiling"] for b in bids], dtype=float)
+    # Older saved runs used `ceiling`; keep them diagnosable after the signal was
+    # renamed to describe what it actually estimates.
+    clearing = np.array([
+        b.get("expected_clearing", b.get("ceiling")) for b in bids
+    ], dtype=float)
 
     print()
     print("-- the bid itself " + "-" * 60)
@@ -103,8 +107,8 @@ def _bids(rows: list[dict]) -> None:
     print(f"  submitted $0:                 {(bid == 0).mean() * 100:5.1f}%")
     if not np.isnan(crossing).all():
         print(f"  WTP crossing was $0:          {np.nanmean(crossing == 0) * 100:5.1f}%")
-        print(f"  ceiling below the crossing:   "
-              f"{np.nanmean(crossing > ceiling) * 100:5.1f}%")
+        print(f"  expected clearing below WTP:  "
+              f"{np.nanmean(crossing > clearing) * 100:5.1f}%")
         print("    (the first number is the lookahead collapsing; the second is the")
         print("     opponent model capping a valuation it had. Different bugs.)")
 

@@ -132,7 +132,7 @@ Plus two invariants this build established that the spec states only implicitly:
 | 9 | The open problem | §16.5, §12 | ⬜ diagnosed, not fixed |
 | 10 | **The league added two categories** | §2–§4 amendments | ✅ built — harness not re-run |
 | 11 | Outside review + seven measurements | — | ✅ done — two of its own verdicts withdrawn |
-| 12 | **The remodel** | §12, §16.5 | 🚧 S1 built and falsification gates pass; S2 next |
+| 12 | **The remodel** | §12, §16.5 | 🚧 S1–S2 built and gates pass; S3 next |
 
 **352 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
 URL, keyboard-driven live entry. Four of the five planned tabs are built; "My Team" stays
@@ -1910,12 +1910,12 @@ output — real, measured at +0.020, and cheap to remove, but not the cause of t
 
 ---
 
-## Phase 12 — The remodel 🚧 **S1 built; S2 next**
+## Phase 12 — The remodel 🚧 **S1–S2 built; S3 next**
 
 *Three further measurements withdrew two of Phase 11's own verdicts, and the result is a
-different and much shorter critical path. S1 is now implemented and passes both of its
-falsification tests; everything from S2 onward remains a build order with a falsification
-test attached to each step.*
+different and much shorter critical path. S1 and S2 are now implemented and pass their
+gates; everything from S3 onward remains a build order with a falsification test attached
+to each step.*
 
 ### M6–M8: the three probes that reordered everything
 
@@ -2093,7 +2093,7 @@ useful alarm; after S1 it would be stale misinformation.
 
 ---
 
-**S2 — Remove the opponent ceiling from `max_bid`.**
+**S2 — Remove the opponent ceiling from `max_bid`. ✅**
 
 `wtp.py`'s docstring already says the output is a walk-away price rather than a bidding
 policy, and then `max_bids` caps it with a bidding-policy quantity. Keep the ceiling,
@@ -2113,6 +2113,25 @@ inherited.
 
 *Falsification:* `--policy crossing` at N=200 paired, both scorers, which already exists
 and previously moved the delta from −0.0381 to −0.0180.
+
+**Built result (2026-09-19).** `max_bid` is now the WTP crossing clipped only to the
+buyer's own feasibility cap. The generation-2 room model survives as
+`expected_clearing_price`, and the board shows `expected_surplus = walk_away − expected
+clearing` as a separate column. A zero crossing still means "no signal", so its surplus
+is blank rather than a manufactured negative number.
+
+The bargain cutoff is no longer the un-derived `$3` guess. Green now means expected
+surplus covers at least one legal auction increment, read from `min_bid` at call time.
+At pick 0 the old signature is gone: **0 of 145** walk-away prices equal `market + $1`
+(previously 101 of 145 after S1), and **123 of 145** intrinsic walk-away prices sit above
+the room estimate. The resulting green signal is broad (**121 of 145** rows), which is
+an honest new display verdict rather than a reason to tune another threshold against one
+snapshot: S6 still owns signal interpretability.
+
+The N=200 paired falsification was already run under the historical `crossing` policy and
+measured the expected +0.020 movement. The harness keeps `crossing` as an alias so that
+command remains reproducible; `walk_away` now has the same uncapped semantics as the app.
+No new costly batch was launched for this implementation checkpoint.
 
 ---
 

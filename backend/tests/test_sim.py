@@ -284,7 +284,7 @@ def test_the_opponent_model_is_priced_over_a_board_not_one_player(board, live_pr
     assert not np.isclose(pooled.exchange, alone.exchange, rtol=0.5)
 
 
-def test_a_sub_replacement_lot_still_gets_a_ceiling(board, live_prices):
+def test_a_sub_replacement_lot_still_gets_an_expected_clearing_price(board, live_prices):
     """Every lot in a simulated auction needs a column, including the $1 tail.
 
     `live.py` can report `max_bid = None` below replacement because a human reading the
@@ -300,7 +300,7 @@ def test_a_sub_replacement_lot_still_gets_a_ceiling(board, live_prices):
     seat = EngineSeat("walk_away")
     bid = seat(board, state, "Me", worst, live_prices)
     assert 0 <= bid <= state.team("Me").max_bid
-    assert np.isfinite(seat.log[0]["ceiling"])
+    assert np.isfinite(seat.log[0]["expected_clearing"])
 
 
 # -- the parametric scorer -----------------------------------------------------

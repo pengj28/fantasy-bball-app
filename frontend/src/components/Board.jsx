@@ -70,7 +70,19 @@ function walkAwayHint(row) {
     return 'No signal — the curve is already at or below zero at $0. This is NOT '
       + '"worth nothing"; lead with market price for this player.'
   }
-  return `Walk away above $${Math.round(row.max_bid)}. A ceiling, not an opening bid.`
+  return `Your roster value is $${Math.round(row.max_bid)}. Walk away above it; `
+    + 'this is not an opening bid and is not capped by what opponents may pay.'
+}
+
+function clearingPrice(row) {
+  if (row.expected_clearing_price == null) return '—'
+  return Math.round(row.expected_clearing_price)
+}
+
+function expectedSurplus(row) {
+  if (row.expected_surplus == null) return '—'
+  const rounded = Math.round(row.expected_surplus)
+  return rounded > 0 ? `+${rounded}` : rounded
 }
 
 export default function Board({ rows, onStage, stagedId }) {
@@ -146,6 +158,15 @@ export default function Board({ rows, onStage, stagedId }) {
               <th className="num" title="Walk-away price, not a bidding policy">
                 Walk‑away
               </th>
+              <th
+                className="num"
+                title="Estimated price needed to beat the strongest modelled opponent"
+              >
+                Clear
+              </th>
+              <th className="num" title="Walk-away minus expected clearing price">
+                Surplus
+              </th>
               <th className="num" title="Live value minus neutral-state baseline value">
                 Fit
               </th>
@@ -194,6 +215,20 @@ export default function Board({ rows, onStage, stagedId }) {
                   title={walkAwayHint(row)}
                 >
                   {walkAway(row)}
+                </td>
+                <td
+                  className="num clearing"
+                  title="Expected clearing price: strongest modelled opponent bid plus one auction increment."
+                >
+                  {clearingPrice(row)}
+                </td>
+                <td
+                  className={`num surplus ${row.expected_surplus > 0 ? 'pos' : row.expected_surplus < 0 ? 'neg' : 'dim'}`}
+                  title={row.expected_surplus == null
+                    ? 'No surplus signal because the walk-away curve returned no signal.'
+                    : 'Expected surplus: your walk-away price minus expected clearing price.'}
+                >
+                  {expectedSurplus(row)}
                 </td>
                 <td className={`num ${row.fit_delta > 0 ? 'pos' : row.fit_delta < 0 ? 'neg' : 'dim'}`}>
                   {row.fit_delta === 0 ? '0' : row.fit_delta.toFixed(3)}

@@ -38,9 +38,10 @@ Hashtag projections (saved HTML)
   → Model B: marginal value = Δ P(win ≥6 of 11 | top-weighted) [marginal.py, winprob.py]
   → punt ensemble: 12 builds, viability-weighted, slope-normalised  [punt.py]
   → fit delta (live blend − neutral blend)                     [live.py]
-  → opponent bids (gen 2) → opponent ceiling                   [bids.py]
+  → opponent bids (gen 2) → expected clearing price            [bids.py]
   → willingness-to-pay curve in price → zero crossing          [wtp.py]
-  → MAX BID = min(crossing, feasibility cap, opponent ceiling)
+  → MAX BID = min(crossing, feasibility cap)
+  → expected surplus = max bid − expected clearing price       [live.py]
 ```
 
 Everything above the dashed line is draft-state-independent and cached on the projection
@@ -584,20 +585,21 @@ collapsing them into one number destroys exactly that information.
   through the draft. Negatives are excluded *before* the percentile rather than clipped,
   or a board where most rows are negative (normal once a build is committed) would put the
   90th percentile down among the near-zeros and star half the screen.
-- **Bargain cutoff is $3, not $0.** The opponent-budget ceiling mechanically hands back
-  `market + $1` on ~every player you out-value the field on — ~140 rows once read exactly
-  +$1.0. Highlighting those is highlighting an artifact of the ceiling rule.
+- **Bargain cutoff is one legal auction increment.** Green is derived from expected
+  surplus (`walk-away − expected clearing`), and the threshold is the league's `min_bid`
+  read at call time. The old `$3` guess existed only to suppress a now-retired ceiling
+  artifact.
 - **Strategy chips** need a build's slope-normalised marginal to clear Balanced by ≥ 0.03,
   so float noise cannot produce a chip.
 
 ---
 
-## 12. Opponent bids (generation 2) and the ceiling
+## 12. Opponent bids (generation 2) and expected clearing
 
 ```
 bid(T)  = max(0, market + λ · (mv(T) − max(mv_avg, 0)))      capped by T's own max_bid
 λ       = Σ market / Σ positive mv_avg     over the priced board — ONE global number
-ceiling = max over the 15 other teams' bids  +  $1
+expected clearing = max over the 15 other teams' bids  +  $1
 ```
 
 **Generation 1 is forbidden and this module exists because of how it failed.** Scaling the
@@ -616,12 +618,13 @@ Each team's marginals are **slope-normalised per team** against Balanced at that
 projected roster — the same landmine-5 correction, applied per team, so a team inferred to
 be punting isn't read as a structurally passive bidder.
 
-**The ceiling is a max, not a second-highest and not a sum.** An ascending auction ends one
-increment above the last rival still in it, so the binding constraint is the single
-strongest opponent bid, each already capped by that opponent's own feasibility.
+**Expected clearing is a max, not a second-highest and not a sum.** An ascending auction
+ends one increment above the last rival still in it, so the binding constraint is the
+single strongest opponent bid, each already capped by that opponent's own feasibility.
 
-This is a **ceiling check, not a valuation** — running the expensive lookahead for all 15
-opponents would multiply the per-refresh cost ~16× for a number nobody reads.
+This is an **acquisition-cost estimate, not a valuation** — running the expensive
+lookahead for all 15 opponents would multiply the per-refresh cost ~16×. Phase 12 S2
+removed it from `max_bid` and kept it visible under its honest name.
 
 > **Measured: generation 2 is not a submittable bid.** A seat that bids its own gen-2
 > number finishes dead last in **175 of 200** drafts, delta −0.329, spending $51 of $200.
@@ -672,23 +675,24 @@ can't disagree about what build you're drafting.
 **Final composition:**
 
 ```
-max_bid = min( clip(crossing, 0, feasibility_cap), opponent_ceiling )
+max_bid = clip(crossing, 0, feasibility_cap)
 feasibility_cap = budget_remaining − $1 × (unfilled − 1)
+expected_clearing = max(other_team_bid) + $1
+expected_surplus = max_bid − expected_clearing
 ```
 
-The opponent ceiling is applied **here, separately**, rather than being mixed into the
-curve, because it is a fact about the *room* rather than about your valuation — and
-because mixing it in would hide where the `+$1` artifact comes from.
+Expected clearing is displayed **beside** the walk-away and never caps it. It is a claim
+about the room rather than about your valuation; mixing the two previously converted an
+acquisition-cost estimate into a false upper bound on intrinsic value.
 
 **Cost management:** the main continuation search costs ~9 completions per refresh, not
 ~9 per player. Candidate rows are vector additions followed by one batched objective
 evaluation; only candidates already present in an option need a one-body replacement.
 The lookahead remains restricted to the rosterable tier (VOR > 0, ~145 of ~430).
 
-**The output is a walk-away price, not a bidding policy.** A seat that literally bids its
-max-bid output loses nearly every contested lot, because the opponent ceiling caps you at
-modelled-others + $1 and any error in the opponent model loses the player. Fine for a human
-in an ascending auction; fatal as a sealed bid. The UI says so.
+**The output is a walk-away price, not an opening bid.** It is now the intrinsic WTP
+crossing under your own budget feasibility. Expected clearing says what the model thinks
+the room may require; expected surplus is the gap between the two.
 
 **Display rule that is part of the model, not cosmetics:** a crossing of ≤ 0 renders as an
 em dash, never as "0". The curve being at or below zero at a price of $0 means the
@@ -761,7 +765,7 @@ treating as fitted): `VIABILITY_FIT_WEIGHT` 0.70 and `VIABILITY_REST_WEIGHT` 0.1
 
 **GUESS** (open knobs, none ever statistically significant): `TOP_TEAM_WEIGHT_BETA` 1.5,
 `MIN_WEEKS_FOR_EMPIRICAL_TAU` 8, `MIN_PICKS_FOR_INFERENCE` 3, `OPPONENT_FIT_MARGIN` 1.0,
-`FIT_DELTA_STAR_PERCENTILE` 0.90, `BARGAIN_HIGHLIGHT_MIN` 3.0, **`PUNT_TEMPERATURE_HIGH`
+`FIT_DELTA_STAR_PERCENTILE` 0.90, **`PUNT_TEMPERATURE_HIGH`
 3.0 / `PUNT_TEMPERATURE_LOW` 0.4 (both explicitly un-derived)**,
 `END_STATE_AFFORDABILITY_TOLERANCE` 1.15, `STRATEGY_FIT_THRESHOLD` 0.03. Plus
 `GRID_POINTS = 9` in `wtp.py`, which is a named knob for the same reason.

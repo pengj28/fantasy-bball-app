@@ -12,25 +12,20 @@ pretending otherwise would bury the most likely explanation for whatever this ha
 reports. Three policies are therefore first-class and named, all three built out of code
 the app already ships:
 
-  walk_away  min(WTP crossing, opponent-budget ceiling) -- literally the `max_bid`
-             column on screen. This is the default because it is the number the tool
-             puts in front of a human, and measuring anything else would be measuring a
-             policy nobody is being offered.
-  crossing   the WTP crossing alone, without the opponent-budget ceiling. Isolates the
-             cap: the ceiling is an estimate of what OTHERS will pay, and capping your
-             own truthful value by your model of others is exactly the move that loses
-             a second-price auction whenever that model is low.
+  walk_away  the WTP crossing, capped only by the seat's own feasibility -- literally
+             the `max_bid` column on screen after Phase 12 S2.
+  crossing   historical alias for `walk_away`, retained so the already-recorded paired
+             S2 falsification run remains reproducible under its original command.
   additive   the generation-2 additive-lambda bid from `bids.py`, applied to your own
              seat instead of an opponent's: market price plus dollars for how unusually
              well the player fits you. Never collapses to zero, so it isolates the
              price-aware lookahead from everything else the engine knows.
 
-WHY A SECOND-PRICE AUCTION MAKES `walk_away` COHERENT AT ALL. Submitting your true
-walk-away is the dominant strategy under second-price settlement, so this is not a
-category error -- an ascending auction where you drop out at your walk-away has the same
-outcome. The suspect part is not the semantics, it is the CEILING: `walk_away` is capped
-at modelled-others + $1, which makes the submitted number depend on the opponent model
-rather than on value alone. `crossing` exists to measure exactly that difference.
+WHY A SECOND-PRICE AUCTION MAKES `walk_away` COHERENT. Submitting your true walk-away is
+the dominant strategy under second-price settlement; an ascending auction where you drop
+out there has the same outcome. The retired implementation capped this value at
+modelled-others + $1. Phase 12's paired `crossing` run measured the damage, then S2 made
+that uncapped crossing the app's walk-away price.
 
 NOTHING HERE TUNES ANYTHING. These are alternative readings of an output the engine
 already produces, not new constants; no value in `constants.py` is touched.
@@ -110,7 +105,7 @@ class EngineSeat:
             projection=projection,
         )
         column = tier.index(index)
-        ceiling = float(opponents.ceiling(team)[column])
+        expected_clearing = float(opponents.expected_clearing(team)[column])
 
         if self.policy == "additive":
             row = opponents.teams.index(team)
@@ -122,10 +117,7 @@ class EngineSeat:
                 excluded=punts, blend=blend, projection=projection,
             )
             crossing = float(curves.crossing[0])
-            capped = max_bids(
-                curves, np.array([ceiling]) if self.policy == "walk_away" else None
-            )
-            bid = float(capped[0])
+            bid = float(max_bids(curves)[0])
 
         dollars = int(min(max(bid, 0.0), float(roster.max_bid)))
         # `lot` is the auction's lot number, not just a counter: the auction asks this
@@ -137,7 +129,7 @@ class EngineSeat:
             "person_id": int(board.pool.players[index].person_id),
             "market": live_price,
             "crossing": crossing,
-            "ceiling": ceiling,
+            "expected_clearing": expected_clearing,
             "bid": dollars,
             "leader": ensemble.leader().strategy.name,
             "budget": roster.budget_remaining,
