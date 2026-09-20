@@ -33,7 +33,9 @@ statistically real -- in the unfavourable direction.
 from __future__ import annotations
 
 import json
+import multiprocessing
 import time
+from concurrent import futures
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -201,26 +203,87 @@ def run_harness(
     first_seed: int = 0,
     log_path: Path | None = None,
     progress=None,
+    jobs: int = 1,
+    season: str | None = None,
+    ablation: str | None = None,
 ) -> HarnessResult:
-    """Run `n` paired trials on consecutive seeds."""
+    """Run `n` paired trials on consecutive seeds, on one core or several.
+
+    `jobs > 1` spreads the seeds over worker PROCESSES. It cannot change a single
+    number: a trial is a pure function of its seed -- all four RNG streams are keyed on
+    it and nothing crosses between trials -- so the workers just decide what order the
+    answers arrive in, and the trials are sorted back into seed order before anything
+    reads them. It is here because a paired trial costs ~4 minutes after S1's frontier,
+    and N=200 serially is thirteen hours.
+
+    A worker rebuilds the board and the donors itself rather than receiving them, which
+    costs a few seconds once per process and avoids pickling a board through a pipe.
+    `season` and `ablation` exist only to tell a worker how to rebuild.
+    """
     team = team or get_settings().my_team
     result = HarnessResult(policy=policy, team=team)
     records: list[dict] = []
     started = time.perf_counter()
+    seeds = [first_seed + i for i in range(n)]
 
-    for i in range(n):
-        trial = run_trial(
-            board, first_seed + i, policy=policy, donors=donors,
-            weeks=weeks, team=team, log=records,
-        )
-        result.trials.append(trial)
-        if progress is not None:
-            progress(i + 1, n, trial)
+    if jobs <= 1:
+        for i, seed in enumerate(seeds):
+            trial = run_trial(
+                board, seed, policy=policy, donors=donors,
+                weeks=weeks, team=team, log=records,
+            )
+            result.trials.append(trial)
+            if progress is not None:
+                progress(i + 1, n, trial)
+    else:
+        by_seed: dict[int, tuple[Trial, dict]] = {}
+        context = multiprocessing.get_context("spawn")
+        with futures.ProcessPoolExecutor(
+            max_workers=jobs, mp_context=context, initializer=_init_worker,
+            initargs=(policy, weeks, team, season, ablation),
+        ) as pool:
+            pending = {pool.submit(_run_one, seed): seed for seed in seeds}
+            for done, future in enumerate(futures.as_completed(pending), start=1):
+                trial, record = future.result()
+                by_seed[trial.seed] = (trial, record)
+                if progress is not None:
+                    progress(done, n, trial)
+        for seed in seeds:
+            trial, record = by_seed[seed]
+            result.trials.append(trial)
+            records.append(record)
 
     result.seconds = time.perf_counter() - started
     if log_path is not None:
         _write_log(log_path, records)
     return result
+
+
+#: Per-worker state. Built once per process by `_init_worker`, because building the
+#: board and the donors costs seconds and a trial costs minutes.
+_WORKER: dict = {}
+
+
+def _init_worker(policy, weeks, team, season, ablation) -> None:
+    from ..pricing.board import static_board
+    from .ablation import zero_schedule_term
+    from .gamelogs import load_weekly_logs
+    from .resample import build_donors
+
+    board = static_board()
+    if ablation == "schedule_term":
+        zero_schedule_term(board)
+    donors = build_donors(board, load_weekly_logs(season)) if season else None
+    _WORKER.update(board=board, donors=donors, policy=policy, weeks=weeks, team=team)
+
+
+def _run_one(seed: int) -> tuple[Trial, dict]:
+    records: list[dict] = []
+    trial = run_trial(
+        _WORKER["board"], seed, policy=_WORKER["policy"], donors=_WORKER["donors"],
+        weeks=_WORKER["weeks"], team=_WORKER["team"], log=records,
+    )
+    return trial, records[0]
 
 
 def _score(

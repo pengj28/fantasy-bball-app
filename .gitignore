@@ -49,3 +49,8 @@ dist/
 
 # Playwright MCP scratch output (screenshots, console logs, a11y snapshots)
 .playwright-mcp/
+
+# Harness output: per-draft JSONL, run summaries and the progress heartbeat. Derived
+# measurement data, tens of MB per run, and regenerable:
+#   .venv/bin/python backend/scripts/run_harness.py --n 200 --jobs 8 --log out/ --progress out/
+out/

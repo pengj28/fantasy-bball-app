@@ -301,8 +301,22 @@ with a confidence interval to judge a change by.
 
 ```bash
 .venv/bin/python backend/scripts/fetch_game_logs.py      # once, ~1s, one request
-.venv/bin/python backend/scripts/run_harness.py --n 200
+.venv/bin/python backend/scripts/run_harness.py --n 200 --jobs 8 --log out/ --progress out/
+.venv/bin/python backend/scripts/watch_harness.py out/   # in another terminal
 ```
+
+A paired trial costs about four minutes of one core after Phase 12's S1, so N=200 is
+thirteen hours serially. `--jobs` spreads the seeds over worker processes and **changes no
+number** — every RNG stream is keyed on the seed, so a trial is a pure function of it, and
+the trials are sorted back into seed order before anything reads them (verified: `--jobs 2`
+reproduces the serial run's four headline figures exactly).
+
+`--progress DIR` rewrites a small heartbeat file after every finished trial and
+`watch_harness.py DIR` renders it — a bar, the measured seconds per trial, the clock time
+it expects to finish at, and the delta **with its interval so far**, because at trial 60 of
+200 the question is never only how far in it is. `--once` prints a single snapshot,
+`--expect N` accounts for runs that are queued but have not started. A run whose heartbeat
+goes quiet is flagged `STALLED?` rather than silently predicting a future it no longer has.
 
 It runs N **paired** trials. The same seed drives one draft with the engine in your seat
 and one with a price-taking bot there, and the *difference* is the measurement — seed-to-
