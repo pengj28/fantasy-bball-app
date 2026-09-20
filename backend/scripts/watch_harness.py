@@ -80,6 +80,16 @@ def _render(runs: list[dict], expect: int) -> str:
     for run in runs:
         quiet = now - run["updated_at"]
         rate, eta, warming = _throughput(run)
+
+        # A CLOSED LID IS NOT A STALL, and the two look identical from the file. The
+        # heartbeat measures work with `perf_counter`, which does not advance while the
+        # machine is asleep, and stamps the wall clock with `time.time()`, which does.
+        # The gap between them is time the run spent suspended -- on a laptop running a
+        # four-hour batch overnight that is most of the night, and without this line the
+        # watcher reports an elapsed time three hours short of the clock and looks
+        # broken. Every rate and ETA below is in COMPUTE time, so the finishing clock
+        # time assumes the lid stays open from here.
+        suspended = (now - run["started_at"]) - run["elapsed_s"]
         stalled = run["status"] == "running" and quiet > 6 * rate * run.get("jobs", 1) + 180
         if run["status"] == "done":
             state = "DONE"
@@ -100,6 +110,10 @@ def _render(runs: list[dict], expect: int) -> str:
             f"  elapsed {_hms(run['elapsed_s'])}   {rate:.1f}s/trial"
             f"   {state}",
         ]
+        if suspended > 300:
+            lines.append(
+                f"  ({_hms(suspended)} of that wall clock was spent ASLEEP -- no work "
+                f"lost, nothing to restart)")
         for scorer, stats in run["scorers"].items():
             delta = stats["delta"]
             verdict = ("significant" if delta["low"] > 0 or delta["high"] < 0
