@@ -72,6 +72,13 @@ class SettingsBody(BaseModel):
     model_config = {"extra": "allow"}
 
 
+class RenameBody(BaseModel):
+    """Rename one team. `team` is its CURRENT name, which is also its key in the log."""
+
+    team: str
+    name: str
+
+
 class ImportBody(BaseModel):
     text: str
 
@@ -216,6 +223,27 @@ def record_purchase(body: PurchaseBody, team: str | None = None) -> dict:
             team=team,
         )
     )
+
+
+@app.post("/api/rename")
+def rename_team(body: RenameBody, team: str | None = None) -> dict:
+    """Rename a team and move its recorded picks with it.
+
+    NOT a settings edit, though it changes a setting. `update_settings(team_names=...)`
+    on its own orphans every purchase the team already owns -- the log keys rosters by
+    name -- so the rename and the log rewrite are one operation in `Draft.rename_team`.
+
+    The view is returned for the RENAMED team when the caller was looking at the old
+    name, so the page does not jump back to another roster on a rename.
+    """
+    draft = _draft()
+
+    def go():
+        state = draft.rename_team(body.team, body.name)
+        viewing = body.name.strip() if team == body.team else team
+        return _view(state, team=viewing)
+
+    return _guard(go)
 
 
 @app.post("/api/undo")

@@ -3,6 +3,7 @@ import * as api from './api'
 import Board from './components/Board'
 import EntryBar from './components/EntryBar'
 import LeagueBoard from './components/LeagueBoard'
+import Rosters from './components/Rosters'
 import Settings from './components/Settings'
 import SidePanel from './components/SidePanel'
 import TeamPanel from './components/TeamPanel'
@@ -12,15 +13,22 @@ import TradeAnalyzer from './components/TradeAnalyzer'
 // the whole new view, so there is exactly one setState in the app and no cache to keep
 // coherent with the server.
 //
-// THREE TABS, AND THE DRAFT ONE IS UNCHANGED BY THEM. The other two are post-draft
-// tools with their own endpoints and their own error state; the draft view renders
-// exactly what it rendered before they existed, and nothing they do can blank it.
-// Switching tabs mid-auction is still the one thing you cannot afford, which is why
+// FOUR TABS, AND THE DRAFT ONE IS UNCHANGED BY THEM. "League board" and "Trades" are
+// post-draft tools with their own endpoints and their own error state; the draft view
+// renders exactly what it rendered before they existed, and nothing they do can blank
+// it. Switching tabs mid-auction is still the one thing you cannot afford, which is why
 // the roster, budget and coverage that a "My Team" tab would hold stay in this screen's
 // sidebar rather than moving behind a click.
+//
+// "Rosters" is the exception that proves that rule rather than breaking it. It is not a
+// second place to draft from -- it is the room's bookkeeping, for the moment a price was
+// misheard or a lot was recorded against the wrong team, and that moment is exactly when
+// you need every roster at once instead of your own. It renders from the same snapshot,
+// so it is never a stale copy of anything.
 
 const TABS = [
   ['draft', 'Draft'],
+  ['rosters', 'Rosters'],
   ['board', 'League board'],
   ['trade', 'Trades'],
 ]
@@ -201,6 +209,17 @@ export default function App() {
           />
         </aside>
       </div>
+      )}
+
+      {tab === 'rosters' && (
+        <Rosters
+          snap={snap}
+          busy={busy}
+          onEdit={(body) => run(() => api.editPick(body))}
+          onDelete={(id) => run(() => api.deletePick(id))}
+          onRename={(team, name) => run(() => api.renameTeam(team, name))}
+          onUndo={() => run(api.undo).then(() => setPreviewOf(null))}
+        />
       )}
 
       {tab === 'board' && <LeagueBoard version={snap.draft.version} />}

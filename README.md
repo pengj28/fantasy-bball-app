@@ -7,6 +7,7 @@ Categories** league. Five tabs:
 |---|---|---|
 | **Draft Helper** | Live auction pricing — market price, walk-away bid, punt standings | built |
 | **League Settings** | Team count, roster spots, budget, position rules — live-editable | built |
+| **Rosters** | All sixteen rosters live; rename teams, fix prices, move or delete any pick | built |
 | **League Board** | All-pairs matchup win probabilities across every team | built |
 | **Trade Analyzer** | How a proposed trade moves the league board | built |
 | **My Team** | Roster, projected stats, category strengths, position coverage | folded into the draft helper's sidebar — switching tabs mid-auction is the one thing you cannot afford |
@@ -296,6 +297,29 @@ beside it saying which kind of zero a zero is: `=` already in your projected ros
 does not improve your lineup at any price, `!` the builds disagree and their mean cancelled.
 Only `!` is coloured, because it is the only one where the displayed value misleads. Spread
 is a caveat on the number and is deliberately never priced into it.
+
+## Rosters — the room's bookkeeping
+
+A tab showing **all sixteen rosters at once**, live, and every pick on them editable. The
+draft screen deliberately shows one roster — yours — because mid-auction you cannot afford
+to go looking; this is the other job, for the moment somebody misheard a price or a lot got
+recorded against the wrong team.
+
+- **Click a team name to rename it.** Renaming moves that team's picks with it, in one
+  operation. That matters more than it sounds: the draft log keys rosters by *name*, so
+  renaming a team in settings alone orphans every purchase it owns and the next state
+  derivation refuses the whole draft. Names were still the right choice for the log — one
+  you can read and correct by hand is worth more than one full of surrogate keys — so the
+  cost is paid in the one place that changes a name.
+- **Click a price to correct it**, on any team's pick.
+- **Move a pick to the team that actually won it** with the dropdown beside it.
+- **Delete any pick**, or undo the last one.
+
+Nothing here re-implements a rule. Every edit replays the whole log and re-checks the
+resulting state, so a correction that would put a team over budget or past its roster spots
+comes back refused with the backend's own sentence — moving a player onto a full team says
+"Team 2 has 10 players, more than the 9 roster spots available", and that is what lands on
+screen.
 
 ## After the draft
 

@@ -588,6 +588,28 @@ not merely a number that changed.
    the same shape: a named tolerance, drawn neutral inside it.
 3. A `/favicon.ico` 404 on every load, now an inline SVG.
 
+## Phase 7c — The Rosters tab ✅ (2026-09-20)
+
+*Requested during S5 follow-up. The whole league, live, with every pick editable — the
+bookkeeping job the draft screen deliberately does not do.*
+
+- [x] All sixteen rosters in a grid, rendered from the same snapshot as the draft screen,
+      so it is never a stale copy
+- [x] Inline **rename**, price correction, pick reassignment and delete, plus undo
+- [x] **Renaming is its own operation, not a settings edit.** The log keys rosters by name,
+      so `update_settings(team_names=...)` alone orphans every purchase the team owns and
+      `derive` then refuses the whole state — a blank screen mid-draft, one call away.
+      `Draft.rename_team` updates settings and rewrites the affected purchases together,
+      rolling both back if the rewrite fails. Four tests, one of which demonstrates the
+      orphaning directly so the reason survives.
+- [x] Nothing re-implements a rule: every edit replays the log and re-checks the whole
+      state, so an unaffordable correction is refused with the backend's own sentence
+
+⚠️ **The window is real and stated rather than hidden.** Settings and the log are two files
+and a rename is not a transaction. A crash between the two halves leaves purchases naming a
+team the settings no longer list — reported in `derive`'s own sentence, and fixable by the
+next rename or by hand in a log that was kept readable for exactly this reason.
+
 ## Phase 7b — The two post-draft tabs ✅
 
 *Commits `add0a01`, `1a86a31`, `fd6e6d4`. The League Board and Trade Analyzer deferred at

@@ -42,6 +42,9 @@ export const undo = () => post('/undo')
 export const editPick = (body) => post('/edit', body)
 export const deletePick = (event_id) => post('/delete', { event_id })
 export const saveSettings = (changes) => post('/settings', changes)
+// Renaming is its own call, NOT a settings edit: the log keys rosters by name, so
+// the backend has to move the team's picks in the same operation or they orphan.
+export const renameTeam = (team, name) => post('/rename', { team, name })
 export const exportLog = () => call('/export')
 
 // The two post-draft tabs, on their own endpoints rather than as snapshot fields. They

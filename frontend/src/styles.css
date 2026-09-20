@@ -470,3 +470,112 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   letter-spacing: 0.03em;
   color: var(--dim);
 }
+
+/* ---- Rosters: the whole league, editable ---------------------------------- */
+/* A grid rather than a list, because the job here is comparison -- who has money
+   left, who is stacked at centre -- and a list of sixteen makes you scroll to
+   compare two. Four across on a laptop, fewer as the window narrows. */
+.rosters {
+  padding: 0.75rem 1rem 2rem;
+  overflow-y: auto;
+}
+.rosters-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.rosters-head h2 { margin: 0; font-size: 1rem; }
+.rosters-head .dim { flex: 1; font-size: 0.78rem; }
+
+.roster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 0.6rem;
+}
+.roster-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.5rem 0.6rem 0.4rem;
+}
+/* Your own roster is the one you look for first, so it gets the accent edge. */
+.roster-card.mine { border-color: var(--accent); }
+.roster-card header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.team-name {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  border-bottom: 1px dashed transparent;
+}
+.team-name:hover { border-bottom-color: var(--dim); }
+.mine-tag {
+  margin-left: 0.35rem;
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+.rename input {
+  font: inherit;
+  font-weight: 600;
+  width: 12rem;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 0 0.25rem;
+}
+.roster-money { font-size: 0.74rem; color: var(--dim); }
+
+.roster-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.3rem 0 0.35rem;
+  font-size: 0.72rem;
+  color: var(--dim);
+}
+.roster-meta .gap { color: var(--money); }
+.roster-meta .gap.warn { color: var(--bad); }
+
+.roster-picks { list-style: none; margin: 0; padding: 0; }
+.roster-picks li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.12rem 0;
+  font-size: 0.8rem;
+  border-top: 1px solid var(--line);
+}
+.roster-picks .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roster-picks .pos { font-size: 0.68rem; }
+/* The price IS the button. A separate "edit" link per row would put sixteen times
+   nine of them on one screen; the number you want to change is the thing you click. */
+.price-button {
+  background: none;
+  border: 1px dashed transparent;
+  border-radius: 3px;
+  padding: 0 0.2rem;
+  font: inherit;
+  color: var(--money);
+  cursor: pointer;
+}
+.price-button:hover { border-color: var(--money); }
+.roster-picks select.move {
+  background: var(--bg);
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 0.68rem;
+  max-width: 5.5rem;
+}

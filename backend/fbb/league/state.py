@@ -310,6 +310,66 @@ class Draft:
         self._log.edit(event_id, person_id=person_id, team=team, price=price)
         return self.state()
 
+    def rename_team(self, old: str, new: str) -> DraftState:
+        """Rename a team AND move its picks with it, as one operation.
+
+        THE LOG STORES TEAM NAMES, NOT TEAM IDS, so renaming a team in settings alone
+        orphans every purchase it already owns: `derive` raises "purchase belongs to
+        unknown team" and the whole screen goes blank mid-draft. That failure is one
+        `update_settings(team_names=...)` call away and is the reason renaming has an
+        operation of its own rather than being a field in the settings modal.
+
+        Names were the right choice for the log -- a draft log you can read and correct
+        by hand is worth more than one with surrogate keys in it -- so the cost is paid
+        here, once, in the one place that changes a name.
+
+        THE WINDOW, STATED RATHER THAN HIDDEN. Settings and the log are two files and
+        this is not a transaction. Settings are updated first, then each affected
+        purchase is edited to the new name; if an edit throws, both are rolled back. A
+        crash between the two leaves purchases naming a team the settings no longer
+        list, which `derive` reports in its own sentence -- and which the next rename,
+        or a hand edit of a readable log, can fix.
+        """
+        settings = get_settings()
+        new = (new or "").strip()
+        if not new:
+            raise DraftError("a team needs a name")
+        if old not in settings.team_names:
+            raise DraftError(
+                f"unknown team {old!r}; known teams: {list(settings.team_names)}"
+            )
+        if new == old:
+            return self.state()
+        if new in settings.team_names:
+            raise DraftError(f"{new!r} is already the name of another team")
+
+        # Captured BEFORE the settings change: afterwards `self.state()` cannot be
+        # derived at all, because these very purchases name a team that no longer
+        # exists.
+        affected = [p.event_id for p in self._log.purchases() if p.team == old]
+
+        from ..settings import update_settings
+        changes: dict = {
+            "team_names": tuple(n if n != old else new for n in settings.team_names)
+        }
+        if settings.my_team == old:
+            changes["my_team"] = new
+        update_settings(**changes)
+
+        done: list[int] = []
+        try:
+            for event_id in affected:
+                self._log.edit(event_id, team=new)
+                done.append(event_id)
+            return self.state()
+        except Exception:
+            for event_id in done:
+                self._log.edit(event_id, team=old)
+            update_settings(
+                team_names=settings.team_names, my_team=settings.my_team
+            )
+            raise
+
     def delete(self, event_id: int) -> DraftState:
         """Removing a purchase only frees resources, so it needs no legality check."""
         self._log.delete(event_id)

@@ -443,3 +443,54 @@ def test_the_preview_refuses_what_the_record_would_refuse(draft):
 
     with pytest.raises(DraftError, match="roster limit for C"):
         draft.preview(4, "Me", 1, positions_of=_positions(pool))
+
+
+# -- renaming a team, which is not a settings edit ----------------------------
+#
+# The log keys rosters by NAME, so a rename that only touches settings orphans every
+# purchase the team owns and `derive` refuses the whole state. These pin that the
+# operation moves both halves together -- and the failure it prevents is a blank screen
+# mid-draft, which is why it is worth four tests.
+
+def test_renaming_a_team_moves_its_picks_with_it(draft):
+    draft.record(203999, "Me", 60)
+    draft.record(1629029, "Team 2", 40)
+
+    state = draft.rename_team("Me", "Jiarui")
+
+    assert state.team("Jiarui").filled == 1
+    assert state.team("Jiarui").spent == 60
+    assert "Me" not in state.teams
+    assert get_settings().my_team == "Jiarui"
+    # Unaffected rosters are untouched.
+    assert state.team("Team 2").spent == 40
+
+
+def test_renaming_a_team_that_owns_nothing_is_fine(draft):
+    state = draft.rename_team("Team 5", "The Ringers")
+    assert state.team("The Ringers").filled == 0
+    assert get_settings().my_team == "Me"
+
+
+def test_a_rename_that_only_touched_settings_would_orphan_the_picks(draft):
+    """The failure this operation exists to prevent, demonstrated directly."""
+    draft.record(203999, "Me", 60)
+    names = list(get_settings().team_names)
+    names[0] = "Jiarui"
+    update_settings(team_names=names, my_team="Jiarui")
+
+    with pytest.raises(DraftError, match="unknown team 'Me'"):
+        draft.state()
+
+
+def test_a_duplicate_or_empty_name_is_refused_before_anything_moves(draft):
+    draft.record(203999, "Me", 60)
+
+    with pytest.raises(DraftError, match="already the name of another team"):
+        draft.rename_team("Me", "Team 2")
+    with pytest.raises(DraftError, match="a team needs a name"):
+        draft.rename_team("Me", "   ")
+
+    # Nothing moved: the roster and the settings are exactly as they were.
+    assert draft.state().team("Me").spent == 60
+    assert get_settings().my_team == "Me"
