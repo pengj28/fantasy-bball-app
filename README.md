@@ -19,13 +19,21 @@ left, and where this build deliberately departs from the spec.
 
 **Build state: usable. One command, one URL, keyboard-driven live entry.** The board
 prices every player live — market price, walk-away bid, punt standings, fit-delta and
-bargain highlights. What is *not* settled is how much to trust the walk-away number: it
-has a measured weakness documented in the plan, which is why the UI leads with market
-price and says so on screen. **The self-play harness (Phase 8) is now built, and the
-engine loses to it** — −0.038 [−0.055, −0.021] at N=200 paired trials under a scorer that
-shares no variance model with the engine, reproducing the regression the spec records.
-The mechanism is measured rather than suspected: the seat bids $0 on 57% of lots and
-leaves $56 of its $200 unspent. Phase 9 is where a fix gets decided.
+bargain highlights. **The self-play harness (Phase 8) said the engine LOST to a
+price-taking bot** — −0.038 [−0.055, −0.021] at N=200 paired trials under a scorer that
+shares no variance model with the engine. **Phase 12's remodel turned that around:
++0.0158 [+0.0015, +0.0301]** at N=200, both scorers agreeing in sign, with the seat now
+spending $200 of $200 against the old build's $144 and bidding $0 on 24% of lots against
+57%. Read the magnitude carefully — the lower bound is +0.0015, so the *sign* is the
+result and the size is not settled.
+
+Two caveats the same run measured, and they are why the UI still leads with market price:
+the engine fields a **legal starting five in 41% of drafts against its control's 68%**,
+and the harness does not score positional legality — so part of that +0.0158 is paid for
+in a currency your real league does collect. And the remaining failure mode is **price
+concentration**: the drafts where it buys three players in the sixties and fills with
+minimum bids finish 10.3/16, against 5.3/16 when it spreads the same $200 over five or
+six.
 
 > ✅ **The league added two categories on 2026-09-18: PF (fouls) and FGMI (field goals
 > missed), both negative. Eleven categories, `≥6` to win — and the engine now prices all
@@ -44,8 +52,16 @@ leaves $56 of its $200 unspent. Phase 9 is where a fix gets decided.
 >   fault — the board still allocates exactly the spendable budget — but it is a big
 >   number and it is worth deciding whether you believe it before draft night.
 >
-> **Every Phase 8–9 measurement still needs re-running**; all of them were taken under
-> nine categories and none carries over.
+> **Phase 12's S5 re-ran every Phase 8–9 measurement at eleven categories**, and the
+> collinearity above turned out to have a second consequence nobody was looking for. The
+> engine's scorer treats the eleven categories as independent trials; `pts` and `fgmi`
+> correlate at **−0.94** across team strengths, so two of the eleven are duplicates, and
+> adding duplicate coin flips pulls a "win ≥6 of 11" probability toward 0.5. The
+> engine's roster-separation calibration moved from β = 0.90 at nine categories to
+> **1.13 at eleven** because of it — and re-scoring the *same* rosters with `pf` and
+> `fgmi` dropped puts it back at 0.91, while dropping two ordinary categories does not.
+> It is the largest measured calibration error in the model and it is concentrated in
+> those two columns.
 >
 > ⚠️ **Read `market_price` as "worth under the new rules", not "what he will cost".** Your
 > leaguemates are looking at ESPN values that will not reflect an eleven-category
@@ -255,8 +271,9 @@ you nothing — pay market for a $2 player — and the expensive tier that actua
 draft is fully priced, near market (Jokić $118 against a $140 market, SGA $118 against
 $117). ⚠️ This changed sharply under Phase 12's S3: at the old `contributors = 7` only 1 of
 145 was blank, but that board also called 139 of 145 players a bargain and valued the top
-nine at $890 against a $200 budget. Neither reading is validated yet; **S5's harness run is
-what adjudicates it.**
+nine at $890 against a $200 budget. **S5's harness run adjudicated this**, and the post-S3 board
+wins: the seat spends its whole budget and beats its own control, where the pre-S1 build
+could not spend $200 at all. The blanks do not starve it.
 
 The **Spread** column is how much the punt builds disagree about a player, with a mark
 beside it saying which kind of zero a zero is: `=` already in your projected roster, `·`

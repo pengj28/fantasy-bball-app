@@ -129,12 +129,12 @@ Plus two invariants this build established that the spec states only implicitly:
 | 7 | Frontend | §9.5, §15 | ✅ draft helper |
 | 7b | League Board + Trade Analyzer | §9.5 | ✅ done — the two deferred tabs |
 | 8 | Self-play harness | §16.4, §13.2–13.3 | ✅ done — the regression reproduces |
-| 9 | The open problem | §16.5, §12 | ⬜ diagnosed, not fixed |
-| 10 | **The league added two categories** | §2–§4 amendments | ✅ built — harness not re-run |
+| 9 | The open problem | §16.5, §12 | 🟡 the regression is gone; a new lead and a coverage caveat in its place |
+| 10 | **The league added two categories** | §2–§4 amendments | ✅ built and re-measured — and the two are why β moved |
 | 11 | Outside review + seven measurements | — | ✅ done — two of its own verdicts withdrawn |
-| 12 | **The remodel** | §12, §16.5 | 🚧 S1–S4 built; S5 next, and it now owns two withdrawn numbers |
+| 12 | **The remodel** | §12, §16.5 | 🚧 S1–S4, S6 built; S5 measured Q1/Q2 — the sign flipped to **+0.0158** |
 
-**352 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
+**354 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
 URL, keyboard-driven live entry. Four of the five planned tabs are built; "My Team" stays
 folded into the draft sidebar on purpose, because switching tabs mid-auction is the one
 thing you cannot afford. **The engine prices the real eleven-category league** as of the
@@ -2361,6 +2361,131 @@ Note the harness's own `sim/scorer.py` now reads `settings.contributors` at 9, s
 grades a different lineup rule than every number above it in this file. That is intended —
 S3 changed the model, and the scorer sharing the rule is exactly why the harness could not
 adjudicate it — but it means **S5 is a re-baseline, not a comparison against −0.0381.**
+
+**Built result, questions 1 and 2 (2026-09-19).** N=200 paired trials, policy `walk_away`,
+both scorers, `contributors = 9`, eleven categories. Run with
+`run_harness.py --n 200 --jobs 8 --log out/ --progress out/` — 2h22m of compute on eight
+workers, where the same run serially is thirteen hours.
+
+**THE PHASE 8 REGRESSION IS GONE AND THE SIGN HAS FLIPPED.**
+
+| Scorer | Engine | Control | Delta | SEM | 95% CI | Phase 8 (nine cats) |
+|---|---|---|---|---|---|---|
+| Parametric | 0.5155 | 0.5019 | **+0.0136** | 0.0064 | [+0.0009, +0.0262] | −0.0466 |
+| Resample | 0.5176 | 0.5018 | **+0.0158** | 0.0072 | [+0.0015, +0.0301] | −0.0381 |
+
+Both scorers agree in sign, both intervals exclude zero, and the seat beat its own control
+in 56% of trials. **Read the magnitude honestly: the lower bound is +0.0015.** This is a
+two-SEM result, not a comfortable one, and the sign is the finding — a seat that was
+reliably *worse* than a price-taking bot is now no worse and probably slightly better. It
+is also a re-baseline, for the reason stated above: `contributors = 9` moves the scorer for
+both arms, so +0.0158 is not −0.0381 plus 0.054 of the same quantity.
+
+Everything phase 8 diagnosed as the mechanism has moved with it:
+
+| | Phase 8 | S5 |
+|---|---|---|
+| spend | $144 of $200 | **$200** (min $193, sd $1); control $191 |
+| WTP crossing $0 | 57.4% of lots | **23.9%** |
+| expected clearing below the crossing | 12.3% | **5.2%** |
+| mean rank | 10.5/16 | **7.7/16** |
+| dead last | 21 of 200 | **5 of 200** |
+| `corr(spend, delta)` | **+0.535** | −0.088 |
+
+**Budget passivity is dead, and that kills the cut that diagnosed it.** `corr(spend, delta)`
+was phase 8's strongest correlate and it is now a correlation of nothing against nothing:
+the seat spends $200 in effectively every draft, so the spend bands collapse to one row.
+The question moved rather than closing, and `diagnose_harness.py` gains the cut that
+answers it — **not whether the budget is spent, but how it is spread:**
+
+```
+  correlation(top-3 spend, delta) = -0.298
+  correlation($1 fills,    delta) = -0.388
+
+     top-3 spend     n     delta   rank   legal
+          $0-140    54   +0.0592    5.3     28%
+        $140-160    76   +0.0142    7.6     39%
+        $160-175    17   +0.0185    8.1     41%
+        $175-999    53   -0.0271   10.3     57%
+```
+
+The tail is visible in the rosters and it is one shape. The ten best drafts spread $200
+over five or six players in the forties; the ten worst buy three in the sixties and fill
+with a row of minimum bids — `[65,60,57,13,1,1,1,1,1]` at rank 16, against
+`[43,33,34,46,27,11,2,3,1]` at rank 1. **The seat's remaining failure mode is price
+concentration, not passivity**, and that is the single sharpest lead S7 inherits.
+
+⚠️ **PART OF THE DELTA IS BOUGHT WITH COVERAGE THE HARNESS DOES NOT CHARGE FOR.** The
+engine fields a legal starting five in **41%** of drafts against its control's 68% — and
+the rosters that CANNOT field one score **better** (+0.0231 against +0.0053 for the legal
+ones, n=118 and 82). Phase 8 recorded legality as "66% in both arms, not currently a
+differentiator"; at eleven categories and `contributors = 9` it is a differentiator, it
+runs the wrong way, and §13.3's warning applies directly: positional legality is not
+scored here and is mandatory in the real league. **A share of +0.0158 is therefore paid
+for in a currency this harness does not collect.** Sizing that share is not something this
+run can do, and it belongs at the top of phase 9's list.
+
+**On question 1 as asked — the post-S3 board is better, with that caveat.** The 84-of-145
+blank walk-aways do not starve the seat: it spends its budget, it prices the tier that
+decides a draft, and it beats its own control. Phase 9's "$0 on 57% of lots" was a seat
+that could not spend $200; this is a seat that spends $200 and sometimes spends it on three
+players.
+
+**Built result, question 2 (2026-09-19): β moved because of PF and FGMI specifically, not
+because of eleven categories and not because of random partitions.**
+
+`check_beta_drafts.py` rebuilds league state from the per-draft log — 50 drafts × 16 teams
+= 800 team-scores, phase 8's sample size — and re-fits `resample ≈ β × parametric`. The
+rebuild is gated rather than assumed: the reconstructed state reproduces the seat's logged
+resample score to **0.00e+00**. Then the same 800 rosters are re-scored with two categories
+dropped, which changes the scorer and nothing else.
+
+| Rosters | Categories | β | parametric spread | resample spread |
+|---|---|---:|---:|---:|
+| harness drafts (phase 8) | nine, as the league was | 0.9030 | — | — |
+| random partitions (S4's gate) | eleven | 1.0345 | — | — |
+| **harness drafts, this run** | **eleven** | **1.1251** | 0.0649 | 0.0742 |
+| **same rosters, re-scored** | **drop `pf`, `fgmi`** | **0.9142** | 0.1477 | 0.1357 |
+| **same rosters, re-scored** | **drop `stl`, `blk`** | **1.0747** | 0.0651 | 0.0709 |
+
+Three readings, and the third is the one that matters.
+
+1. **Phase 8's 0.903 reproduces.** Drop the two categories phase 10 added and the same
+   drafts give **0.9142** against phase 8's 0.9030 — a different pool, a different engine,
+   a different lineup rule, and the statistic lands within 0.011. The number was never
+   wrong; it was a nine-category number, exactly as §S4 suspected.
+2. **It is not the count.** Dropping two *ordinary* categories instead leaves β at 1.0747.
+   Nine categories is not what restores 0.90 — dropping **those** two is.
+3. **Roster design moves β by +0.09, the two categories move it by −0.21.** Random
+   partitions against harness drafts at eleven is 1.0345 → 1.1251, real but secondary.
+
+**The mechanism, measured.** `poisson_binomial_tail` treats the categories as independent
+trials. `pf` and `fgmi` are not independent of what is already there — over the same 800
+teams, sign-corrected so higher is better in every column:
+
+```
+  pts - fgmi   -0.94        mean |corr| with the other ten:
+  pts - tov    -0.83          fgmi   0.54
+  ast - tov    -0.82          pf     0.45
+  fg3m - fgmi  -0.79          the other nine   0.37
+```
+
+`fgmi` is a near-deterministic function of scoring, which is phase 10's own Finding 1
+("FGMI is not a new category, it is a re-weighting of two old ones") arriving from the
+team side. Adding two duplicate trials to a Poisson-binomial adds coin flips that are not
+coin flips, and the sweep probability is pulled toward 0.5: the **parametric spread halves,
+0.1477 → 0.0649**, while the resample scorer — which keeps the real dependence — only falls
+**0.1357 → 0.0742**. β is the ratio of those two compressions, so it crosses 1.0.
+
+**What this withdraws and what it installs.** Phase 8's "the engine overstates roster
+separation by about 9%" is restored as a **nine-category** statement and **reversed at
+eleven**: the engine now *understates* separation by roughly 13%, and the cause is
+category dependence rather than any variance term. It also puts S4 in proportion — the
+schedule-composition term moves β from 1.1240 to 1.1251, a thousandth, against an
+independence error of 0.21. **S7's "category covariance by MVN + quasi-Monte Carlo" is no
+longer a speculative item on a list; it is the largest measured calibration error in the
+model, and this narrows it — the dependence that matters is concentrated in the two
+derived categories, not spread over all 55 pairs.**
 
 ---
 

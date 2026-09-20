@@ -34,6 +34,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 SPEND_BANDS = ((0, 100), (100, 150), (150, 180), (180, 10_000))
+TOP3_BANDS = ((0, 140), (140, 160), (160, 175), (175, 10_000))
 
 
 def main() -> int:
@@ -61,6 +62,7 @@ def main() -> int:
           f"spend ${spent.mean():.0f}")
 
     _budget(spent, delta, rank)
+    _concentration(rows, delta, rank)
     _bids(rows)
     _market(rows)
     _builds(rows, scorer)
@@ -86,6 +88,51 @@ def _budget(spent: np.ndarray, delta: np.ndarray, rank: np.ndarray) -> None:
     print()
     print("  A strong positive correlation here means the seat's problem is that it is")
     print("  not IN the auction, not that it is buying the wrong players.")
+
+
+def _concentration(rows: list[dict], delta: np.ndarray, rank: np.ndarray) -> None:
+    """HOW the budget was spread, which is the cut that matters once it is all spent.
+
+    Phase 8's strongest correlate was spend itself -- the seat left $56 on the table and
+    `corr(spend, delta) = +0.535` said the problem was not being in the auction at all.
+    After Phase 12's S1-S3 the seat spends $200 of $200 in effectively every draft, which
+    makes that cut degenerate: one band, no variance, a correlation of nothing against
+    nothing. The question it answered has moved rather than gone away. The seat is in the
+    auction now, so what varies is HOW it spreads the same $200, and the shapes it
+    produces are visibly different -- five or six players in the forties, against three in
+    the sixties and a row of minimum-bid bodies.
+
+    Nothing here is normative. A concentrated roster is not wrong by construction; §12's
+    own recipe has the room overpaying for stars, so paying up can be right. This prints
+    what the tail actually correlates with and leaves the reading to the reader.
+    """
+    prices = [sorted(r["prices"], reverse=True) for r in rows]
+    top3 = np.array([sum(p[:3]) for p in prices], dtype=float)
+    fills = np.array([sum(1 for x in p if x <= 1) for p in prices], dtype=float)
+    legal = np.array([bool(r["legal_lineup"]) for r in rows])
+
+    print()
+    print("-- how the budget was SPREAD " + "-" * 49)
+    print(f"  correlation(top-3 spend, delta)     = "
+          f"{np.corrcoef(top3, delta)[0, 1]:+.3f}")
+    print(f"  correlation($1 fills, delta)        = "
+          f"{np.corrcoef(fills, delta)[0, 1]:+.3f}")
+    print()
+    print(f"  {'top-3 spend':>14}  {'n':>4}  {'delta':>8}  {'rank':>5}  {'legal':>6}")
+    for low, high in TOP3_BANDS:
+        mask = (top3 >= low) & (top3 < high)
+        if not mask.any():
+            continue
+        print(f"  {f'${low}-{min(high, 999)}':>14}  {mask.sum():>4}  "
+              f"{delta[mask].mean():>+8.4f}  {rank[mask].mean():>5.1f}  "
+              f"{legal[mask].mean() * 100:>5.0f}%")
+    print()
+    print("  Positional legality is NOT scored here, and this is where that shows: if")
+    print("  the illegal rosters score BETTER, the seat is buying its delta partly with")
+    print("  coverage the harness does not charge it for and the real league does.")
+    print(f"  legal five   delta {delta[legal].mean():+.4f} (n={int(legal.sum())})")
+    print(f"  illegal five delta {delta[~legal].mean():+.4f} "
+          f"(n={int((~legal).sum())})")
 
 
 def _bids(rows: list[dict]) -> None:
