@@ -353,6 +353,13 @@ The resample scorer needs the game-log cache, which is **gitignored** (public NB
 derived, one command to rebuild). Without it the harness runs parametric-only and says
 so — a result from that alone is not a verdict.
 
+`--no-schedule-term` runs the whole thing with S4's schedule-composition variance zeroed,
+in the engine and in the parametric scorer, and `compare_harness.py` differences two runs
+seed by seed — the A/B that measured the term as behaviourally live (the arms bought the
+same nine players in 25 of 200 drafts) and operationally inert (+0.0012, CI [−0.0091,
++0.0115]). Only the resample scorer is comparable across those arms; zeroing the term
+changes the parametric ruler itself.
+
 `--policy` picks how the engine's board becomes a bid. `walk_away` is the uncapped WTP
 crossing the app now puts on screen; `crossing` is retained as a historical alias so the
 Phase 12 S2 falsification command stays reproducible; `additive` bids market plus a fit

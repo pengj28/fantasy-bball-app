@@ -51,6 +51,35 @@ def _paired(values: np.ndarray) -> tuple[float, float, float, float]:
     return mean, sem, mean - half, mean + half
 
 
+def _rosters(baseline: Path, variant: Path, seeds: list[int]) -> None:
+    """How often the two arms bought the SAME NINE PLAYERS.
+
+    Equal total spend is nearly automatic once the seat spends $200 in every draft, and
+    reading it as "the arms drafted the same team" is wrong by an order of magnitude --
+    on S5's pair it is 185 of 200 against 25 of 200. Roster identity is the number that
+    says whether the term under test changes BEHAVIOUR, which is a different question
+    from whether it changes outcomes, and the interesting case is a term that changes
+    the first and not the second.
+
+    The rosters live in the per-draft log rather than the summary, so this reads the
+    sibling `drafts_<label>.jsonl` beside each summary and says nothing if either is
+    missing.
+    """
+    logs = []
+    for path in (baseline, variant):
+        sibling = path.with_name(path.name.replace("summary_", "drafts_")
+                                 ).with_suffix(".jsonl")
+        if not sibling.exists():
+            return
+        logs.append({json.loads(line)["seed"]: json.loads(line)
+                     for line in sibling.read_text().splitlines() if line})
+    shared = [s for s in seeds if s in logs[0] and s in logs[1]]
+    same = sum(sorted(logs[0][s]["roster"]) == sorted(logs[1][s]["roster"])
+               for s in shared)
+    print(f"  drafts where the two arms bought the SAME NINE PLAYERS: "
+          f"{same} of {len(shared)}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("baseline", type=Path, help="summary_<label>.json, the arm WITH")
@@ -101,8 +130,9 @@ def main() -> int:
     print(f"  spend: A ${np.mean([base[s]['engine_spent'] for s in seeds]):.0f}, "
           f"B ${np.mean([variant[s]['engine_spent'] for s in seeds]):.0f} "
           f"({spend.mean():+.1f})")
-    print(f"  drafts where the two arms bought an identically-priced roster: "
+    print(f"  drafts where the two arms spent the same TOTAL: "
           f"{int((spend == 0).sum())} of {len(seeds)}")
+    _rosters(args.baseline, args.variant, seeds)
     print()
     print("=" * 78)
     print("Read the resample interval. A straddle at this N means the term's effect on "

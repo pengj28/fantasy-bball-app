@@ -132,7 +132,7 @@ Plus two invariants this build established that the spec states only implicitly:
 | 9 | The open problem | §16.5, §12 | 🟡 the regression is gone; a new lead and a coverage caveat in its place |
 | 10 | **The league added two categories** | §2–§4 amendments | ✅ built and re-measured — and the two are why β moved |
 | 11 | Outside review + seven measurements | — | ✅ done — two of its own verdicts withdrawn |
-| 12 | **The remodel** | §12, §16.5 | 🚧 S1–S4, S6 built; S5 measured Q1/Q2 — the sign flipped to **+0.0158** |
+| 12 | **The remodel** | §12, §16.5 | 🚧 S1–S6 built and measured; the sign flipped to **+0.0158**, S7 is next |
 
 **354 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
 URL, keyboard-driven live entry. Four of the five planned tabs are built; "My Team" stays
@@ -2332,7 +2332,7 @@ this work. It is nine-category history and it is now withdrawn pending S5.
 
 ---
 
-**S5 — Re-measure everything at eleven categories.** N ≥ 200 paired, both scorers, after
+**S5 — Re-measure everything at eleven categories ✅.** N ≥ 200 paired, both scorers, after
 S1–S4. Until this runs, `−0.0381`, `57.4%`, `$144`, `+0.535` and `118 of 145` are
 nine-category history and must not be cited as the current state.
 
@@ -2486,6 +2486,51 @@ independence error of 0.21. **S7's "category covariance by MVN + quasi-Monte Car
 longer a speculative item on a list; it is the largest measured calibration error in the
 model, and this narrows it — the dependence that matters is concentrated in the two
 derived categories, not spread over all 55 pairs.**
+
+---
+
+**Built result, question 3 (2026-09-20): the S4 term changes what the engine BUYS in
+seven drafts out of eight, and changes the outcome in none of them.**
+
+A second N=200 on the same 200 seeds with the term zeroed in the engine and in the
+parametric scorer (`run_harness.py --no-schedule-term`, `sim/ablation.py`). The comparison
+is paired twice over — within a trial by the control seat, across runs by the seed — and
+its precondition is verified rather than assumed: **the control arm's resample score is
+identical between the arms to +0.0000**, which it must be, because a term in the engine's
+variance model cannot reach a draft the engine is not sitting in.
+
+| | with the term | without it | difference |
+|---|---:|---:|---:|
+| resample, engine seat | 0.5176 | 0.5188 | **+0.0012, 95% CI [−0.0091, +0.0115]** |
+| delta vs own control | +0.0158 | +0.0170 | straddles zero |
+| mean rank | 7.7/16 | 7.5/16 | — |
+| dead last | 5 of 200 | 8 of 200 | — |
+
+**It is not that the term does nothing — it is that what it does has no measurable
+consequence.** The two arms bought the **same nine players in 25 of 200 drafts**; in the
+other 175 the engine drafted a different roster, and the outcome distribution is
+indistinguishable anyway. (Equal total spend is 185 of 200 and means nothing here: the
+seat spends $200 in every draft either way. Reading that as roster identity would be wrong
+by an order of magnitude, and `compare_harness.py` now reports both.)
+
+The parametric column moves +0.0003 and is **not** evidence of anything: zeroing the term
+changes the parametric scorer itself, so that arm is measured with a different ruler. Only
+the resample number is a comparison.
+
+**THE TERM STAYS, and the reasoning is unchanged from S4 — now with the outcome evidence
+that S4 could not get.** It is a correct variance that was genuinely missing, it cancels
+exactly for identical shooters (2.8e-14), it improves scorer correlation every run, and
+turning it off does not improve the win rate. §12's rule runs in both directions: nothing
+moves on an interval that straddles zero, and that includes deleting something. What the
+A/B does settle is **proportion** — the term is a second-order correction, worth about a
+thousandth of β against the 0.21 that category dependence costs, and no part of the phase 9
+gap is attributable to it.
+
+**All three of S5's questions are now answered, and phase 9's inherited framing is spent.**
+Budget passivity is gone, the regression it explained is gone with it, and the two things
+that replace them are new: **price concentration** in the tail, and **positional legality
+the harness does not charge for**. Neither was visible while the seat could not spend its
+budget.
 
 ---
 
