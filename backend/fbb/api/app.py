@@ -140,7 +140,8 @@ def preview(body: PurchaseBody, team: str | None = None) -> dict:
     willingness-to-pay curve: type a price, see what it costs you.
     """
     state = _guard(
-        lambda: _draft().preview(body.person_id, body.team, body.price)
+        lambda: _draft().preview(body.person_id, body.team, body.price,
+                                 positions_of=_positions_of())
     )
     # Never cached: an overlaid state carries the REAL log's version, so a memo entry
     # would serve this hypothetical board to the next genuine read.
@@ -190,11 +191,30 @@ def analyse_trade(body: TradeBody, team: str | None = None) -> dict:
 
 # -- mutations -----------------------------------------------------------------
 
+def _positions_of():
+    """person_id -> eligible positions, for the roster rules that need the pool.
+
+    Built per request from the cached pool, so a settings change or a re-import is
+    picked up like every other call-time read in this app.
+    """
+    by_id = static_board().pool.by_id()
+
+    def lookup(person_id: int):
+        player = by_id.get(person_id)
+        return player.positions if player else ()
+
+    return lookup
+
+
 @app.post("/api/purchase")
 def record_purchase(body: PurchaseBody, team: str | None = None) -> dict:
     draft = _draft()
     return _guard(
-        lambda: _view(draft.record(body.person_id, body.team, body.price), team=team)
+        lambda: _view(
+            draft.record(body.person_id, body.team, body.price,
+                         positions_of=_positions_of()),
+            team=team,
+        )
     )
 
 

@@ -112,6 +112,46 @@ function expectedSurplus(row) {
   return rounded > 0 ? `+${rounded}` : rounded
 }
 
+// Every sortable column, as (key -> how to read a value off a row). Kept in one table
+// so the header and the comparator cannot drift apart, and so a column that is not in
+// here simply is not sortable rather than silently sorting by undefined.
+const SORT_KEYS = {
+  rank: (r) => r.rank,
+  name: (r) => r.name,
+  team: (r) => r.team || '',
+  positions: (r) => r.positions.join('/'),
+  gp: (r) => r.gp,
+  fg_pct: (r) => r.stats.fg_pct,
+  ft_pct: (r) => r.stats.ft_pct,
+  market_price: (r) => r.market_price,
+  max_bid: (r) => r.max_bid,
+  expected_clearing_price: (r) => r.expected_clearing_price,
+  expected_surplus: (r) => r.expected_surplus,
+  fit_delta: (r) => r.fit_delta,
+  strategy_sensitivity: (r) => r.strategy_sensitivity,
+  ...Object.fromEntries(COUNTING.map(([key]) => [key, (r) => r.stats[key]])),
+}
+
+// A NULL IS NOT A ZERO and must not sort like one. A blank walk-away means the curve
+// returned no signal, and letting those rows pile up at the bottom of an ascending sort
+// as though they were $0 players is the same display bug the blank itself exists to
+// avoid. Missing values sort last in BOTH directions, so the column always opens with
+// the rows that have something to say.
+function compareBy(key, direction) {
+  const read = SORT_KEYS[key]
+  return (a, b) => {
+    const x = read(a)
+    const y = read(b)
+    const xMissing = x == null || Number.isNaN(x)
+    const yMissing = y == null || Number.isNaN(y)
+    if (xMissing || yMissing) return xMissing && yMissing ? 0 : xMissing ? 1 : -1
+    if (typeof x === 'string' || typeof y === 'string') {
+      return direction * String(x).localeCompare(String(y))
+    }
+    return direction * (x - y)
+  }
+}
+
 export default function Board({ rows, onStage, stagedId }) {
   // Section 9.5: default to the rosterable tier. 428 rows is a wall of players nobody
   // in this league will draft; ~145 is the board.
@@ -119,12 +159,45 @@ export default function Board({ rows, onStage, stagedId }) {
   const [positions, setPositions] = useState([])
   const [query, setQuery] = useState('')
 
-  const visible = useMemo(() => rows.filter((row) => {
-    if (rosterableOnly && row.vor <= 0) return false
-    if (positions.length && !row.positions.some((p) => positions.includes(p))) return false
-    if (query.trim() && !matches(row.name, query)) return false
-    return true
-  }), [rows, rosterableOnly, positions, query])
+  // `null` is the board's own order -- by price, the order the backend sends. Clicking
+  // a header sorts descending first, because on every column here the interesting end
+  // is the big end; clicking again flips it, and a third click returns to board order.
+  const [sort, setSort] = useState(null)
+
+  const visible = useMemo(() => {
+    const filtered = rows.filter((row) => {
+      if (rosterableOnly && row.vor <= 0) return false
+      if (positions.length && !row.positions.some((p) => positions.includes(p))) return false
+      if (query.trim() && !matches(row.name, query)) return false
+      return true
+    })
+    if (!sort) return filtered
+    return [...filtered].sort(compareBy(sort.key, sort.direction))
+  }, [rows, rosterableOnly, positions, query, sort])
+
+  function toggleSort(key) {
+    setSort((current) => {
+      if (!current || current.key !== key) return { key, direction: -1 }
+      if (current.direction === -1) return { key, direction: 1 }
+      return null
+    })
+  }
+
+  // One header renderer, so every column gets the same affordance and the same arrow.
+  function SortHeader({ sortKey, label, className = 'num statcol', title }) {
+    const active = sort && sort.key === sortKey
+    return (
+      <th
+        className={`${className} sortable ${active ? 'sorted' : ''}`}
+        onClick={() => toggleSort(sortKey)}
+        title={title ? `${title} — click to sort` : 'Click to sort'}
+        aria-sort={active ? (sort.direction === -1 ? 'descending' : 'ascending') : 'none'}
+      >
+        {label}
+        <span className="sort-arrow">{active ? (sort.direction === -1 ? '▾' : '▴') : ''}</span>
+      </th>
+    )
+  }
 
   function togglePosition(position) {
     setPositions((current) => current.includes(position)
@@ -166,61 +239,93 @@ export default function Board({ rows, onStage, stagedId }) {
         <table>
           <thead>
             <tr>
-              <th className="num">#</th>
-              <th>Player</th>
-              <th>Pos</th>
-              <th className="num statcol">GP</th>
-              <th className="num statcol">FG%</th>
-              <th className="num statcol">FT%</th>
+              <SortHeader sortKey="rank" label="#" className="num" title="Board rank" />
+              <SortHeader sortKey="name" label="Player" className="" title="Name" />
+              <SortHeader sortKey="positions" label="Pos" className="" title="Position" />
+              <SortHeader sortKey="gp" label="GP" />
+              <SortHeader sortKey="fg_pct" label="FG%" />
+              <SortHeader sortKey="ft_pct" label="FT%" />
               {COUNTING.map(([key, label]) => (
-                <th
+                <SortHeader
                   key={key}
-                  className="num statcol"
+                  sortKey={key}
+                  label={label}
                   title={LOWER_IS_BETTER.has(key) ? `${label} — lower is better` : label}
-                >
-                  {label}
-                </th>
+                />
               ))}
-              <th className="num">$</th>
-              <th className="num" title="Walk-away price, not a bidding policy">
-                Walk‑away
-              </th>
-              <th
+              <SortHeader sortKey="market_price" label="$" className="num" title="Market price" />
+              <SortHeader
+                sortKey="max_bid"
+                label="Walk‑away"
+                className="num"
+                title="Walk-away price, not a bidding policy"
+              />
+              <SortHeader
+                sortKey="expected_clearing_price"
+                label="Clear"
                 className="num"
                 title="Estimated price needed to beat the strongest modelled opponent"
-              >
-                Clear
-              </th>
-              <th className="num" title="Walk-away minus expected clearing price">
-                Surplus
-              </th>
-              <th className="num" title="Live value minus neutral-state baseline value">
-                Fit
-              </th>
-              <th
+              />
+              <SortHeader
+                sortKey="expected_surplus"
+                label="Surplus"
+                className="num"
+                title="Walk-away minus expected clearing price"
+              />
+              <SortHeader
+                sortKey="fit_delta"
+                label="Fit"
+                className="num"
+                title="Live value minus neutral-state baseline value"
+              />
+              <SortHeader
+                sortKey="strategy_sensitivity"
+                label="Spread"
                 className="num spreadhead"
                 title="How much the punt builds disagree about this player: the
 weight-weighted SD of their per-build marginals. A caveat on the value, never priced into it."
-              >
-                Spread
-              </th>
+              />
             </tr>
           </thead>
           <tbody>
-            {visible.map((row) => (
+            {visible.map((row) => {
+              // `blocked_by` is the backend's answer, not a rule re-implemented here:
+              // the positions this player would push past your league maximum. The row
+              // stops being clickable because `validate_purchase` would refuse the
+              // purchase anyway, and a click that silently fails is worse than one that
+              // cannot happen.
+              const blocked = row.blocked_by && row.blocked_by.length > 0
+              const blockedHint = blocked
+                ? `Your roster is already at the league maximum at ${row.blocked_by.join(', ')}`
+                  + ` and this player is eligible there. Drafting him would leave a roster`
+                  + ` the league does not allow, so the pick is refused.`
+                : undefined
+              return (
               <tr
                 key={row.person_id}
                 // Clicking a row stages that player into the entry slot (section 9.5).
-                onClick={() => onStage(row)}
+                onClick={() => (blocked ? undefined : onStage(row))}
+                title={blockedHint}
+                aria-disabled={blocked || undefined}
                 className={[
                   row.bargain ? 'bargain' : '',
                   row.person_id === stagedId ? 'staged-row' : '',
+                  blocked ? 'blocked-row' : '',
                 ].join(' ')}
               >
                 <td className="num dim">{row.rank}</td>
                 <td className="name">
                   {row.star && <span className="star" title="Fits your build">★</span>}
                   {row.name}
+                  {/* Real NBA team, which is how a room actually refers to players
+                      mid-auction ("the Denver centre") and the fastest way to catch a
+                      name collision between two players who share a surname. */}
+                  {row.team && <span className="nba-team">{row.team}</span>}
+                  {blocked && (
+                    <span className="blocked-mark" title={blockedHint}>
+                      {row.blocked_by.join('/')} full
+                    </span>
+                  )}
                   {row.strategies.length > 0 && (
                     <span className="chips" title="Builds that value this player above Balanced">
                       {row.strategies.slice(0, 1).map((s) => (
@@ -285,7 +390,8 @@ weight-weighted SD of their per-build marginals. A caveat on the value, never pr
                   )}
                 </td>
               </tr>
-            ))}
+              )
+            })}
           </tbody>
         </table>
       </div>

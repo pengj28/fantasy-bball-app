@@ -364,3 +364,82 @@ def test_validate_purchase_does_not_mutate(draft):
     state = draft.state()
     validate_purchase(state, 203999, "Me", 60)
     assert state.total_spent == 0
+
+
+# -- position maximums, which ARE enforced (unlike the minimums) ---------------
+#
+# The split is the whole point and each of these pins one side of it. A roster with no
+# centre yet is mid-draft and must stay recordable; a roster with a fourth centre under
+# a `C: 3` league is a roster the league will not accept, and the tool refusing to write
+# it down is the tool being right rather than being fussy.
+
+def _positions(mapping):
+    """A `positions_of` resolver over a small hand-built pool."""
+    return lambda person_id: mapping.get(person_id, ())
+
+
+def test_a_fourth_center_is_refused_when_the_cap_is_three(draft):
+    pool = {1: ("C",), 2: ("C",), 3: ("C",), 4: ("C",)}
+    for person_id in (1, 2, 3):
+        draft.record(person_id, "Me", 1, positions_of=_positions(pool))
+
+    with pytest.raises(DraftError, match="roster limit for C"):
+        draft.record(4, "Me", 1, positions_of=_positions(pool))
+
+
+def test_the_cap_counts_ELIGIBILITY_so_a_dual_eligible_big_is_a_center(draft):
+    """A PF/C is refused at the cap even though he could line up at power forward.
+
+    Section 10 counts eligibility rather than assignment for the cap, because this
+    project does not track daily lineups. Pinned because it is the surprising half of
+    the rule and the half a future reader would be tempted to "fix".
+    """
+    pool = {1: ("C",), 2: ("C",), 3: ("C",), 4: ("PF", "C"), 5: ("PF",)}
+    for person_id in (1, 2, 3):
+        draft.record(person_id, "Me", 1, positions_of=_positions(pool))
+
+    with pytest.raises(DraftError, match="roster limit for C"):
+        draft.record(4, "Me", 1, positions_of=_positions(pool))
+
+    # ... and a pure power forward is still fine, so the rule is about eligibility at
+    # the capped position and not about big men in general.
+    draft.record(5, "Me", 1, positions_of=_positions(pool))
+    assert draft.state().team("Me").filled == 4
+
+
+def test_position_MINIMUMS_are_still_advice_and_never_refuse_a_purchase(draft):
+    """The other half of the split: an all-guard roster records fine."""
+    pool = {i: ("PG",) for i in range(1, 6)}
+    for person_id in range(1, 6):
+        draft.record(person_id, "Me", 1, positions_of=_positions(pool))
+    assert draft.state().team("Me").filled == 5
+
+
+def test_the_cap_binds_per_team_not_league_wide(draft):
+    pool = {1: ("C",), 2: ("C",), 3: ("C",), 4: ("C",)}
+    for person_id in (1, 2, 3):
+        draft.record(person_id, "Me", 1, positions_of=_positions(pool))
+    draft.record(4, "Team 2", 1, positions_of=_positions(pool))
+    assert draft.state().team("Team 2").filled == 1
+
+
+def test_without_a_resolver_the_position_rule_is_skipped(draft):
+    """The deliberate hole, pinned so it cannot be closed by accident.
+
+    `state.py` knows nothing about the player pool, so a caller that has no pool keeps
+    working. If this ever becomes a failure, the fix is to give the caller a resolver --
+    not to make `validate_purchase` import the data layer.
+    """
+    for person_id in (1, 2, 3, 4):
+        draft.record(person_id, "Me", 1)
+    assert draft.state().team("Me").filled == 4
+
+
+def test_the_preview_refuses_what_the_record_would_refuse(draft):
+    """The what-if must not show a roster the draft cannot then record."""
+    pool = {1: ("C",), 2: ("C",), 3: ("C",), 4: ("C",)}
+    for person_id in (1, 2, 3):
+        draft.record(person_id, "Me", 1, positions_of=_positions(pool))
+
+    with pytest.raises(DraftError, match="roster limit for C"):
+        draft.preview(4, "Me", 1, positions_of=_positions(pool))

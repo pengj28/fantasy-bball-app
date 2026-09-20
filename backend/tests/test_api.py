@@ -170,23 +170,52 @@ def test_an_unknown_team_is_refused(client):
     assert "unknown team" in response.json()["detail"]
 
 
-def test_position_eligibility_never_refuses_a_purchase(client):
-    """Section 9.1: the real auction lets you buy whoever you want and sort the lineup
-    out later, so eligibility is advice surfaced as gaps, never a refusal."""
+def test_position_MAXIMUMS_refuse_a_purchase_and_minimums_do_not(client):
+    """The two position rules are different KINDS of rule and the API treats them so.
+
+    This test previously asserted the opposite -- that eligibility never refuses a
+    purchase -- on section 9.1's reading that the real auction lets you buy whoever you
+    want. That reading holds for the MINIMUMS and fails for the MAXIMUMS: a fourth
+    centre under a `C: 3` league is not a roster shape a later pick can fix, it is a
+    roster the league will not accept, and the all-engine simulation showed seats
+    finishing with five and six eligible centres while the cap was advisory.
+    """
     snap = client.get("/api/snapshot").json()
+    cap = 3
     # By person_id, not board index: a purchase removes its row, so indices captured
     # from an earlier snapshot point at different players afterwards.
-    centers = [r["person_id"] for r in snap["board"] if r["positions"] == ["C"]][:5]
+    centers = [r["person_id"] for r in snap["board"] if "C" in r["positions"]][:cap + 1]
 
-    for person_id in centers:
+    for person_id in centers[:cap]:
         response = client.post("/api/purchase", json={
             "person_id": person_id, "team": "Me", "price": 1,
         })
         assert response.status_code == 200, response.json()
         snap = response.json()
 
-    assert snap["me"]["centers"] >= 4
-    assert snap["me"]["over_center_cap"] is True
+    assert snap["me"]["centers"] == cap
+    assert snap["me"]["over_center_cap"] is False
+
+    refused = client.post("/api/purchase", json={
+        "person_id": centers[cap], "team": "Me", "price": 1,
+    })
+    assert refused.status_code == 400
+    assert "roster limit for C" in refused.json()["detail"]
+
+    # The what-if must refuse exactly what the record refuses, or the UI could show a
+    # roster the draft then declines to write down.
+    preview = client.post("/api/preview", json={
+        "person_id": centers[cap], "team": "Me", "price": 1,
+    })
+    assert preview.status_code == 400
+
+    # And the board says so per row, so the UI greys it out from the backend's verdict
+    # rather than from its own copy of the rule.
+    blocked = [r for r in snap["board"] if r["person_id"] == centers[cap]]
+    assert blocked and blocked[0]["blocked_by"] == ["C"]
+
+    # The MINIMUMS remain advice: a roster with gaps is mid-draft, not illegal.
+    assert snap["me"]["uncovered_positions"]
     assert snap["me"]["legal"] is False
 
 

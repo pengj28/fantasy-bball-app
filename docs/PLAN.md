@@ -246,7 +246,13 @@ That is positional scarcity working, not an ordering bug.
 - [x] Export/import as one-button backup, validated before anything is written
 - [x] Purchase validation: valid team, price ≥ $1, not already drafted, roster not full,
       sufficient budget (with the $1-per-other-unfilled-slot reserve)
-- [x] **Position eligibility deliberately NOT enforced** — surfaced as gaps, never a refusal
+- [x] **Position MINIMUMS deliberately not enforced** — surfaced as gaps, never a refusal
+- [x] **Position MAXIMUMS enforced** (revised 2026-09-20) — `validate_purchase` refuses a
+      pick that would break `position_maximums`, because unlike a gap it is not a shape a
+      later pick can fix. The all-engine simulation made the case: with the cap advisory,
+      seats finished with five and six eligible centres and 9 of 16 rosters could not
+      field a legal five. The auction enforces it by deciding **who may bid**, and a lot
+      no seat may legally take goes undrafted rather than crashing the run.
 - [x] Position coverage as **bipartite matching** (Kuhn's, exact)
 - [x] Max-3-C as a count of C-**eligible** rostered players
 - [x] Cheap sequential heuristic (`slot_guidance`) for steering imputation

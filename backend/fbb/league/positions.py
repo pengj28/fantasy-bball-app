@@ -148,6 +148,41 @@ def _augment(
     return False
 
 
+def positions_at_maximum(roster: Sequence[Sequence[str]]) -> tuple[str, ...]:
+    """Positions already holding as many eligible players as the league allows.
+
+    A candidate eligible at ANY of these cannot be added -- `settings.position_maximums`
+    is a roster rule, not a warning, and this is the function that makes it one.
+
+    ELIGIBILITY IS WHAT COUNTS, exactly as `coverage` counts centres, and the
+    consequence is worth stating because it surprises people: with `C: 3`, a fourth
+    PF/C player is refused even though he could line up at power forward. Section 10
+    chose eligibility over assignment for the cap deliberately -- this project does not
+    track daily lineups, so the cap stands in for "do not hoard bigs" and a dual-eligible
+    big is still a big. Counting assignments instead would let a roster carry six centres
+    as long as five of them nominally play elsewhere, which is the hoarding the rule
+    exists to stop.
+
+    Returns the positions at their cap, so a caller can say WHICH rule it hit.
+    """
+    maximums = get_settings().position_maximums
+    if not maximums:
+        return ()
+    eligible = [expand_positions(p) for p in roster]
+    return tuple(
+        position for position, cap in maximums.items()
+        if sum(1 for p in eligible if position in p) >= int(cap)
+    )
+
+
+def blocks_addition(
+    roster: Sequence[Sequence[str]], candidate: Sequence[str]
+) -> tuple[str, ...]:
+    """Which position maximums adding this candidate would break. Empty means legal."""
+    at_cap = set(positions_at_maximum(roster))
+    return tuple(p for p in expand_positions(candidate) if p in at_cap)
+
+
 def improves_coverage(
     roster: Sequence[Sequence[str]], candidate: Sequence[str]
 ) -> bool:

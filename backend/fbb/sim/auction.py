@@ -36,6 +36,7 @@ from typing import Callable, Mapping, Sequence
 import numpy as np
 
 from ..league.events import Purchase
+from ..league.positions import blocks_addition
 from ..league.state import DraftState, derive, validate_purchase
 from ..pricing.market import live_rate
 from ..settings import get_settings
@@ -122,8 +123,14 @@ def run_auction(
 
     total_lots = settings.total_roster_spots
     rotation = int(np.random.default_rng([seed, _ROTATION_STREAM]).integers(len(teams)))
+    positions_of = _positions_of(board)
+    passed: set[int] = set()
 
-    for number in range(total_lots):
+    # A lot nobody may legally take is passed over rather than sold, so the loop needs
+    # room for more iterations than there are roster spots. The bound is generous and
+    # exists only so a bug cannot spin forever; `state.is_complete` is the real exit.
+    number = 0
+    for attempt in range(total_lots + len(board.pool.players)):
         state = derive(tuple(purchases), version=number)
         if state.is_complete:
             break
@@ -132,11 +139,21 @@ def run_auction(
         price = np.asarray(rate.price(board.replacement.vor), dtype=float)
 
         nominator, rotation = _next_nominator(state, teams, rotation)
-        index = _nominate(board, state, price, seed, number)
+        index = _nominate(board, state, price, seed, number, frozenset(passed))
+        person_id = int(board.pool.players[index].person_id)
 
         bids = {}
         for team in teams:
             if state.team(team).is_full:
+                continue
+            # THE POSITION CAP DECIDES WHO MAY BID, not who may win. A seat at its
+            # centre limit is not in the market for a centre, exactly as it is not in
+            # the market for a player it cannot afford, and letting it bid and then
+            # rejecting the purchase would crash a draft mid-run.
+            if blocks_addition(
+                [positions_of(p.person_id) for p in state.team(team).purchases],
+                positions_of(person_id),
+            ):
                 continue
             if engine is not None and team == engine_team:
                 bids[team] = int(engine(board, state, team, index, price))
@@ -145,10 +162,15 @@ def run_auction(
                     bot_willingness(bots[team], board, state, index, float(price[index]))
                 )
 
-        winner, paid = _settle(state, bids, nominator, seed, number)
-        person_id = int(board.pool.players[index].person_id)
+        if not bids:
+            # Every seat with room is capped out at a position this player is eligible
+            # at. He goes undrafted, which is a real outcome and not an error.
+            passed.add(index)
+            continue
 
-        validate_purchase(state, person_id, winner, paid)
+        winner, paid = _settle(state, bids, nominator, seed, number)
+
+        validate_purchase(state, person_id, winner, paid, positions_of=positions_of)
         purchases.append(Purchase(
             event_id=number + 1, person_id=person_id, team=winner, price=paid,
         ))
@@ -156,6 +178,7 @@ def run_auction(
             number=number, person_id=person_id, nominator=nominator, winner=winner,
             price=paid, bids=dict(bids), market=float(price[index]),
         ))
+        number += 1
 
     return AuctionResult(
         seed=seed,
@@ -165,6 +188,17 @@ def run_auction(
         engine_team=engine_team,
         engine_log=tuple(getattr(engine, "log", ()) or ()),
     )
+
+
+def _positions_of(board):
+    """person_id -> eligible positions, closed over this board's pool."""
+    by_id = board.pool.by_id()
+
+    def lookup(person_id: int) -> Sequence[str]:
+        player = by_id.get(person_id)
+        return player.positions if player else ()
+
+    return lookup
 
 
 def make_market(board, teams: Sequence[str], seed: int) -> Mapping[str, Bot]:
@@ -195,15 +229,23 @@ def _next_nominator(
     raise RuntimeError("every roster is full but the auction is still running")
 
 
-def _nominate(board, state: DraftState, price: np.ndarray, seed: int, lot: int) -> int:
+def _nominate(
+    board, state: DraftState, price: np.ndarray, seed: int, lot: int,
+    passed: frozenset[int] = frozenset(),
+) -> int:
     """Pick the lot: uniform among the `NOMINATION_POOL` most expensive players left.
 
     Ties are broken by baseline value, which matters far more than it sounds like it
     should -- late in a draft hundreds of players sit at exactly the $1 floor, and
     without a tiebreak the "top five" would be whichever five NumPy happened to return.
+
+    `passed` holds players NOBODY could legally roster -- every seat with room is at the
+    position cap they are eligible at. Without excluding them the loop re-nominates the
+    same unsellable player forever.
     """
     index_by_id = board.scored.index_by_id()
     drafted = {index_by_id[pid] for pid in state.drafted_ids if pid in index_by_id}
+    drafted |= set(passed)
     available = np.array(
         [i for i in range(len(board.pool.players)) if i not in drafted], dtype=int
     )

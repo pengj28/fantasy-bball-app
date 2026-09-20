@@ -421,3 +421,52 @@ td.clearing { color: var(--dim); }
 th.spreadhead { padding-left: 2px; padding-right: 4px; }
 .spread.disagree { color: var(--warn, #c77); font-weight: 600; }
 .note-mark { margin-left: 0.25em; opacity: 0.65; }
+
+/* Sortable headers. The arrow slot is always rendered so a column does not shift
+   width when it becomes the sorted one -- a header that jumps sideways under the
+   cursor mid-auction is exactly the kind of small wrongness that costs a pick. */
+.board thead th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+.board thead th.sortable:hover {
+  color: var(--text);
+}
+.board thead th.sorted {
+  color: var(--accent);
+}
+.sort-arrow {
+  display: inline-block;
+  width: 0.7em;
+  font-size: 0.85em;
+  opacity: 0.9;
+}
+
+/* A row the league maximums refuse. Dimmed rather than hidden: you still want to see
+   that the player exists and what he is worth, you just cannot have him. */
+.board tbody tr.blocked-row {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.board tbody tr.blocked-row:hover {
+  background: transparent;
+}
+.blocked-mark {
+  margin-left: 0.4rem;
+  padding: 0 0.3rem;
+  border-radius: 3px;
+  font-size: 0.7rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--bad);
+  border: 1px solid currentColor;
+}
+
+/* The real NBA team, beside the name and deliberately quiet: it is context for
+   recognising a player, never a number you read. */
+.nba-team {
+  margin-left: 0.4rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.03em;
+  color: var(--dim);
+}

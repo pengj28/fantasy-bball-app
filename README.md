@@ -275,6 +275,22 @@ nine at $890 against a $200 budget. **S5's harness run adjudicated this**, and t
 wins: the seat spends its whole budget and beats its own control, where the pre-S1 build
 could not spend $200 at all. The blanks do not starve it.
 
+**Every column sorts.** Click a header for descending, again for ascending, a third time
+back to board order. Blank walk-aways sort **last in both directions** — a blank is "no
+signal", not `$0`, and letting those rows collect at the bottom of an ascending sort as if
+they were dollar players is the exact misreading the blank exists to prevent. Each row
+also carries its player's **NBA team** beside the name, which is how a room actually refers
+to people mid-auction.
+
+**A row you cannot legally draft is greyed out and cannot be staged.** Position *maximums*
+are enforced rather than advised: with `C: 3`, a fourth centre-eligible player is refused
+by `validate_purchase` with its own sentence, and the board marks the row `C FULL` before
+you get that far. Position *minimums* stay advice — a roster with no centre yet is
+mid-draft, not illegal. The case for the split is measured: with the cap advisory, a room
+of sixteen engines finished with teams holding five and six eligible centres, one team
+holding **zero**, and 7 of 16 rosters able to field a legal five; with it enforced, 13 of 16
+can, nobody is over the cap, and the starved team ends up with three.
+
 The **Spread** column is how much the punt builds disagree about a player, with a mark
 beside it saying which kind of zero a zero is: `=` already in your projected roster, `·`
 does not improve your lineup at any price, `!` the builds disagree and their mean cancelled.

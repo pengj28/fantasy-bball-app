@@ -6,21 +6,35 @@ that list is free next to the valuation pass that follows it, and incremental up
 are exactly where event-sourced systems grow bugs that only appear after an edit to an
 old event.
 
-WHAT IS AND IS NOT ENFORCED. The hard constraints here are physical facts of the real
-auction -- you cannot buy a player someone else already owns, or spend money you do not
-have. POSITION ELIGIBILITY IS DELIBERATELY NOT ENFORCED: the real league lets you buy
-whoever you want and sort the lineup out later, so eligibility is ADVICE, surfaced as
-position gaps through `positions.py`, never a refusal. Blocking a legal real-world
-purchase mid-auction because the model dislikes it would make the tool unusable at the
-exact moment it matters.
+WHAT IS AND IS NOT ENFORCED, and the line runs between minimums and maximums rather
+than around positions as a whole. The hard constraints here are physical facts of the
+real auction -- you cannot buy a player someone else already owns, or spend money you do
+not have.
+
+POSITION MINIMUMS ARE ADVICE. A roster with no centre yet is mid-draft, not illegal, and
+blocking a legal real-world purchase because the model dislikes the shape of the roster
+would make the tool unusable at the exact moment it matters. They surface as gaps
+through `positions.py` and never as a refusal.
+
+POSITION MAXIMUMS ARE ENFORCED, and they are the opposite kind of rule. A fourth centre
+in a `C: 3` league is not a shape a later pick can fix -- it is a roster the league will
+not accept, and recording it silently is the tool getting the draft wrong rather than
+the user. The all-engine simulation made the case concretely: with the cap advisory,
+seats finished with five and six eligible centres and nine of sixteen rosters could not
+field a legal five.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence
 
 from ..settings import get_settings
 from .events import DraftLog, Purchase, get_draft_log, replay
+from .positions import blocks_addition
+
+#: person_id -> that player's eligible positions. Supplied by callers that hold the
+#: player pool, because this module deliberately does not.
+PositionsOf = Callable[[int], Sequence[str]]
 
 
 class DraftError(Exception):
@@ -154,8 +168,31 @@ def derive(purchases: Sequence[Purchase], version: int = 0) -> DraftState:
     )
 
 
-def validate_purchase(state: DraftState, person_id: int, team: str, price: int) -> None:
-    """The five hard constraints of section 9.1. Position rules are NOT among them."""
+def validate_purchase(
+    state: DraftState,
+    person_id: int,
+    team: str,
+    price: int,
+    *,
+    positions_of: PositionsOf | None = None,
+) -> None:
+    """The five hard constraints of section 9.1, plus position MAXIMUMS when known.
+
+    Section 9.1 kept position rules out of validation on the grounds that they are
+    advice. That reading is right for the MINIMUMS -- a roster with no centre yet is
+    mid-draft, not illegal -- and wrong for the MAXIMUMS, which are the opposite kind of
+    rule: a fourth centre under a `C: 3` league cannot be unwound by a later pick, and
+    recording one produces a roster the league would refuse. So the minimums stay
+    advisory (`coverage`, the uncovered lights, `slot_guidance`) and the maximums are
+    enforced here.
+
+    `positions_of` maps a person_id to their eligible positions, and the rule is only
+    checked when a caller supplies it. That is a real hole and it is deliberate: this
+    module knows about events and budgets and nothing about the player pool, so the two
+    callers that HAVE the pool -- the API and the auction -- pass the resolver, and a
+    test or a tool that does not have one keeps working. The hole is visible rather than
+    hidden behind an import that would make `state.py` depend on the data layer.
+    """
     settings = get_settings()
 
     if team not in state.teams:
@@ -183,6 +220,20 @@ def validate_purchase(state: DraftState, person_id: int, team: str, price: int) 
             f"{roster.unfilled} spots to fill, so the most they can spend on one "
             f"player is ${roster.max_bid}"
         )
+
+    if positions_of is not None:
+        broken = blocks_addition(
+            [positions_of(p.person_id) for p in roster.purchases],
+            positions_of(person_id),
+        )
+        if broken:
+            maximums = settings.position_maximums
+            detail = ", ".join(f"{p} (max {maximums[p]})" for p in broken)
+            raise DraftError(
+                f"{team} is already at the roster limit for {detail}; "
+                f"this player is eligible there, so the pick would leave a roster "
+                f"the league does not allow"
+            )
 
 
 def check_state(state: DraftState) -> None:
@@ -237,8 +288,10 @@ class Draft:
     def state(self) -> DraftState:
         return derive(self._log.purchases(), version=self._log.version)
 
-    def record(self, person_id: int, team: str, price: int) -> DraftState:
-        validate_purchase(self.state(), person_id, team, price)
+    def record(self, person_id: int, team: str, price: int,
+               *, positions_of: PositionsOf | None = None) -> DraftState:
+        validate_purchase(self.state(), person_id, team, price,
+                          positions_of=positions_of)
         self._log.record(person_id, team, price)
         return self.state()
 
@@ -266,7 +319,8 @@ class Draft:
         self._log.undo()
         return self.state()
 
-    def preview(self, person_id: int, team: str, price: int) -> DraftState:
+    def preview(self, person_id: int, team: str, price: int,
+                *, positions_of: PositionsOf | None = None) -> DraftState:
         """What-if: the state as it WOULD be, without touching the log (section 9.3).
 
         Because every downstream consumer reads a DraftState, overlaying one here makes
@@ -274,7 +328,8 @@ class Draft:
         no preview-specific code path anywhere else.
         """
         current = self.state()
-        validate_purchase(current, person_id, team, price)
+        validate_purchase(current, person_id, team, price,
+                          positions_of=positions_of)
         overlaid = (*current.purchases, Purchase(
             event_id=self._log.next_event_id(),
             person_id=person_id, team=team, price=price,

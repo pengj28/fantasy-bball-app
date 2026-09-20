@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import threading
 
-from ..league.positions import coverage
+from ..league.positions import blocks_addition, coverage
 from ..league.state import DraftState
 from ..pricing.board import StaticBoard
 from ..pricing.live import live_board
@@ -103,6 +103,23 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
             "price": purchase.price,
         }
 
+    my_positions = [
+        list(players[index_by_id[p.person_id]].positions)
+        for p in state.team(team).purchases if p.person_id in index_by_id
+    ]
+
+    def blocked_for_me(person_id: int) -> tuple[str, ...]:
+        """Position maximums this player would break on MY roster, if any.
+
+        Sent per row because the rule is the backend's -- `validate_purchase` refuses
+        the purchase -- and a UI that greys the row out from its own copy of the rule
+        would be a second implementation waiting to disagree with the first.
+        """
+        index = index_by_id.get(person_id)
+        if index is None:
+            return ()
+        return blocks_addition(my_positions, players[index].positions)
+
     def team_entry(name: str) -> dict:
         roster = state.team(name)
         entries = [roster_entry(p) for p in roster.purchases]
@@ -145,7 +162,10 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
         },
         "me": team_entry(team),
         "teams": [team_entry(name) for name in state.teams],
-        "board": [dict(row) for row in live.rows],
+        "board": [
+            dict(row) | {"blocked_by": list(blocked_for_me(row["person_id"]))}
+            for row in live.rows
+        ],
         "standings": [
             {
                 "name": standing.strategy.name,
