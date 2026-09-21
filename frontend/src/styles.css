@@ -579,3 +579,40 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   font-size: 0.68rem;
   max-width: 5.5rem;
 }
+
+/* Below replacement: draftable, but a freely available player at the same position is
+   worth as much, so the row prices at the $1 floor and no walk-away is computed.
+   
+   RESTRAINED ON PURPOSE. This is 283 of 428 rows -- two thirds of the table -- so a
+   loud red fill would make the majority of the board shout and the minority that
+   actually matters disappear into it. A red left edge reads instantly when you scroll
+   past the boundary and vanishes when you are not looking for it, which is the right
+   weight for "still here, still draftable, just not worth paying for". */
+.board tbody tr.below-replacement > td:first-child {
+  box-shadow: inset 2px 0 0 var(--bad);
+}
+.board tbody tr.below-replacement .name,
+.board tbody tr.below-replacement .money {
+  color: var(--bad);
+  opacity: 0.85;
+}
+.board tbody tr.below-replacement .statcol { opacity: 0.6; }
+
+/* The player cell is a row of fixed-width marks around ONE thing that may be long.
+   Laying it out as flex with the name as the only shrinking item keeps the column
+   width a decision rather than a consequence of whoever has the longest name. */
+.board td.name {
+  display: flex;
+  align-items: baseline;
+  gap: 0;
+  max-width: 200px;
+}
+.board td.name .player-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.board td.name .nba-team,
+.board td.name .chips,
+.board td.name .blocked-mark { flex: none; }

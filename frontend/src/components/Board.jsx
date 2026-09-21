@@ -153,9 +153,17 @@ function compareBy(key, direction) {
 }
 
 export default function Board({ rows, onStage, stagedId }) {
-  // Section 9.5: default to the rosterable tier. 428 rows is a wall of players nobody
-  // in this league will draft; ~145 is the board.
-  const [rosterableOnly, setRosterableOnly] = useState(true)
+  // THE WHOLE POOL, WITH THE BELOW-REPLACEMENT ROWS MARKED rather than hidden.
+  //
+  // Section 9.5 defaulted to the rosterable tier on the grounds that 428 rows is a wall
+  // of players nobody will draft. True on draft night, and wrong in two ways the rest of
+  // the time: a hidden row is indistinguishable from a row that does not exist -- you
+  // cannot tell "he is below replacement" from "he is not in my projections at all" --
+  // and the rank column then skips numbers, because rank is over the whole pool while
+  // the filter is per position, so the missing ranks are almost all centres.
+  //
+  // Marking beats hiding for both. The filter is still one click away for the auction.
+  const [rosterableOnly, setRosterableOnly] = useState(false)
   const [positions, setPositions] = useState([])
   const [query, setQuery] = useState('')
 
@@ -232,7 +240,13 @@ export default function Board({ rows, onStage, stagedId }) {
         >
           VOR &gt; 0
         </button>
-        <span className="count">{visible.length} shown</span>
+        <span className="count">
+          {visible.length} shown
+          {!rosterableOnly && (
+            <span className="dim"> · {visible.filter((r) => r.vor <= 0).length} below
+              replacement</span>
+          )}
+        </span>
       </div>
 
       <div className="board-scroll">
@@ -295,6 +309,9 @@ weight-weighted SD of their per-build marginals. A caveat on the value, never pr
               // purchase anyway, and a click that silently fails is worse than one that
               // cannot happen.
               const blocked = row.blocked_by && row.blocked_by.length > 0
+              // Below replacement: draftable, but worth the $1 floor by construction,
+              // and the reason no walk-away is computed for the row.
+              const below = row.vor <= 0
               const blockedHint = blocked
                 ? `Your roster is already at the league maximum at ${row.blocked_by.join(', ')}`
                   + ` and this player is eligible there. Drafting him would leave a roster`
@@ -311,12 +328,29 @@ weight-weighted SD of their per-build marginals. A caveat on the value, never pr
                   row.bargain ? 'bargain' : '',
                   row.person_id === stagedId ? 'staged-row' : '',
                   blocked ? 'blocked-row' : '',
+                  below ? 'below-replacement' : '',
                 ].join(' ')}
               >
-                <td className="num dim">{row.rank}</td>
+                <td
+                  className="num dim"
+                  title={below
+                    ? `Rank ${row.rank} of the whole pool, and BELOW REPLACEMENT at `
+                      + `${row.replacement_position}: a freely available player at that `
+                      + `position is worth as much, so he prices at the $1 floor and no `
+                      + `walk-away curve is run for him. Replacement is per position, `
+                      + `which is why these are mostly centres.`
+                    : `Rank ${row.rank} of the whole pool, by baseline value`}
+                >
+                  {row.rank}
+                </td>
                 <td className="name">
                   {row.star && <span className="star" title="Fits your build">★</span>}
-                  {row.name}
+                  {/* The name truncates and everything beside it does not. Without
+                      this the longest name in the pool sets the column width, and
+                      adding the team tag pushed the table 29px wider than its
+                      container -- a horizontal scrollbar on a 13-inch laptop, which
+                      this board has already been bitten by once. */}
+                  <span className="player-name" title={row.name}>{row.name}</span>
                   {/* Real NBA team, which is how a room actually refers to players
                       mid-auction ("the Denver centre") and the fastest way to catch a
                       name collision between two players who share a surname. */}

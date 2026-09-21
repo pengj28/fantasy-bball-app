@@ -276,6 +276,20 @@ nine at $890 against a $200 budget. **S5's harness run adjudicated this**, and t
 wins: the seat spends its whole budget and beats its own control, where the pre-S1 build
 could not spend $200 at all. The blanks do not starve it.
 
+**The board shows the whole pool — all 428 — and marks the 283 below replacement in red
+rather than hiding them.** It used to default to the rosterable tier, which was right for
+draft night and wrong the rest of the time in two ways: a hidden row is indistinguishable
+from a player who is not in the projections at all, and the `#` column then skipped
+numbers, because rank is over the whole pool while replacement is **per position**. Those
+missing ranks were almost all centres — the bar at C sits at −0.443 against −0.675 at SG,
+since the 46th-best centre is a far better player than the 46th-best shooting guard. The
+`VOR > 0` chip still filters to the 145 that clear replacement, one click away.
+
+A red row is still draftable. It means a freely available player at that position is worth
+as much, so he prices at the $1 floor and no walk-away curve is run for him — which is why
+those rows are blank in the walk-away column for a completely different reason than a
+collapsed curve.
+
 **Every column sorts.** Click a header for descending, again for ascending, a third time
 back to board order. Blank walk-aways sort **last in both directions** — a blank is "no
 signal", not `$0`, and letting those rows collect at the bottom of an ascending sort as if
