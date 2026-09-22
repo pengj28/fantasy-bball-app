@@ -118,11 +118,33 @@ E[week]   = E[G] · r
 Var[week] = E[G] · φ_c · r  +  Var[G] · r²
 ```
 
-`E[G]` and `Var[G]` come from `availability = gp/82` against a fitted games-per-week
-distribution: **GAMES_PER_WEEK = 3.28, GAMES_PER_WEEK_VAR = 0.592**, both fitted from a real
-season of (team, ISO-week) counts. The `Var[G] · r²` term **dominates** weekly variance for
-high-rate categories — schedule density matters more than shooting variance for a 30-point
-scorer.
+`E[G]` and `Var[G]` come from a fitted games-per-week distribution — **GAMES_PER_WEEK =
+3.28, GAMES_PER_WEEK_VAR = 0.592**, both fitted from a real season of (team, ISO-week) counts
+— thinned by an availability argument `a`:
+
+```
+E[G_played]   = E[G] · a
+Var[G_played] = Var[G] · a²  +  E[G] · a · (1 − a)
+```
+
+**Which `a` is passed is the whole point, and the two layers pass different ones.** The
+**static** G-score layer passes `a = 1.0` — a generic *playing* week — and applies durability
+once, afterwards, as `baseline_value = aggregate · (gp/82)`. The **live** layer passes the
+real `a = gp/82`, because a projected roster needs expected production rather than
+per-playing-week rates. Applying `a` in both places would punish low-GP players twice; that
+is landmine 11, and `weekly_stats(availability=None)` is what keeps the static layer clean.
+A reviewer reading §3 and §4 together has filed this as a double-count once already — see
+§19.28 for the measurement that closes it.
+
+The `Var[G] · r²` term **dominates** weekly variance for high-rate categories — schedule
+density matters more than shooting variance for a 30-point scorer.
+
+Note what this division of labour means: **the static seed has no per-player variance
+channel at all.** `τ_c²` in §4 is a *pool average*, one scalar per category, so the G-score
+denominator is identical for every player and a G-score is a plain affine rescaling of the
+weekly mean. Durability reaches the static value through the mean only. Per-player weekly
+variance — including the thinning term above, which peaks at `a = 0.5` — enters exactly once,
+in the live layer's win probability. That is a deliberate split, not an oversight.
 
 **Dispersions φ_c are FITTED**, as each player's within-season residual sum of squares around
 *their own* mean rate, so between-player skill variance never enters:
@@ -387,17 +409,37 @@ not know your build yet — and low temperature late concentrates on the leading
 
 ### Why a weighted mean, and not the best build
 
-The blend is the **first-order term of the correct functional**. If "which build will I end
-up in" is a soft choice with temperature `T`, the right value is a smooth maximum:
+The blend is **shaped like the first-order term of the correct functional**. If "which build
+will I end up in" is a soft choice with temperature `T`, the right value is a smooth maximum:
 
 ```
 LSE_β(base + Δ) − LSE_β(base) = Σ_s w_s Δ_s + (β/2)·Var_w(Δ) + O(Δ³),  β = 1/T
                                 \____________/
-                                 the current code
+                                 what the code resembles
 ```
 
 The second-order term is exactly the strategy dispersion the board *displays* and
 deliberately does not price (§19.15).
+
+**The correspondence is an analogy, not a derivation, and the earlier wording overclaimed
+it.** A literal LSE expansion requires `w_s = softmax(β · base_s)` over the *raw* build
+utilities and `Δ_s` raw alongside them. The code does neither:
+
+- `w_s = softmax(viability_s / T)` where `viability = 0.70·z(fit) + 0.15·z(supply) +
+  0.15·z(contested)`. Only `fit` is a function of `base_s`, the z-scoring is an affine
+  rescale fitted per board rather than the identity, and `supply` and `contested` have no
+  place in the expansion at all.
+- `Δ_s` is slope-normalised by `Balanced slope / strategy slope` before blending.
+
+So the implemented object is a weighted mean **motivated** by the expansion, with two
+empirically motivated corrections: the viability composite, which exists because raw fit
+alone ranked an obviously-wrong build #1 on 2 of 4 hand-built rosters, and slope
+normalisation, which exists because blending raw punt marginals underbids the whole board
+(a seat doing exactly that finished ~14/16 with $150 unspent). Both are justified by what
+they fix, not by the expansion. Either an explicitly transformed utility should be defined
+whose LSE *is* this expression, or the LSE should be demoted to what it actually is here —
+the reason a weighted mean rather than a max is the right *shape*. §19.1 is the measurement
+that rules out the max; nothing yet rules in these specific weights.
 
 ---
 
@@ -803,6 +845,39 @@ network call; and the league changed its category set twice in five days. One th
 change: a missing rate table is now fatal **only if `pf` is actually scored**, because
 refusing to boot on draft night over an optional table for an unscored category is the exact
 failure the "accelerator, never a dependency" rule exists to prevent.
+
+### Raised in review and falsified
+
+**19.28 — "Availability is applied twice" (§3 against §4).**
+*Claim:* §3 folds `gp/82` into the weekly mean through expected games played, and §4 then
+multiplies `aggregate` by `gp/82` again — a real static/live inconsistency if the code
+matches the prose.
+*Method:* halve one player's `gp` on the real pool and re-score; separately, ratio the live
+weekly moments against the generic ones.
+*Result:* **false, and it is the prose that was wrong.** Halving `gp` leaves `aggregate`
+unchanged at a ratio of **1.000000** — exactly, because `score_pool` calls
+`weekly_stats(availability=None)`, so every static G-score is computed at `a = 1.0`. The
+`baseline_value` ratio is **0.500000**, exactly the availability ratio: linear, once. In the
+live layer the weekly *mean* ratio is **0.87805 = a** exactly. The weekly *variance* ratio is
+**1.1738**, above `a² = 0.7710`, and that gap is the thinning term `E[G]·a·(1−a)` doing its
+job, not a second application — a player who misses a fifth of their games has genuinely
+noisier weeks.
+*Standing:* `test_gscore.py::test_durability_is_applied_once_and_linearly` and
+`test_variance.py::test_availability_enters_the_mean_linearly` already asserted this; the
+review found a documentation defect that the test suite had already fenced off in code.
+§3 has been rewritten to name which layer passes which `a`.
+
+**19.29 — "The punt blend is the first-order term of an LSE."**
+*Claim:* the implemented weights come from a separate viability score and the marginals are
+slope-normalised before blending, so the code is not literally the first-order term of an
+LSE over the raw matchup utilities.
+*Result:* **the claim is correct and the brief overclaimed.** `w_s = softmax(viability/T)`
+with `viability = 0.70·z(fit) + 0.15·z(supply) + 0.15·z(contested)`; a literal expansion
+needs `softmax(β·base_s)` over raw build utilities, and two of those three components are
+not functions of `base_s` at all. Reclassified in §12 as an analogy with two empirically
+motivated corrections. **No code changed** — both corrections are justified by the failures
+they fix, and §19.1 independently rules out the alternative shape. This is a derivation
+defect, in the same class as §19.7.
 
 ---
 
