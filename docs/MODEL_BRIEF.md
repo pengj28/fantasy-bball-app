@@ -894,6 +894,30 @@ Related: WTP collapse rose again — **33.9%** of crossings at $0 against 23.9% 
 35.1% of bids submitted at $0. It is not costing what phase 9 measured, because the seat
 still spends $195 and finishes 2.1/16, but the two numbers are plainly connected.
 
+**The 33.9% is not one pathology, and `check_wtp_collapse.py` splits it.** A collapsed
+curve has four possible causes and they want opposite fixes, so the script buckets them by
+the Model B flags `live.py` already trusts for `value_note`. At pick 0, of 48 collapsed
+curves out of 145 priced:
+
+| bucket | n | meaning |
+|---|---:|---|
+| `inert` | 37 | cannot out-value the weakest body already projected — **correctly zero** |
+| `slot-cost` | 11 | out-values it, and the frontier still finds no better roster |
+| `standin` | 0 | already in the projected roster |
+| `infeasible` | 0 | nothing affordable — a hard failure, and there are none |
+
+So **77% of the pick-0 collapse is the model being right**: a roster spot is scarce and
+those players cannot improve the nine at any price. Only 11 of 145 rows are ambiguous, and
+`slot-cost` is not automatically a defect either — it is where the linear seed and the
+composition-sensitive objective disagree, which is §20.2 arriving from another direction.
+Mid-draft the split is worse (at seed 1, 62 of 70 `slot-cost` after one pick), so the
+honest figure is "77% explained at pick 0, much less later", not a single number.
+
+Do not read `WtpCurves.contributes` for this. It has been **dead since §19.4**: it asks
+whether the candidate is in `top_contributors(roster, ...)`, and with
+`contributors == roster_spots == 9` every member of a nine-man roster qualifies. It has
+been unconditionally True ever since and separates nothing.
+
 **20.2 — The linear aggregate over-charges extreme single-category weakness.** Giannis has
 `G_ft% = −3.63` in a category whose pool spread is **0.44**. A linear sum charges all 3.63;
 the threshold objective cannot lose a category more than once. Measured at nine categories:
@@ -924,6 +948,65 @@ how much fouls separate players if they were ever scored again.
 model.** Your leaguemates are looking at ESPN values. Treat the column as "what he is worth
 under these rules", not "what he will cost".
 
+**20.7 — The continuation frontier is not finding the maximum, and §11's gate cannot see
+it.** The frontier is a running maximum over a generated option set. `check_continuation.py`
+asserts that the result is monotone in budget — which the running maximum guarantees by a
+feasible-set argument, so **the gate passes by construction and has never been capable of
+failing.** It says nothing about whether the maximum is any good.
+
+It is not. §9's imputation roster is affordable at the same budget and therefore sits inside
+the feasible set the frontier is maximising over, so the frontier should never score below
+it. Measured by `check_wtp_collapse.py`:
+
+| state | Balanced gap | blended gap (what ships) |
+|---|---:|---:|
+| pick 0, $200, 9 slots | **+0.01397** | **−0.02382** |
+| 1 pick, $134, 8 slots (seed 1) | −0.06863 | −0.02791 |
+| 3 picks, $46, 6 slots (seed 1) | −0.02591 | −0.00702 |
+
+Pick 0 under Balanced is the only cell where the frontier wins — and it is the only cell
+the gate measures. Everywhere else greedy construction loses to a sequential budget
+walk-down that never consults the objective at all. The gap is a constant offset sitting
+under every WTP curve at that state, and it is not a grid artefact: it is unchanged at 9,
+17, 33 and 65 budget points.
+
+*The cheap fix to test first* is to seed the frontier's option set with the imputation
+roster and its walk-down variants. `wtp.py` already argues that adding options can only
+raise the frontier and that fixed-cost additions leave the nested feasible set — hence
+monotonicity — untouched, so this is additive and cannot break §11. It would make
+`frontier >= imputation` true by construction. **Not yet measured.**
+
+**20.8 — `GRID_POINTS = 9` understates walk-away prices, and §19.11 does not cover this.**
+The grid is not only the price resolution of the WTP curve: `wtp.py` derives the
+option-generation budgets from it (`budgets = budget_remaining - prices`), so it also sets
+how many continuation rosters exist to maximise over. Fewer options can only lower a
+maximum. Measured at pick 0 by `check_dollar_value.py --grid-sweep`:
+
+| GRID_POINTS | collapsed | median bid | mean bid | seconds |
+|---:|---:|---:|---:|---:|
+| **9 (shipped)** | 33.1% | **$9.96** | $13.83 | 3.6 |
+| 33 | 33.1% | $6.72 | $12.79 | 13.7 |
+| 65 | 26.9% | $15.23 | $16.92 | 25.2 |
+| 129 | 26.9% | $16.65 | $17.30 | 60.1 |
+
+The median walk-away at the shipped setting is about **40% below** where the curve settles,
+and the curve has not converged by 33 points. The effect is concentrated where the option
+space is largest — at 5 picks and $14 left it is worth 2%, at pick 0 it is worth 67% of the
+median bid. It is **not monotone** in the grid (33 sits below 9), because the grid moves the
+price sample points and hence the interpolated crossing as well as the option supply; only
+the trend from 9 to 129 is clean.
+
+§19.11 rejected tuning `GRID_POINTS` when the continuation value was incoherent, on the
+grounds that a finer grid would only smooth a wrong function. That was the right call in
+that architecture and it does not settle this one: the mechanism here is option supply into
+a maximisation, not resolution. The cost is real — 3.6s to 25s per refresh at pick 0 — so
+decoupling the option-generation budgets from the price grid is the change worth measuring,
+not raising both together.
+
+**20.9 — A mid-draft state with 54% collapse and a $0 median walk-away**, unchanged at every
+grid resolution from 9 to 129 (seed 1, one pick in, $134 left, 8 slots). Whatever is
+happening there is not the grid and not pick-0 behaviour, and it is a sharper instance of
+§20.1 than pick 0 is. Unexplained.
 ---
 
 ## 21. Invariants a redesign must not break
@@ -946,7 +1029,10 @@ pass.
 10. A candidate who cannot improve the lineup has a marginal of **exactly** 0, not 5.6e-17 —
     and the display treats that as a *note*, not a valuation.
 11. The continuation frontier is **monotone in remaining budget** (0 of 32 budget steps,
-    `check_continuation.py`).
+    `check_continuation.py`). *Read §20.7 before treating this as reassurance:* the running
+    maximum makes monotonicity true by construction, so this check passes necessarily and
+    has never been able to fail. It is a regression guard against someone replacing the
+    frontier, not evidence that the frontier is good.
 12. The default category set is the **nine the league scores**, not the validation universe;
     re-adding categories is one settings edit and moves the threshold with it.
 13. **No two builds in the active menu concede the same set** (the generalised
@@ -960,11 +1046,15 @@ pass.
 Ranked by what is at stake. "The current design is right" is an acceptable answer to each,
 and §19 should be read first — most of the obvious alternatives already have measurements.
 
-1. **Budget passivity (§20.1) is the open problem.** The seat leaves money on the table in
-   ~10% of drafts and those drafts cost ~0.06 of win rate. Is the right attack on the WTP
-   curve's remaining 33.9% collapse rate, on the bid policy, or on something that makes the
-   seat spend down deliberately late? Note that the obvious "just bid more" is not free — the
-   room already overpays for stars by 1.41× early.
+1. **Budget passivity (§20.1) is the open problem**, and it now has two measured mechanisms
+   under it rather than one open question. §20.7: the frontier loses to §9's imputation at
+   5 of 6 measured states, so every WTP curve carries a negative offset. §20.8:
+   `GRID_POINTS = 9` starves that same frontier of options and roughly halves the median
+   pick-0 walk-away. Neither is fixed, and the collapse rate they were blamed for turns out
+   to be **77% correct** at pick 0 (§20.1). So the useful second opinion has moved from the
+   diagnosis to the two fixes: is seeding the option set with the imputation roster sound,
+   and should option-generation budgets be decoupled from the price grid? Note that "just
+   bid more" remains not free — the room already overpays for stars by 1.41× early.
 
 2. **The linear aggregate as the static seed (§20.2, §19.10).** It over-charges extreme
    single-category weakness, and completing a roster by it buys almost nothing over a
