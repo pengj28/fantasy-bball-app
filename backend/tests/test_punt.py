@@ -28,7 +28,7 @@ from backend.fbb.model.winprob import (
     category_moments, category_win_probability, matchup_win_probability, negated_mask,
 )
 from backend.fbb.pricing.board import static_board
-from backend.fbb.settings import reset_settings
+from backend.fbb.settings import get_settings, reset_settings
 
 
 @pytest.fixture(autouse=True)
@@ -180,7 +180,7 @@ def test_end_state_equals_current_only_when_the_roster_is_full(board, draft):
     """A consequence worth knowing: with no slots left there are no future picks to
     differentiate builds, so the two evaluations necessarily coincide. Strategy
     standings are meaningless at a full roster -- there is nothing left to buy."""
-    for index in undrafted_candidates(board, derive(()))[:9]:
+    for index in undrafted_candidates(board, derive(()))[: get_settings().roster_spots]:
         player = board.scored.players[index]
         draft.record(player.person_id, "Me", 1)
 
@@ -222,7 +222,7 @@ def test_slope_normalisation_stays_in_a_bounded_band(board, draft):
     build_score = board.scored.gscores[:, columns].sum(axis=1)
 
     factors = []
-    for _ in range(9):
+    for _ in range(get_settings().roster_spots):
         state = draft.state()
         affordable = [
             i for i in undrafted_candidates(board, state)
@@ -396,10 +396,13 @@ def test_the_margin_gates_the_inference(board, draft, monkeypatch):
 # -- remaining supply ----------------------------------------------------------
 
 def test_supply_shrinks_as_the_board_empties(board, draft):
+    spots = get_settings().roster_spots
     before = punt_ensemble(board, derive(()), "Me", []).by_name()["Balanced"].supply
-    # Spread across teams: a 9-slot roster cannot absorb 18 players.
-    for n, index in enumerate(undrafted_candidates(board, derive(()))[:18]):
-        draft.record(board.scored.players[index].person_id, f"Team {2 + n // 9}", 1)
+    # Spread across teams: one roster cannot absorb two rosters' worth of players.
+    for n, index in enumerate(undrafted_candidates(board, derive(()))[: spots * 2]):
+        draft.record(
+            board.scored.players[index].person_id, f"Team {2 + n // spots}", 1
+        )
     after = punt_ensemble(board, draft.state(), "Me", []).by_name()["Balanced"].supply
     assert after < before
 

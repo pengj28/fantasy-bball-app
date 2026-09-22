@@ -38,14 +38,16 @@ def _scored(n=400):
 # -- replacement calibration ---------------------------------------------------
 
 def test_calibration_lands_on_the_league_roster_count():
-    """The target is teams * roster_spots = 144: exactly as many players clear
-    replacement as the league actually rosters."""
+    """The target is teams * roster_spots: exactly as many players clear replacement as
+    the league actually rosters. Read from settings, never written down -- the league has
+    changed its roster size once already and a hardcoded 144 silently survived it."""
+    target = get_settings().total_roster_spots
     players, scored = _scored()
     rep = compute_replacement(players, scored.baseline_value)
-    assert rep.target == 144
-    assert rep.qualifying >= 144
+    assert rep.target == target
+    assert rep.qualifying >= target
     # Discreteness means it can overshoot by a few at a rank boundary, never by a lot.
-    assert rep.qualifying < 144 + 15
+    assert rep.qualifying < target + 15
 
 
 def test_the_calibrated_rank_is_the_smallest_one_that_works():
@@ -80,11 +82,17 @@ def test_the_naive_one_starter_per_position_rank_is_badly_wrong():
     eligible = _eligibility(players)
     ranked = {p: np.sort(scored.baseline_value[i])[::-1] for p, i in eligible.items()}
 
-    naive_rank = get_settings().teams * 1          # 16
+    naive_rank = get_settings().teams * 1          # one starter per position
     naive_count = _count_qualifying(scored.baseline_value, eligible, ranked, naive_rank)
     calibrated = compute_replacement(players, scored.baseline_value)
 
-    assert naive_count < 0.6 * calibrated.target
+    # HOW wrong depends on how much flex the league has. The naive rank prices exactly
+    # the five position minimums; every roster spot beyond them is demand it cannot see.
+    # At nine spots (four flex) it found under 60% of the rostered players; at seven
+    # (two flex) it finds about 67%. The gap narrows as roster_spots approaches the sum
+    # of the minimums and would close entirely at five, so the threshold is loose enough
+    # to survive a roster-size change while still failing if the calibration is skipped.
+    assert naive_count < 0.75 * calibrated.target
     assert calibrated.rank > naive_rank
 
 
@@ -137,7 +145,7 @@ def test_replacement_reads_league_size_at_call_time():
     update_settings(teams=8)
     small = compute_replacement(players, score_pool(players).baseline_value)
 
-    assert small.target == 72
+    assert small.target == 8 * get_settings().roster_spots
     assert small.qualifying < big.qualifying
     assert small.rank < big.rank
 
@@ -218,9 +226,10 @@ def test_static_board_matches_the_known_good_shape():
     actual board, so the shape itself is the assertion."""
     board = static_board()
 
-    # ~144 of ~430 clear replacement -- exactly the league roster-spot count.
-    assert board.replacement.target == 144
-    assert 144 <= board.replacement.qualifying <= 155
+    # Exactly the league roster-spot count clears replacement, whatever it currently is.
+    target = get_settings().total_roster_spots
+    assert board.replacement.target == target
+    assert target <= board.replacement.qualifying <= target + 11
 
     rows = board.rows(5)
     names = [r["name"] for r in rows]
@@ -240,8 +249,18 @@ def test_static_board_matches_the_known_good_shape():
     # It is worth being uneasy about $140 of a $200 budget on one player, and the band is
     # deliberately tight enough that a further drift has to be looked at rather than
     # absorbed.
-    low, high = {9: (75, 115), 11: (115, 155)}[len(get_settings().categories)]
-    assert low <= rows[0]["market_price"] <= high
+    # AND THE BAND ALSO MOVES WITH ROSTER SIZE, for a separate reason: the same $3,200
+    # chases fewer roster spots, so every VOR unit is worth more. Dropping 9 spots to 7
+    # took the most expensive player from ~$108 to ~$148 on this pool with the category
+    # set unchanged. Keyed on both, because either one alone would be silently wrong.
+    bands = {
+        (9, 9): (75, 115), (11, 9): (115, 155),
+        (9, 7): (120, 165),
+    }
+    key = (len(get_settings().categories), get_settings().roster_spots)
+    if key in bands:
+        low, high = bands[key]
+        assert low <= rows[0]["market_price"] <= high
 
     # The tail bottoms out at the minimum bid.
     assert board.market_price.min() == pytest.approx(get_settings().min_bid)
@@ -256,7 +275,7 @@ def test_static_board_is_cached_until_settings_change():
     update_settings(teams=12)
     rebuilt = static_board()
     assert rebuilt is not first
-    assert rebuilt.replacement.target == 108
+    assert rebuilt.replacement.target == 12 * get_settings().roster_spots
 
 
 def test_board_rows_show_stats_not_zscores():

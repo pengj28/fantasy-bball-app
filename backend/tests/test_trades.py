@@ -232,9 +232,11 @@ def test_a_two_for_one_is_analysed_and_the_consequence_is_stated():
         Trade("Team 2", "Team 3", rosters["Team 2"][:2], rosters["Team 3"][:1]),
     )
 
+    spots = get_settings().roster_spots
     warnings = " ".join(payload["warnings"])
-    assert "Team 3 would carry 10 players" in warnings
-    assert "over the 9-man limit" in warnings
+    # Team 3 gives one and gets two, so it ends one over a full roster.
+    assert f"Team 3 would carry {spots + 1} players" in warnings
+    assert f"over the {spots}-man limit" in warnings
     assert "Team 2 gives up 1 more player than it gets back" in warnings
     assert "waiver wire" in warnings
 
@@ -332,7 +334,8 @@ def test_the_short_side_is_filled_from_the_undrafted_pool(client, drafted):
     )
     team = after.teams["Team 2"]
     assert len(team.roster) == get_settings().roster_spots
-    assert len(team.real) == 2 and len(team.standins) == 7
+    assert len(team.real) == 2
+    assert len(team.standins) == get_settings().roster_spots - 2
 
 
 # -- what it refuses -----------------------------------------------------------

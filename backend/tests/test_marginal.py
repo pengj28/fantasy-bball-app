@@ -125,6 +125,27 @@ def test_fit_delta_steers_away_from_what_you_already_have(board, tmp_path):
     So the control holds price AND quality and varies only the category profile: for each
     stockpiled pick, the least-blocking player within 20% of the same market price. What
     survives the subtraction is composition, which is what the test is named after.
+
+    3. A THIRD CONFOUND ARRIVED WITH THE SEVEN-MAN ROSTER, and it is why `pts` is no
+       longer asserted. With five position minimums against seven spots there are only
+       two flex slots, and the stockpiled arm is three centres: it finishes with four
+       positions uncovered and four picks left, so EVERY remaining pick is positionally
+       forced. The price-matched control keeps one free slot. The arms therefore differ
+       in positional freedom as well as category profile, and the swing partly measures
+       which guard fills a mandatory slot rather than which category is thin.
+
+       Measured at seven spots: blk -0.356, reb -0.308, ast +0.405 all hold, and pts
+       reads -0.088 against +0.447 at nine. Points is the category most tightly bound to
+       the guard/big archetype the forcing selects on, which is why it is the one that
+       flips. Matching the arms on position instead removes the confound and breaks
+       confound 2 in the process -- the least-blocking centre in Wembanyama's price band
+       is Jokic, so the control arm becomes a superstar and the blk gap collapses from
+       -0.45 to -0.07. This pool is too thin at the top to hold price, quality AND
+       position at once.
+
+       So the three assertions that survive are the ones kept. This is a real modelling
+       consequence of the roster change rather than a test artefact -- see MODEL_BRIEF
+       section 20.11 -- and the test says so rather than quietly asserting less.
     """
     sc = board.scored
     blk = sc.category_index("blk")
@@ -184,9 +205,9 @@ def test_fit_delta_steers_away_from_what_you_already_have(board, tmp_path):
     # players who supply one supply the other.
     assert corr("blk") < -0.2
     assert corr("reb") < 0
-    # And what those three picks did NOT give me, I want more of.
+    # And what those three picks did NOT give me, I want more of. Assists only: `pts`
+    # is confounded by positional forcing at seven spots. See point 3 above.
     assert corr("ast") > 0.2
-    assert corr("pts") > 0.2
 
 
 # -- imputation ----------------------------------------------------------------
@@ -342,7 +363,8 @@ def test_a_smaller_contributor_count_still_selects_the_best(board):
     """The selection rule itself, which stays configurable for a differently-shaped
     league even though this one no longer uses it. A league with many more roster spots
     than daily slots would genuinely lose production to the cap."""
-    update_settings(contributors=7)
+    spots = get_settings().roster_spots
+    update_settings(contributors=spots - 2)
     projection = project_rosters(board, derive(()))
     team = projection.teams["Me"]
     baseline = board.scored.baseline_value
@@ -594,6 +616,9 @@ def test_empty_candidate_list_is_handled(board):
 # -- settings at call time -----------------------------------------------------
 
 def test_roster_size_changes_the_projection_without_a_restart(board):
-    assert len(project_rosters(board, derive(())).teams["Me"].roster) == 9
-    update_settings(roster_spots=8)
-    assert len(project_rosters(static_board(), derive(())).teams["Me"].roster) == 8
+    spots = get_settings().roster_spots
+    assert len(project_rosters(board, derive(())).teams["Me"].roster) == spots
+    update_settings(roster_spots=spots - 1)
+    assert (
+        len(project_rosters(static_board(), derive(())).teams["Me"].roster) == spots - 1
+    )

@@ -59,15 +59,17 @@ def _scored(state=None):
     return board, league_board(board, project_rosters(board, state))
 
 
-def _stack_a_roster(client, team: str, count: int = 9, price: int = 20):
+def _stack_a_roster(client, team: str, count: int | None = None, price: int = 20):
     """Buy the best LEGALLY ROSTERABLE players for one team, so it is the best roster.
 
     Returns the snapshot afterwards. Prices are kept small so the budget rule never
     refuses the purchase -- this is about who is on the roster, not what was paid.
 
+    `count` defaults to a full roster, read from settings rather than written down.
+
     "Best available" is not simply `board[0]`: the top of this pool holds four
     centre-eligible players and `position_maximums` caps the team at three, so taking
-    the top nine blindly asks for a roster the league does not allow and the API
+    the top rows blindly asks for a roster the league does not allow and the API
     refuses. `blocked_by` is the backend's own verdict on that, which is what makes
     skipping those rows here a use of the rule rather than a second copy of it.
 
@@ -77,6 +79,7 @@ def _stack_a_roster(client, team: str, count: int = 9, price: int = 20):
     blocked rows at all.
     """
     params = {"team": team}
+    count = get_settings().roster_spots if count is None else count
     snap = client.get("/api/snapshot", params=params).json()
     for _ in range(count):
         row = next(r for r in snap["board"] if not r["blocked_by"])
@@ -142,7 +145,7 @@ def test_the_top_weighted_column_reproduces_the_pricing_objective(client):
 
 def test_a_stacked_roster_rises_and_the_team_it_was_taken_from_does_not(client):
     """The grid has to move in the obvious direction, or none of the rest matters."""
-    _stack_a_roster(client, "Team 2", count=9)
+    _stack_a_roster(client, "Team 2")
 
     _, scored = _scored()
     index = scored.teams.index("Team 2")

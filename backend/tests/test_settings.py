@@ -20,12 +20,14 @@ def clean_settings():
 
 def test_defaults_match_the_league():
     s = get_settings()
-    assert (s.teams, s.budget, s.roster_spots, s.contributors) == (16, 200, 9, 9)
-    assert s.total_roster_spots == 144
+    assert (s.teams, s.budget, s.roster_spots, s.contributors) == (16, 200, 7, 7)
+    assert s.total_roster_spots == 112
     assert s.total_budget == 3200
-    # 18/17, not 14/13: kappa is 2N/(2N-1) over CONTRIBUTING players, and S3 measured
-    # the daily 7-slot cap at 0.2% of roster VOR and moved contributors 7 -> 9.
-    assert s.kappa == pytest.approx(18 / 17, abs=1e-9)
+    # 14/13: kappa is 2N/(2N-1) over CONTRIBUTING players. The league now rosters seven
+    # with no bench, so every rostered player contributes and N is exactly 7. This read
+    # 18/17 while the league rostered nine -- the constant tracks the rules, and the
+    # assertion exists so a roster-size change cannot move it silently.
+    assert s.kappa == pytest.approx(14 / 13, abs=1e-9)
 
 
 def test_edit_propagates_without_restart():
@@ -33,7 +35,7 @@ def test_edit_propagates_without_restart():
     assert get_settings().teams == 16
     update_settings(teams=12)
     assert get_settings().teams == 12
-    assert get_settings().total_roster_spots == 108
+    assert get_settings().total_roster_spots == 12 * get_settings().roster_spots
 
 
 def test_resizing_teams_keeps_team_names_consistent():
@@ -141,7 +143,7 @@ def test_reset_persists_so_disk_and_memory_agree():
     update_settings(roster_spots=13, contributors=13)
     reset_settings()
     on_disk = json.loads(Path(settings_path()).read_text())
-    assert on_disk["roster_spots"] == get_settings().roster_spots == 9
+    assert on_disk["roster_spots"] == get_settings().roster_spots == 7
 
 
 # -- the category set is a setting, and the league has proved it twice ----------

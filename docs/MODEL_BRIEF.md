@@ -23,21 +23,28 @@ is why.
 
 ## 0. The league, which is fixed and not up for redesign
 
-- 16 teams, $200 auction budget each, $1 minimum bid, 9 roster spots.
+- 16 teams, $200 auction budget each, $1 minimum bid, **7 roster spots**.
 - **Head-to-Head, Most Categories.** You win a week by taking a majority of categories.
 - **9 categories:** FG%, FT%, 3PM, PTS, REB, AST, STL, BLK, TO. One is negated (TO — lower
   is better). Majority = `9 // 2 + 1` = **5 of 9**, derived from the active set at call
   time, never stored as a constant.
-- Daily lineups, 7 active slots per day, 9 rostered. The model treats **all 9 as
-  contributors** — this is a measured result, not a simplification; see §5 and §19.4.
-- Position minimums PG/SG/SF/PF/C ≥ 1, max 3 centres (counting *eligibility*, so a PF/C
-  counts against the centre cap). These are minimums, not demand.
+- **No bench.** All seven rostered players are active every day, so there is no lineup
+  decision and `contributors = roster_spots = 7` is exact rather than measured. Under the
+  previous rules — nine rostered against seven daily slots — it was a measurement; see §5
+  and §19.4 for what that cost and why the number was 9 and not 7.
+- Position minimums PG/SG/SF/PF/C ≥ 1; the remaining **two** slots take any position.
+  `coverage` checks this exactly, as a bipartite matching, because a dual-eligible swingman
+  can only fill one slot. A separate max of 3 centres (counting *eligibility*, so a PF/C
+  counts against it) is **not a league rule** — see §20.10.
 - The category count must be **odd** — settings validation refuses an even set, because
   every complementarity invariant in the codebase assumes ties are impossible.
 
-`categories` is a runtime setting read at call time. The 9 → 11 → 9 round trip cost one
-settings edit; the matchup threshold, the G-score columns, the resample scorer, the strength
-bars, the punt menu and the board's stat columns all followed without a code change.
+`categories` and `roster_spots` are runtime settings read at call time. The 9 → 11 → 9
+category round trip cost one settings edit. The 9 → 7 roster change cost one settings edit
+plus 24 test assertions that had written the old league size down as a literal; the model
+itself needed no change, and those tests now read the number from settings so it cannot
+happen a third time. **What the edit does not do is re-measure** — §20.13 lists every number
+in this brief that was taken at nine spots, and the harness is the important one.
 
 ---
 
@@ -203,21 +210,29 @@ charging of extreme single-category weakness — is §20.2.
 
 ## 5. Contributors, the lineup rule
 
-`contributors = roster_spots = 9`. **Every rostered player contributes**, and this is a
-measured result rather than a simplification.
+`contributors = roster_spots = 7`. **Every rostered player contributes**, and under the
+current rules that is exact. There is no bench: seven slots open daily and seven players
+fill them, so nothing is ever sat and there is no lineup decision to model. A player
+contributes on every day their real team plays, which is what §3's games-per-week model
+already says.
 
-Lineups are daily: 7 slots open each day, and the cap only bites on days when more than
-seven of your nine have a game at all. Measured against the real 2026-27 NBA slate over
-4,000 random rosters (`backend/scripts/check_lineup.py`), that costs **0.92% of player-games
-and only 0.20% of roster VOR** — far less, because you sit your weakest *available* player,
-never an average one.
+**It was a measurement before it was a tautology, and the history is the reason to trust
+it.** Under the previous rules — nine rostered against seven daily slots — an early build
+read the cap as "the bottom two sit all week" and discarded **4.49% of roster VOR**. Measured
+against the real 2026-27 NBA slate over 4,000 random rosters
+(`backend/scripts/check_lineup.py`), the true cost was **0.92% of player-games and 0.20% of
+roster VOR**, about **22× less**, because you sit your weakest *available* player and never
+an average one. At 0.20% a congestion haircut sat an order of magnitude below the harness's
+SEM of ~0.008, so none was added — the honest model of a 0.2% effect is zero. So
+`contributors = roster_spots` was already the right answer at nine, and the daily cap it was
+approximating has now gone away entirely.
 
-The previous value of 7 read the daily cap as "the bottom two sit all week" and discarded
-**4.49% of roster VOR, about 22× the real cost**. At 0.20% a congestion haircut would be an
-order of magnitude below the harness's SEM of ~0.008, so there is deliberately no correction
-— the honest model of a 0.2% effect is zero.
+It stays configurable because a league with more roster spots than daily slots would
+genuinely lose something to the cap. Re-run `check_lineup.py` rather than guessing.
 
-It stays configurable because the measurement is specific to nine-against-seven.
+**What replaced it as the binding constraint is position.** Five minimums against seven
+spots leaves two flex slots, where nine left four, and that tightening is where the roster
+change actually shows up in the model — see §20.11 and §20.12.
 
 ---
 
@@ -225,8 +240,9 @@ It stays configurable because the measurement is specific to nine-against-seven.
 
 Replacement level is **calibrated by search, per position**, not assumed. The rank at which
 a position's replacement level sits is found by requiring that the number of players
-clearing replacement league-wide equals `teams × roster_spots = 144`. Currently rank **47**,
-with 145 clearing.
+clearing replacement league-wide equals `teams × roster_spots = 112`. Currently rank **37**,
+with 115 clearing. (At nine spots it was rank 47 with 145 clearing; the target is read from
+settings and the search re-runs, so this followed the roster change without a code edit.)
 
 Reading `position_minimums` as demand puts replacement wildly off, which is why the search
 exists. A player is measured against the **lowest** replacement level among the positions
@@ -566,7 +582,12 @@ with the engine in the seat and one with a bot there; the difference is the meas
 player-weeks drawn from real game logs, donor weeks rescaled so expected production *is* the
 projection. This is what stops the engine being graded by its own assumptions.
 
-### Current result — N=200 paired, nine categories, 2026-09-22
+### Current result — N=200 paired, nine categories, **nine roster spots**, 2026-09-22
+
+> **STALE.** Everything in this subsection was measured when the league rostered nine. It
+> now rosters seven, which moves replacement level, every price and the whole shape of the
+> board (§20.13). The harness has not been re-run. Treat the numbers below as the last
+> reading from a league that no longer exists, not as the engine's current standing.
 
 | | eleven (previous) | **nine (current)** |
 |---|---:|---:|
@@ -1007,6 +1028,106 @@ not raising both together.
 grid resolution from 9 to 129 (seed 1, one pick in, $134 left, 8 slots). Whatever is
 happening there is not the grid and not pick-0 behaviour, and it is a sharper instance of
 §20.1 than pick 0 is. Unexplained.
+**20.10 — `position_maximums = {"C": 3}` is now stricter than the league rule, and
+binding.** The league requires one of each main position and nothing else; `coverage`
+checks exactly that, by bipartite matching. The centre cap is a GUESS-tier guard against
+hoarding bigs who cannot play anywhere else, and it refuses rosters the league allows: C,
+C, PF/C, PF/C, PG, SG, SF matches all five minimums and is perfectly legal, but counts four
+players eligible at centre. At nine spots with four flex slots that was a corner case. At
+seven, with two, it is a live one. Measured across eight simulated drafts, **zero** of the
+illegal rosters were illegal because of the cap — every one failed the minimums matching —
+so the cap is currently costing legality rather than protecting it. Unresolved: it is a
+real strategic guard, and removing it needs a measurement rather than an argument.
+
+**20.11 — Positional forcing now competes with category composition in the fit delta.**
+With five minimums against seven spots, a roster three deep at one position has every
+remaining pick forced. `test_fit_delta_steers_away_from_what_you_already_have` measures the
+consequence: stockpiling three elite shot-blockers leaves four positions uncovered and four
+picks left, so the swing partly measures which guard fills a mandatory slot rather than
+which category is thin. Three of its four correlations survive unchanged (blk −0.356, reb
+−0.308, ast +0.405); `pts` moved from +0.447 to −0.088 and is no longer asserted, because
+points is the category most tightly bound to the guard/big archetype the forcing selects
+on.
+
+This is **not** a defect. The model is correctly pricing a constraint that got much tighter.
+It is recorded because it changes how the board should be read: at seven spots a low fit
+delta on a good player is often positional, not categorical, and the tool does not currently
+say which.
+
+**20.12 — Position minimums are still advisory, and the premise for that has expired.**
+`validate_purchase` enforces position MAXIMUMS and leaves MINIMUMS as advice, on the stated
+grounds that "a roster with no centre yet is mid-draft, not illegal" — a minimum can be
+fixed by a later pick, a maximum cannot be unwound. That reasoning held with four flex
+slots. With two it does not: a roster can reach a state where the uncovered positions
+outnumber the picks remaining, and from there no sequence of purchases makes it legal.
+
+Measured over eight simulated drafts (128 rosters):
+
+| | roster_spots = 9 | roster_spots = 7 |
+|---|---:|---:|
+| legal completed rosters | 121/128 (94.5%) | **104/128 (81.2%)** |
+| became unsalvageable mid-draft | 7 (5.5%) | **24 (18.8%)** |
+| of those, doomed on the final pick | 6 of 7 | 22 of 24 |
+
+The fix is cheap and well-defined, because `slot_guidance` **already computes the
+condition** — it forces the issue inside imputation when `remaining_slots <=
+len(uncovered)`. Nothing enforces it at the draft board. Refusing a purchase after which
+`len(uncovered) > unfilled` would catch every case above, and since 22 of 24 happen on the
+final pick, an alternative is always available at the moment of refusal. **Not implemented**:
+turning a minimum into a refusal is a real change to what the app will let the operator
+record, and §9.1's argument for keeping it advisory deserves to be overturned deliberately
+rather than in passing.
+
+**20.13 — Every empirical number in this brief predates the seven-man roster.** The harness
+result (+0.1461), the collapse decomposition, §20.7's frontier gaps and §20.8's grid table
+were all measured at nine spots. The structure survived the change — 370 tests pass, the
+continuation gate passes, invariants 1 and 2 hold exactly — but the magnitudes did not:
+
+| | nine spots | seven spots |
+|---|---:|---:|
+| replacement rank | 47 | **37** |
+| players clearing replacement | 145 | **115** (target 112) |
+| most expensive player | ~$108 | **~$148** |
+| WTP collapse at pick 0 | 33.1% | **8.9%** |
+| §20.7 frontier gap, Balanced | +0.014 | **−0.042** |
+| §20.7 frontier gap, blended | −0.024 | **+0.072** |
+| best punt build | Punt FT% +0.1249 | **Punt FT% +0.1405** |
+
+Two things worth reading there. The board is **more top-heavy**: the same $3,200 chases 112
+spots instead of 144, so a star costs about 37% more. And §20.7 reproduces with the signs
+swapped — the frontier still loses to §9's imputation at some states, but now under the
+Balanced objective rather than the blended one. That strengthens §20.7 rather than weakening
+it: the defect is that greedy construction is unreliable, and which objective exposes it is
+incidental.
+
+**The harness has not been re-run at seven spots.** Until it is, +0.1461 is a number about a
+league that no longer exists.
+
+**20.14 — The punt menu needs re-curating at seven spots.** `check_punt_menu.py` re-measured:
+
+| build | vs balanced field | sd | on menu |
+|---|---:|---:|---|
+| Punt FT% | +0.1405 | 0.0272 | yes |
+| Punt 3PM | +0.0918 | 0.0640 | yes |
+| Punt FT%+TO | +0.0847 | 0.0270 | yes |
+| Punt REB | +0.0710 | 0.0472 | — |
+| Punt PTS | +0.0342 | 0.0607 | yes |
+| Punt TO | +0.0153 | 0.0448 | yes |
+| Punt FG%+AST | +0.0026 | 0.0151 | yes |
+| Punt FG% | −0.0157 | 0.0311 | yes |
+| Punt AST | −0.0264 | 0.0216 | yes |
+
+By the script's own stated rule — a build earns a slot only if it beats the field by more
+than its own sd — **five of the eight current menu members now fail**, two of them with a
+negative point estimate. §12's duplicate-Balanced argument says a build that is not really a
+build still splits the viability softmax, so carrying dead entries is not free.
+
+A note for §19.14: **`Punt REB` did not top the table this time**, dropping to fourth. Three
+replications at nine spots made it look like a property of this pool's rebounding depth; a
+fourth at seven says it was a property of the pool *and* the roster size. That supports
+keeping it off the menu, and it is the first evidence on that question that did not come
+from a nine-man league.
+
 ---
 
 ## 21. Invariants a redesign must not break

@@ -205,21 +205,22 @@ def test_budgets_and_rosters_are_derived_not_stored(draft):
     state = draft.state()
 
     me = state.team("Me")
+    spots = get_settings().roster_spots
     assert me.spent == 115
     assert me.budget_remaining == 85
-    assert me.filled == 2 and me.unfilled == 7
+    assert me.filled == 2 and me.unfilled == spots - 2
 
 
 def test_max_bid_reserves_a_dollar_for_every_other_unfilled_slot(draft):
-    """A team with $85 and 7 spots to fill cannot spend $85 on one player."""
+    """A team with $85 left cannot spend it all: every other empty slot needs $1."""
     draft.record(203999, "Me", 60)
     draft.record(1629029, "Me", 55)
     me = draft.state().team("Me")
-    assert me.max_bid == 85 - 6
+    assert me.max_bid == 85 - (me.unfilled - 1) * get_settings().min_bid
 
 
 def test_a_full_roster_cannot_bid(draft):
-    for pid in range(1, 10):
+    for pid in range(1, get_settings().roster_spots + 1):
         draft.record(pid, "Me", 1)
     me = draft.state().team("Me")
     assert me.is_full
@@ -229,7 +230,9 @@ def test_a_full_roster_cannot_bid(draft):
 def test_fill_fraction_tracks_the_whole_league(draft):
     assert draft.state().fill_fraction() == 0.0
     draft.record(203999, "Me", 60)
-    assert draft.state().fill_fraction() == pytest.approx(1 / 144)
+    assert draft.state().fill_fraction() == pytest.approx(
+        1 / get_settings().total_roster_spots
+    )
 
 
 def test_state_version_follows_the_log(draft):
@@ -258,25 +261,33 @@ def test_a_player_cannot_be_bought_twice(draft):
 
 
 def test_a_full_roster_cannot_buy(draft):
-    for pid in range(1, 10):
+    spots = get_settings().roster_spots
+    for pid in range(1, spots + 1):
         draft.record(pid, "Me", 1)
-    with pytest.raises(DraftError, match="all 9 roster spots"):
+    with pytest.raises(DraftError, match=f"all {spots} roster spots"):
         draft.record(99, "Me", 1)
 
 
 def test_a_team_cannot_spend_money_it_must_reserve(draft):
-    """$200 and 9 spots: the most they can spend on the first player is $192."""
-    with pytest.raises(DraftError, match=r"most they can spend on one player is \$192"):
-        draft.record(203999, "Me", 193)
-    draft.record(203999, "Me", 192)
+    """Every other empty slot is reserved at the minimum bid, so the whole budget is
+    never biddable on one player."""
+    s = get_settings()
+    cap = s.budget - (s.roster_spots - 1) * s.min_bid
+    with pytest.raises(
+        DraftError, match=rf"most they can spend on one player is \${cap}"
+    ):
+        draft.record(203999, "Me", cap + 1)
+    draft.record(203999, "Me", cap)
 
 
 def test_position_eligibility_is_deliberately_not_enforced(draft):
     """Section 9.1. The real league lets you buy whoever you want and sort the lineup
-    out later, so eligibility is advice, never a refusal. Nine centres is legal."""
-    for pid in range(1, 10):
+    out later, so eligibility is advice, never a refusal. An all-centre roster is legal
+    as far as this layer is concerned -- see `positions.py` for the advisory verdict."""
+    spots = get_settings().roster_spots
+    for pid in range(1, spots + 1):
         draft.record(pid, "Me", 1)
-    assert draft.state().team("Me").filled == 9
+    assert draft.state().team("Me").filled == spots
 
 
 # -- editing an old event is where the interesting failures live ----------------
@@ -331,14 +342,16 @@ def test_preview_validates_like_a_real_purchase(draft):
 # -- settings are read at call time --------------------------------------------
 
 def test_league_resize_changes_derived_state_without_a_restart(draft):
+    spots = get_settings().roster_spots
     draft.record(203999, "Me", 60)
-    assert draft.state().team("Me").unfilled == 8
+    assert draft.state().team("Me").unfilled == spots - 1
 
     # Since S3 set contributors = roster_spots, shrinking the roster alone would leave
-    # 9 contributors against 7 spots; `update_settings` pulls it down rather than
+    # more contributors than spots; `update_settings` pulls it down rather than
     # rejecting a resize the user would reasonably expect to just work.
-    update_settings(roster_spots=7)
-    assert draft.state().team("Me").unfilled == 6
+    update_settings(roster_spots=spots - 2)
+    assert draft.state().team("Me").unfilled == spots - 3
+    assert get_settings().contributors == spots - 2
 
 
 def test_renaming_a_team_mid_draft_is_reported_not_swallowed(draft):

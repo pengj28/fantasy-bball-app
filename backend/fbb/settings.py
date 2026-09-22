@@ -115,29 +115,31 @@ class LeagueSettings:
     budget: int = 200
     min_bid: int = 1
 
-    #: Total roster spots per team. 5 starters + 2 reserves + 2 bench for the default
-    #: league; IR is separate and ignored.
-    roster_spots: int = 9
+    #: Total roster spots per team. The league now runs SEVEN, all of them active every
+    #: day, with no bench and no reserves; IR is separate and ignored.
+    roster_spots: int = 7
 
     #: Players that actually contribute to a weekly total.
     #:
-    #: EVERY ROSTERED PLAYER DOES, and this equalling `roster_spots` is a measured result
-    #: rather than a simplification. Lineups are DAILY: 7 slots open each day, and the cap
-    #: only bites on days when more than seven of your nine have a game at all. Measured
-    #: against the real 2026-27 NBA slate over 4,000 random rosters
-    #: (`backend/scripts/check_lineup.py`, phase 12 S3), that costs 0.92% of player-games
-    #: and only 0.20% of roster VOR -- far less, because you sit your weakest AVAILABLE
-    #: player, never an average one.
+    #: EVERY ROSTERED PLAYER DOES, and under the current rules that is exact rather than
+    #: measured. There is no bench: seven slots open daily and seven players fill them, so
+    #: there is no lineup decision to make and nothing is ever sat. A player contributes
+    #: on every day their real team plays, which is what the games-per-week model in
+    #: section 3 already says.
     #:
-    #: The previous value of 7 read the daily cap as "the bottom two sit all week" and
-    #: discarded 4.49% of roster VOR, about 22x the real cost. At 0.20% a congestion
-    #: haircut would be an order of magnitude below phase 8's SEM of ~0.009, so there is
-    #: deliberately no correction here -- the honest model of a 0.2% effect is zero.
+    #: THE HISTORY MATTERS BECAUSE IT NEARLY WENT THE OTHER WAY. Under the previous rules
+    #: -- nine rostered against seven daily slots -- an early build read the cap as "the
+    #: bottom two sit all week" and discarded 4.49% of roster VOR. Measured against the
+    #: real 2026-27 NBA slate over 4,000 random rosters (`check_lineup.py`, phase 12 S3),
+    #: the true cost was 0.92% of player-games and 0.20% of roster VOR, about 22x less,
+    #: because you sit your weakest AVAILABLE player and never an average one. So
+    #: `contributors = roster_spots` was already right at nine, and at seven-against-seven
+    #: the daily cap it was approximating no longer exists at all.
     #:
-    #: It stays CONFIGURABLE because that measurement is specific to nine-against-seven. A
-    #: league with 13 roster spots against 7 daily slots would genuinely lose a lot to the
-    #: cap and would want a lower number; re-run check_lineup.py rather than guessing one.
-    contributors: int = 9
+    #: It stays CONFIGURABLE for the same reason as before: a league with more roster
+    #: spots than daily slots would genuinely lose something to the cap. Re-run
+    #: check_lineup.py rather than guessing a number.
+    contributors: int = 7
 
     categories: tuple[str, ...] = DEFAULT_CATEGORIES
 
@@ -148,8 +150,17 @@ class LeagueSettings:
         default_factory=lambda: {"PG": 1, "SG": 1, "SF": 1, "PF": 1, "C": 1}
     )
 
-    #: Maximum rostered players eligible at a position. Stands in for "don't hoard bigs
-    #: who can't play anywhere else", since daily lineups are not tracked.
+    #: Maximum rostered players eligible at a position. NOT a league rule -- the league
+    #: only requires one of each main position, and `coverage` checks that exactly, by
+    #: matching. This is a GUESS-tier guard against hoarding bigs who cannot play
+    #: anywhere else.
+    #:
+    #: It is STRICTER than legality and that bites harder at seven spots than it did at
+    #: nine. A roster of C, C, PF/C, PF/C, PG, SG, SF matches all five minimums and is
+    #: perfectly legal, but counts four players eligible at centre and this cap refuses
+    #: it. With only two flex slots left after the five minimums, that is a live case
+    #: rather than a corner one. Revisit it against `check_lineup.py`-style measurement
+    #: rather than intuition; see MODEL_BRIEF section 20.10.
     position_maximums: Mapping[str, int] = field(default_factory=lambda: {"C": 3})
 
     team_names: tuple[str, ...] = field(default_factory=lambda: _default_team_names(16))
