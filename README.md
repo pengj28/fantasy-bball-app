@@ -73,11 +73,28 @@ six.
 > number that now applies. The engine over-states separation by ~9% again, and category
 > dependence stops being the largest calibration error in the model.
 >
-> ⚠️ **Every harness number in this README and in PLAN.md was measured at ELEVEN
-> categories** — the +0.0158 win-rate edge, the price-concentration tail, the 41% lineup
-> legality. Phase 10 shipped with the mirror image of this warning and it was right then
-> too. They are not re-measured yet; treat them as the direction of travel, not as
-> current facts.
+> ✅ **RE-MEASURED at nine categories, N=200 paired, 2026-09-22.** The seat went from
+> marginally better than a price-taking bot to decisively better: **resample delta
+> +0.1461, 95% CI [+0.1301, +0.1621]**, against +0.0158 [+0.0015, +0.0301] at eleven. It
+> beat its own control in **92%** of drafts (was 56%), finished **2.1/16** on average (was
+> 7.7) and was **never last** (was 5 of 200).
+>
+> Wider edges do not explain it. Finding 4 put win-probability spread at sd 0.221 over
+> nine categories against 0.155 over eleven, so normalising: 0.10 of achievable spread at
+> eleven against **0.66** at nine. S1–S4 were designed in the league where every edge is
+> compressed, and they convert far better in the one the engine actually plays.
+>
+> **It is also a cleaner number.** S5 warned that part of +0.0158 was bought with lineup
+> legality the harness does not charge for — 41% legal against the control's 68%, with the
+> illegal rosters scoring *better*. At nine it is **89% against 96%**, and the residual
+> runs 1.08x over 11% of drafts where it ran 4.4x over 59%.
+>
+> ⚠️ **Two of phase 12's findings did not survive, which is why they were re-run rather
+> than carried forward.** Price concentration — S5's sharpest lead at
+> `corr(top-3 spend, delta) = −0.298` — is **+0.065** here, i.e. nothing. And budget
+> passivity is faintly back: `corr(spend, delta)` moved −0.088 → **+0.210**, on $195 mean
+> spend with a $152 minimum. That is phase 8/9's diagnosis returning in miniature, and it
+> is the one lead phase 14 inherits. Details in [`docs/PLAN.md`](docs/PLAN.md) Phase 13.
 >
 > 🎲 **Fouls are still modelled, and no longer priced.** `backend/data/pf_rates.json` and
 > `projections/pf.py` are kept — the fit is real, the league scored fouls for four days,

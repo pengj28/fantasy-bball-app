@@ -27,6 +27,17 @@ WHICH NUMBERS ARE COMPARABLE ACROSS THE ARMS, stated because one of them is not:
 A paired-t interval on the resample difference is the verdict, and the rule this repo has
 held since phase 8 applies: an interval that straddles zero says the effect is not
 resolved at this N, not that the term is worthless.
+
+BOTH PRECONDITIONS FAIL ACROSS A RULE CHANGE, so this script now refuses one. If the two
+runs scored different CATEGORY SETS, the resample scorer is not the same ruler (its
+category columns and its matchup threshold both move) and the control arm is not identical
+(the bots price off `market_price`, and the board is rebuilt from scratch). Seeds still
+line up perfectly, which is exactly what makes it dangerous: the comparison runs, and
+prints a number with no meaning. `--across-leagues` forces it anyway and says why that is
+almost never what you want.
+
+Runs recorded before the summary carried its league have no `league` block at all. Those
+cannot be checked, so they are reported as unverifiable rather than assumed compatible.
 """
 from __future__ import annotations
 
@@ -80,15 +91,61 @@ def _rosters(baseline: Path, variant: Path, seeds: list[int]) -> None:
           f"{same} of {len(shared)}")
 
 
+def _refuse_cross_league(base: dict, variant: dict, forced: bool) -> bool:
+    """True if the two runs are not comparable and the user did not insist.
+
+    Checks the CATEGORY SET specifically, rather than the whole league block. Teams and
+    budget change what a win rate means too, but the category set is the one that changes
+    the SCORER -- and a difference measured with two rulers is not a difference.
+    """
+    left = (base.get("league") or {}).get("categories")
+    right = (variant.get("league") or {}).get("categories")
+
+    if left is None or right is None:
+        print("NOTE: one or both runs predate the league block in the summary, so the "
+              "category sets\n      cannot be checked. Confirm by hand that both were "
+              "run under the same rules.")
+        return False
+
+    if left == right:
+        return False
+
+    print(f"REFUSING: these runs scored different categories.\n"
+          f"  baseline: {len(left)} -- {', '.join(left)}\n"
+          f"  variant:  {len(right)} -- {', '.join(right)}\n\n"
+          f"AND THIS SCRIPT'S OWN SAFETY CHECK WILL NOT CATCH IT, which is why the\n"
+          f"refusal is here rather than left to the reader. The check above is 'the\n"
+          f"control seat must difference to ~0', and across a category change it reads\n"
+          f"-0.0005 and looks like a pass. It is vacuous: the control arm is a\n"
+          f"price-taking bot in a room of price-taking bots, so the field is symmetric\n"
+          f"and its win rate is pinned near 0.50 under ANY category set. A statistic that\n"
+          f"is 0.50 by construction in both arms cannot detect that the ruler changed.\n\n"
+          f"What the difference would actually conflate: how much better the ENGINE got,\n"
+          f"and how much more there is to win. Phase 10's Finding 4 measured\n"
+          f"win-probability spread at sd 0.221 over nine categories against 0.155 over\n"
+          f"eleven, so the same raw delta is worth much less in the wider league. Compare\n"
+          f"each run's engine-vs-its-own-control delta as a SHARE of its own spread.\n\n"
+          f"--across-leagues forces this if you know what you are reading.")
+    if forced:
+        print("\n--across-leagues given; continuing anyway.\n")
+        return False
+    return True
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("baseline", type=Path, help="summary_<label>.json, the arm WITH")
     ap.add_argument("variant", type=Path, help="summary_<label>.json, the arm WITHOUT")
     ap.add_argument("--scorer", default="resample", choices=("resample", "parametric"))
+    ap.add_argument("--across-leagues", action="store_true",
+                    help="difference two runs scored under DIFFERENT league rules; "
+                         "almost never valid -- see the module docstring")
     args = ap.parse_args()
 
     base_payload, base = _by_seed(args.baseline)
     var_payload, variant = _by_seed(args.variant)
+    if _refuse_cross_league(base_payload, var_payload, args.across_leagues):
+        return 1
     seeds = sorted(set(base) & set(variant))
     if not seeds:
         print("the two runs share no seeds; there is nothing paired to difference")

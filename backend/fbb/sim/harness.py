@@ -384,12 +384,36 @@ def format_result(result: HarnessResult, scorers: Sequence[str] = SCORERS) -> st
 
 
 def as_dict(result: HarnessResult, scorers: Sequence[str] = SCORERS) -> dict:
-    """Machine-readable summary, for a sweep that wants to compare runs later."""
+    """Machine-readable summary, for a sweep that wants to compare runs later.
+
+    IT RECORDS THE LEAGUE IT WAS MEASURED IN, and that is not bookkeeping. This repo's
+    standing rule is that a number carries the category count it was measured at -- phase
+    10 shipped with that warning, phase 13 shipped with its mirror image -- and until now
+    the rule lived only in prose. A summary without its league is a win rate with no way
+    to tell which league produced it.
+
+    The concrete failure it prevents: `compare_harness.py` differences two runs seed by
+    seed, and its validity rests on the resample scorer being the SAME RULER in both arms
+    and the control arm being identical between them. A category change breaks both --
+    the scorer's category set and matchup threshold move, and the control bot prices off a
+    board that has been rebuilt. The seeds still line up perfectly, so the comparison runs
+    and prints a confident number that means nothing. Recording the league is what lets
+    that script refuse.
+    """
+    settings = get_settings()
     return {
         "policy": result.policy,
         "team": result.team,
         "n": len(result.trials),
         "seconds": result.seconds,
+        "league": {
+            "categories": list(settings.categories),
+            "categories_to_win": settings.categories_to_win,
+            "teams": settings.teams,
+            "budget": settings.budget,
+            "roster_spots": settings.roster_spots,
+            "contributors": settings.contributors,
+        },
         "scorers": {
             scorer: {
                 "delta": asdict(result.summary(scorer)),

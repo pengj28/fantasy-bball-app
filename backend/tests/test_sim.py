@@ -31,14 +31,16 @@ from backend.fbb.model.punt import punt_ensemble
 from backend.fbb.pricing.bids import opponent_bids
 from backend.fbb.pricing.board import static_board
 from backend.fbb.pricing.market import live_rate
-from backend.fbb.settings import get_settings, reset_settings
+from backend.fbb.settings import get_settings, reset_settings, update_settings
 from backend.fbb.sim.auction import run_auction
 from backend.fbb.sim.bots import (
     POSITION_NEED_PREMIUM, PUNT_LEAN_DISCOUNT, STARS_PREMIUM, bot_willingness,
     make_bots, stars_premium,
 )
 from backend.fbb.sim.gamelogs import CATEGORY_COLUMNS, WeeklyLogs
-from backend.fbb.sim.harness import Estimate, estimate, run_trial
+from backend.fbb.sim.harness import (
+    Estimate, HarnessResult, as_dict, estimate, run_trial,
+)
 from backend.fbb.sim.resample import build_donors, resample_scores
 from backend.fbb.sim.scorer import lineups, parametric_scores
 from backend.fbb.sim.seats import POLICIES, EngineSeat, priced_tier
@@ -486,3 +488,31 @@ def test_a_paired_trial_differences_the_same_seed(board, logs):
     assert len(record["nomination_order"]) == get_settings().total_roster_spots
     assert len(record["purchases"]) == get_settings().total_roster_spots
     assert record["punt_standings"]["Balanced"] > 0
+
+
+def test_a_summary_records_the_league_it_was_measured_in():
+    """A harness number without its category set is a number without provenance.
+
+    This repo's standing rule is that a number carries the category count it was measured
+    at -- phase 10 shipped with that warning, phase 13 with its mirror image -- and until
+    the `league` block existed the rule lived only in prose.
+
+    The failure it closes is specific. `compare_harness.py` differences two runs seed by
+    seed, and both the nine- and eleven-category runs used seeds 0-199, so it will happily
+    produce a significant-looking number across a rule change. Its own safety check does
+    NOT catch that: the check is "the control seat differences to ~0", and the control is
+    a price-taking bot in a symmetric room, so its win rate is pinned near 0.50 under any
+    category set. A statistic that is 0.50 by construction in both arms cannot detect that
+    the ruler moved, so the guard has to be the recorded category set.
+    """
+    result = HarnessResult(policy="walk_away", team="Me", trials=(), seconds=0.0)
+    league = as_dict(result)["league"]
+
+    settings = get_settings()
+    assert league["categories"] == list(settings.categories)
+    assert league["categories_to_win"] == settings.categories_to_win
+    assert league["contributors"] == settings.contributors
+    # Read at CALL time, like every other setting -- a run after a Settings-tab edit must
+    # record the league it actually measured, not the one loaded at import.
+    update_settings(categories=[*settings.categories, "pf", "fgmi"])
+    assert as_dict(result)["league"]["categories_to_win"] == 6

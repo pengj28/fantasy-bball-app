@@ -2793,21 +2793,98 @@ first cut of the script was worse still: seating every build at once, it read Ba
 punters" and not the question the menu asks. **Read the ordering and the sd, not the
 level.**
 
-## What is NOT re-measured, and must not be quoted
+## RE-MEASURED: N=200 paired, at nine categories
 
-**Every harness number in phase 12 is an eleven-category number.** Specifically:
+Run on 2026-09-22, `--n 200 --jobs 8 --label nine_cat`, 80.6 minutes. Every phase 12
+number was an eleven-category number; these replace them.
 
-- the **+0.0158** resample delta over its own control, and the +0.0136 parametric one;
-- the **price-concentration** tail (top-3 spend correlating −0.298 with delta);
-- **41% lineup legality** against the control's 68%, and the finding that illegal rosters
-  scored *better*;
-- spend $200 of $200, WTP crossing $0 on 23.9% of lots, mean rank 7.7/16.
+| | eleven (S5) | **nine** |
+|---|---:|---:|
+| resample delta | +0.0158 | **+0.1461** |
+| 95% CI | [+0.0015, +0.0301] | **[+0.1301, +0.1621]** |
+| SEM | 0.0072 | 0.0081 |
+| beat own control | 56% | **92%** |
+| mean rank | 7.7/16 | **2.1/16** |
+| dead last | 5 of 200 | **0 of 200** |
+| spend | $200 (min $193) | $195 (min $152) |
+| legal starting five | 41% (control 68%) | **89%** (control 96%) |
 
-None of these survives the category change automatically, and two have specific reasons to
-move: punting is ~7x weaker at nine, which changes what the ensemble does; and the board
-de-concentrates, which is the direct input to the price-concentration finding. A paired
-N=200 re-run is **2h22m on eight workers** and is the top of phase 14's list. Until then
-they are the direction of travel, not current facts.
+**The seat went from marginally better than a price-taking bot to decisively better.**
+Parametric agrees in sign and magnitude (+0.1649 [+0.1472, +0.1826]).
+
+**Achievable spread does not explain it.** Finding 4 measured win-probability spread at
+sd 0.221 over nine categories against 0.155 over eleven, so edges are ~43% wider here.
+Normalising anyway: 0.0158/0.155 = 0.10 at eleven against 0.1461/0.221 = **0.66** at
+nine. Still a factor of 6.5. The likeliest reading is that S1–S4 — the continuation
+frontier, the valuation/clearing split, the lineup rule — were designed and validated in
+the league where punting is weak and every edge is compressed, and they convert far
+better in the league the engine is actually playing.
+
+**The legality confound is largely gone, which makes this delta cleaner as well as
+bigger.** S5's warning was that a share of +0.0158 was bought with coverage the harness
+does not charge for: the engine fielded a legal five in 41% of drafts and the illegal
+rosters scored *better* (+0.0231 against +0.0053). At nine it is 89% against the control's
+96%, and the residual gap is +0.1560 (n=22) against +0.1448 (n=178) — illegal is 1.08x
+better over 11% of drafts, where it was 4.4x better over 59% of them. The uncharged
+currency has gone from a majority of the result to a rounding error on it.
+
+**Two of S5's findings did NOT survive the category change, and this is the point of
+re-measuring rather than carrying numbers forward:**
+
+1. **Price concentration is dead as a diagnosis.** S5's sharpest lead was
+   `corr(top-3 spend, delta) = -0.298` — the seat's remaining failure mode was buying
+   three players in the sixties and filling with minimum bids. At nine it is **+0.065**,
+   which is nothing. The tail it described does not exist here.
+2. **Budget passivity is faintly back.** `corr(spend, delta)` was −0.088 at eleven with
+   the seat spending $200 in effectively every draft; it is now **+0.210** on $195 mean
+   with a $152 minimum. The 19 drafts that spent $150–180 return +0.0942 at rank 4.1
+   against +0.1515 at rank 1.9 for the rest. This is phase 8/9's diagnosis reappearing in
+   miniature — not the same failure, but the same direction, and the one lead phase 14
+   inherits. `corr($1 fills, delta) = -0.260` says the same thing from the other end.
+
+WTP collapse also rose — 33.9% of crossings at $0 against 23.9% at eleven, 35.1% of bids
+submitted at $0 — but it is not costing what phase 9 measured, because the seat still
+spends $195 and still finishes 2.1/16.
+
+**What the room pays, which is where the edge comes from.** Clearing price over market
+price runs median 1.41 on the first ten lots, 1.37 on lots 10–30, 1.27 on 30–70 and
+**0.84** on lots 70–144. The simulated room overpays for stars and underpays for the
+middle, and the engine's bid/market sits at a median of 0.33. Any future "the engine will
+not buy stars" finding has to be read against that 1.41, not against the board.
+
+**Builds.** Balanced led in 160 of 200 drafts (+0.1344); Punt FT% in 21 (+0.2034) and
+Punt 3PM in 18 (+0.1918). The engine commits to a punt rarely and does better when it
+does — which is consistent with `check_punt_menu.py` and worth a look, but n=21 and n=18
+against a self-selected subset is not yet a finding.
+
+**A read that did not survive its own check, recorded because it was nearly written up.**
+Giannis appears in three of the ten worst drafts, which invited the obvious story — the
+README's documented wart is that a linear aggregate charges his FT% in full and the board
+under-rates him. The correlation says the opposite: he is owned in **76 of 200** drafts at
+**+0.1741 against +0.1289** without him. He shows up in the worst drafts because he shows
+up in 38% of all drafts. The only mild negative among frequently-owned players is Kel'el
+Ware (−0.0376, n=46), an eleven-category darling whose price fell $51 → $32.
+
+### The summary now records the league it was measured in
+
+`as_dict` writes a `league` block — categories, threshold, teams, budget, roster spots,
+contributors. Until now this repo's rule that *a number carries the category count it was
+measured at* lived only in prose, through two rule changes.
+
+The concrete failure it closes: both runs use seeds 0–199, so `compare_harness.py` will
+difference them seed by seed and print `B minus A = +0.1298, 95% CI [+0.1175, +0.1421],
+significant`. That number conflates how much better the engine got with how much more
+there is to win, and it is not what the script was built for.
+
+**Its own safety check does not catch this, which is the part worth knowing.** The check
+is "the control seat must difference to ~0", and across the category change it reads
+**−0.0005** and looks like a pass. It is vacuous: the control is a price-taking bot in a
+room of price-taking bots, so the field is symmetric and its win rate is pinned near 0.50
+under *any* category set. A statistic that is 0.50 by construction in both arms cannot
+detect that the ruler moved. `compare_harness.py` therefore refuses on a category
+mismatch, with `--across-leagues` to force it; runs predating the `league` block report as
+unverifiable rather than being assumed compatible. The two runs above predate it, and
+their configurations are recorded here instead.
 
 ## What was kept rather than deleted
 
