@@ -58,6 +58,10 @@ class Strategy:
     #: Categories this build concedes. Empty for Balanced.
     punts: tuple[str, ...]
 
+    #: Categories whose PRESENCE in the scored set makes this build incoherent, as
+    #: opposed to merely weak. Empty for almost every build; see `Punt PTS`.
+    incoherent_with: tuple[str, ...] = ()
+
     def contested(self, categories: Sequence[str]) -> tuple[str, ...]:
         return tuple(c for c in categories if c not in self.punts)
 
@@ -66,35 +70,63 @@ class Strategy:
         locking {TO} keeps both Punt TO and Punt FT%+TO."""
         return set(locked) <= set(self.punts)
 
+    def available_under(self, categories: Sequence[str]) -> bool:
+        """Is this build meaningful in a league scoring exactly `categories`?
+
+        Two ways to fail, and they are different failures:
+
+        1. It concedes something the league does not score. `Punt PF` in a league with no
+           foul category contests all nine -- it IS Balanced, under another name, and
+           leaving it in the menu is not harmless. Two identical builds split the
+           viability softmax between them, so Balanced's blend weight is halved by a
+           duplicate of itself and every price shifts. The menu is filtered rather than
+           trimmed by hand because the category set is a runtime setting.
+
+        2. Another scored category cancels the one it concedes, which is `incoherent_with`.
+        """
+        active = set(categories)
+        return set(self.punts) <= active and not (set(self.incoherent_with) & active)
+
 
 #: The menu. Single and double punts only: research consensus is to stop at ~3 conceded
 #: categories, which this never reaches. MENU CONTENTS ARE A NAMED TUNING KNOB.
 #:
-#: REWRITTEN FOR 11 CATEGORIES, because punting got roughly seven times stronger. Two
-#: conceded of eleven is a far weaker commitment than two of nine, and the measurement
-#: says so: greedy 7-man builds scored on real joint weekly outcomes moved from a best
-#: single punt of +0.010 (spread 0.137) at nine categories to +0.072 (spread 0.278) at
-#: eleven. A menu tuned for the old league understates every build on it.
+#: THIS IS THE SUPERSET, NOT THE ACTIVE MENU. `available_under` filters it to the builds
+#: that mean something in the league as currently configured, at call time, and
+#: `punt_ensemble` does that filtering on every call. The entries that concede `pf` or
+#: `fgmi` are therefore inert while the league scores nine categories, and they are kept
+#: for the same reason the PF rate table is kept: the league ran eleven categories from
+#: 2026-09-18 to 2026-09-22 and could again, and a menu rebuilt from memory afterwards
+#: would lose the measurements below.
 #:
-#: THE ADDITIONS, and why each earns a slot:
+#: WHAT PUNTING IS WORTH DEPENDS ENORMOUSLY ON THE CATEGORY COUNT, which is the single
+#: most important thing on this page. Greedy builds scored on real joint weekly outcomes
+#: moved from a best single punt of +0.010 (spread 0.137) at nine categories to +0.072
+#: (spread 0.278) at eleven -- roughly SEVEN TIMES stronger. Two conceded of eleven is a
+#: far weaker commitment than two of nine. Back at nine, punting is a marginal edge
+#: again, and the ensemble's job is correspondingly closer to "stay balanced, tilt a
+#: little" than "pick a lane". `backend/scripts/check_punt_menu.py` re-measures this
+#: under whatever the league currently scores; do not carry a number across a rule change.
+#:
+#: NINE-CATEGORY ENTRIES. Six singles and two doubles, the menu this project ran before
+#: the eleven-category detour. `Punt FT%+TO` and `Punt FG%+AST` are the two doubles that
+#: name real archetypes -- the Giannis/Simmons build and the big-man build.
+#:
+#: ELEVEN-CATEGORY ENTRIES, inert at nine:
 #:
 #: `Punt FGMI` (+0.058) is the important one. FGMI is ~99% a re-weighting of PTS and FG%
 #: rather than new information, so the category exists to tax inefficient volume --
 #: conceding it buys back precisely the high-usage scorers it was added to punish.
 #:
 #: `Punt FG%+FGMI` (+0.049) concedes both directions of the same (FGM, FGA) plane, which
-#: makes shot volume free outright. The most coherent double punt available.
+#: makes shot volume free outright. The most coherent double punt available at eleven.
 #:
 #: `Punt PF` and `Punt TO+PF` are the cheap concessions: PF has the second-lowest share
 #: of player spread surviving weekly noise (0.612), so it is near a coin flip for
 #: everyone and giving it up costs the least of any category.
 #:
-#: `Punt PTS` is RETIRED. FGMI already cancels ~93% of the points signal, so conceding
-#: PTS outright now surrenders a whole category for almost nothing -- it fell out of the
-#: top nine builds entirely. It is not "demoted pending evidence"; the evidence is why.
-#:
 #: NOT ADDED: `Punt REB`, which topped the table at BOTH nine and eleven categories. That
-#: makes it a property of this pool's rebounding depth, not a finding about the rule
+#: makes it a property of this pool's rebounding depth, not a finding about any rule
 #: change, and a menu entry would dress up a pool artefact as a strategy.
 STRATEGIES: tuple[Strategy, ...] = (
     Strategy("Balanced", ()),
@@ -103,6 +135,13 @@ STRATEGIES: tuple[Strategy, ...] = (
     Strategy("Punt AST", ("ast",)),
     Strategy("Punt 3PM", ("fg3m",)),
     Strategy("Punt TO", ("tov",)),
+    # Coherent at nine, incoherent at eleven, and the difference is measured rather than
+    # assumed. With FGMI scored, conceding PTS surrenders a whole category for almost
+    # nothing -- FGMI already cancels ~93% of the points signal, and the build fell out
+    # of the top nine entirely. Without FGMI, PTS carries its full weight and punting it
+    # is an ordinary build again. `incoherent_with` is what stops a category-set edit
+    # from silently reinstating a build the evidence retired.
+    Strategy("Punt PTS", ("pts",), incoherent_with=("fgmi",)),
     Strategy("Punt PF", ("pf",)),
     Strategy("Punt FGMI", ("fgmi",)),
     Strategy("Punt FT%+TO", ("ft_pct", "tov")),
@@ -110,6 +149,20 @@ STRATEGIES: tuple[Strategy, ...] = (
     Strategy("Punt FG%+FGMI", ("fg_pct", "fgmi")),
     Strategy("Punt TO+PF", ("tov", "pf")),
 )
+
+
+def active_menu(
+    menu: Sequence[Strategy] = STRATEGIES,
+    categories: Sequence[str] | None = None,
+) -> tuple[Strategy, ...]:
+    """`menu` restricted to builds that mean something under the live category set.
+
+    Read at CALL time, like every other league setting -- a menu captured at import would
+    survive a Settings-tab category edit and quietly price a league that no longer exists.
+    """
+    categories = tuple(categories if categories is not None else get_settings().categories)
+    return tuple(s for s in menu if s.available_under(categories))
+
 
 BALANCED = STRATEGIES[0]
 
@@ -199,13 +252,23 @@ def punt_ensemble(
     projection = projection or project_rosters(board, state)
     candidates = tuple(candidates)
 
-    # A manual lock and the ensemble are the SAME mechanism -- the lock is a hard filter
-    # on the menu, not a separate override path layered on top.
-    active = tuple(s for s in menu if s.consistent_with(locked))
+    # Two filters, in this order, and the order matters for the error message.
+    #
+    # First the CATEGORY set: a build conceding something the league does not score is a
+    # duplicate of Balanced and would split the viability softmax with it (see
+    # `available_under`). Doing this here rather than at import is the settings rule --
+    # the league changed its category set twice in five days and the menu followed both
+    # times without a restart.
+    #
+    # Then the manual LOCK, which is the same mechanism rather than an override layered
+    # on top: locking {TO} keeps Punt TO and Punt FT%+TO and discards the rest.
+    available = active_menu(menu)
+    active = tuple(s for s in available if s.consistent_with(locked))
     if not active:
         raise ValueError(
-            f"no strategy in the menu concedes all of {sorted(locked)}; "
-            f"menu punts: {[s.punts for s in menu]}"
+            f"no strategy in the menu concedes all of {sorted(locked)} under the "
+            f"{len(get_settings().categories)} active categories; "
+            f"available punts: {[s.punts for s in available]}"
         )
 
     result = marginal_values(

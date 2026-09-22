@@ -35,8 +35,8 @@ daily lineup optimization, nomination strategy advice, and injury/bench-rotation
 
 | Setting | Value |
 |---|---|
-| Format | H2H **Each Category**; weekly matchup vs one opponent; **win = take ≥6 of 11 categories** |
-| Categories (11) | FG%, FT%, 3PM, PTS, REB, AST, STL, BLK, TO, **PF**, **FGMI** (**TO, PF, FGMI: lower is better**) |
+| Format | H2H **Each Category**; weekly matchup vs one opponent; **win = take ≥5 of 9 categories** |
+| Categories (9) | FG%, FT%, 3PM, PTS, REB, AST, STL, BLK, TO (**TO: lower is better**) |
 | Teams | 16 |
 | Budget | $200/team ($3,200 total), minimum bid $1 |
 | Roster | 9 spots: 5 starters + 2 reserves (**7 active/day, all contribute**) + 2 bench (do not contribute). IR separate, ignored |
@@ -45,6 +45,20 @@ daily lineup optimization, nomination strategy advice, and injury/bench-rotation
 
 Make teams/budget/roster-spots runtime-mutable settings (read at call time, never copied at
 import time), but ship these as defaults.
+
+> **AMENDMENT, 2026-09-22 — REVERTED. The league is back to nine categories.** PF and
+> FGMI were scored for four days and are gone; the threshold is `≥5 of 9` again and the
+> table above is restored to what this spec was originally written for. The amendment
+> below is kept in full rather than deleted, because it is the record of what an
+> eleven-category league does to this model and the league has now changed its mind twice.
+>
+> **The revert cost one settings edit.** `categories` is a league setting read at call
+> time and `categories_to_win` is derived as `n // 2 + 1`, so nothing in this spec needed
+> re-patching in either direction. Read every `P(≥6)` and `of 11` in the amendment blocks
+> below as describing the eleven-category configuration specifically, not the live one.
+> The modelling consequences of the revert are in [`docs/PLAN.md`](docs/PLAN.md) Phase 13;
+> the headline is that the two boards rank players differently enough that the top-60 rank
+> correlation between them is **0.205**.
 
 > **AMENDMENT, 2026-09-18 — the league added two categories.** This spec was written for
 > the 9-category configuration above; the league now also scores **PF** (personal fouls
@@ -607,12 +621,30 @@ draft-independent, so cache it.
 
 ## 6. Punt-strategy ensemble
 
-A "punt strategy" is a **subset of the 11 categories you are contesting**. It reuses Model B with
+A "punt strategy" is a **subset of the categories you are contesting**. It reuses Model B with
 the punted categories excluded; it is not a second engine.
 
 **Menu** (single and double punts only; research consensus is to stop at ~3 conceded
 categories, which this menu never reaches): Balanced, Punt FT%, Punt FG%, Punt AST, Punt 3PM,
 Punt TO, Punt PTS, Punt FT%+TO, Punt FG%+AST. Menu contents are a named tuning knob.
+
+> **AMENDMENT, 2026-09-22 — the menu above is the live one again, plus one mechanism.**
+> With PF and FGMI unscored, every build below that concedes one of them contests all nine
+> — which *is* Balanced. A duplicate of Balanced in the menu is not inert: the two split
+> the viability softmax, so Balanced's blend weight is halved by a copy of itself and every
+> price moves. `active_menu()` therefore filters the menu by the live category set at call
+> time, and the eleven-category entries stay in the tuple as inert rows.
+>
+> **Punt PTS is restored, and re-measured rather than assumed** (+0.0388 against its own
+> sd of 0.0299, `backend/scripts/check_punt_menu.py`, 8 draft positions × 3,000 weeks).
+> Its retirement below was correct *because FGMI cancelled it*, so the reasoning is void
+> once FGMI is unscored — and that conditionality is now encoded as
+> `Strategy("Punt PTS", ("pts",), incoherent_with=("fgmi",))` rather than as a menu edit,
+> so neither direction of a future category change can silently get it wrong.
+>
+> **Punting is ~7x weaker at nine than at eleven**, which is the same finding below read
+> backwards: two conceded of nine is a much stronger commitment than two of eleven. The
+> ensemble's job at nine is closer to "stay balanced, tilt a little" than "pick a lane".
 
 **Amended for 11 categories.** Two conceded categories out of 11 is a materially weaker
 commitment than two out of 9, and the measured punt lift roughly septupled (best single

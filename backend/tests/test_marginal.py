@@ -11,7 +11,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from backend.fbb.league.events import DraftLog
+from backend.fbb.league.events import DraftLog, Purchase
+from backend.fbb.league.positions import blocks_addition
 from backend.fbb.league.state import Draft, DraftError, derive
 from backend.fbb.model.imputation import (
     Projection, available_pool, completion_objective, completion_options,
@@ -48,29 +49,6 @@ def _rows(board):
 def _buy(draft, board, name, team):
     row = _rows(board)[name]
     draft.record(row["person_id"], team, int(round(row["market_price"])))
-
-
-def _stockpile(draft, board, category, team, count):
-    """Buy the `count` best players in `category` this team can legally afford.
-
-    Named players used to be listed here, and the three best shot-blockers used to fit
-    inside $200. They stopped fitting when the league went to eleven categories, because
-    the FGMI re-weighting concentrates value at the top of the board -- the same three
-    now cost $221. The test's subject is roster COMPOSITION, not those three names, so it
-    picks greedily against the live board and the live rules instead of re-pinning a
-    price that will move again.
-    """
-    bought = []
-    for row in sorted(board.rows(), key=lambda r: -r["gscores"][category]):
-        if len(bought) == count:
-            break
-        try:
-            draft.record(row["person_id"], team, int(round(row["market_price"])))
-        except DraftError:
-            continue        # unaffordable, or the centre cap -- try the next one down
-        bought.append(row["name"])
-    assert len(bought) == count, f"could not assemble {count} {category} buys"
-    return bought
 
 
 # -- THE CHECKPOINT ------------------------------------------------------------
@@ -127,23 +105,88 @@ def test_fit_delta_becomes_non_zero_once_picks_differentiate_you(board, draft):
     assert np.abs(moved).max() > 0.001
 
 
-def test_fit_delta_steers_away_from_what_you_already_have(board, draft):
-    """The signal has to be the right SIGN, not merely non-zero. After stockpiling
-    elite shot-blockers, other shot-blockers must become worth less to me, and the
-    categories I am thin in must become worth more."""
-    _stockpile(draft, board, "blk", "Me", 3)
+def test_fit_delta_steers_away_from_what_you_already_have(board, tmp_path):
+    """The signal has to be the right SIGN, not merely non-zero: after stockpiling elite
+    shot-blockers, blockers must be worth LESS to me and the categories I am now thin in
+    must be worth MORE.
 
-    state = draft.state()
-    candidates = undrafted_candidates(board, state)[:145]
-    delta = fit_delta(board, state, "Me", candidates)[0]
+    PAIRED AGAINST A MATCHED CONTROL, and the matching is the whole test. Two earlier
+    one-armed versions of this both measured something else:
 
-    blk = board.scored.category_index("blk")
-    order = np.argsort(-delta)
-    risers = [candidates[i] for i in order[:20]]
-    fallers = [candidates[i] for i in order[-20:]]
+    1. "Buy the three best blockers, look at the ranking" passed at eleven categories and
+       failed at nine. At nine those three cost $160 of $200, so what the ranking actually
+       answered was "what can I still afford" -- at eleven the same three cost $221, the
+       greedy helper skipped to cheaper ones, and the budget never bit. The confound was
+       budget.
+    2. Controlling budget by recording three LOW-block players at the same three prices
+       failed too, and deserved to: the lowest-blocking players on the board are
+       replacement-level, so that arm burned $160 on scrubs. The confound was quality.
 
-    assert (board.scored.gscores[fallers, blk].mean()
-            > board.scored.gscores[risers, blk].mean())
+    So the control holds price AND quality and varies only the category profile: for each
+    stockpiled pick, the least-blocking player within 20% of the same market price. What
+    survives the subtraction is composition, which is what the test is named after.
+    """
+    sc = board.scored
+    blk = sc.category_index("blk")
+    g, price = sc.gscores, board.market_price
+
+    heavy, held, spent = [], [], 0
+    for i in np.argsort(-g[:, blk]):
+        if len(heavy) == 3:
+            break
+        positions = sc.players[i].positions
+        if blocks_addition(held, positions):
+            continue                       # the centre cap is a refusal, here too
+        cost = int(round(price[i]))
+        if spent + cost > get_settings().budget:
+            continue
+        heavy.append(int(i))
+        held.append(positions)
+        spent += cost
+    assert len(heavy) == 3, "could not assemble the stockpiled roster"
+    prices = [int(round(price[i])) for i in heavy]
+
+    light, held_light, used = [], [], set(heavy)
+    for target in prices:
+        band = [
+            i for i in range(len(sc.players))
+            if i not in used
+            and abs(price[i] - target) <= 0.20 * target
+            and not blocks_addition(held_light, sc.players[i].positions)
+        ]
+        assert band, f"no price-matched control near ${target}"
+        pick = min(band, key=lambda i: g[i, blk])
+        light.append(pick)
+        used.add(pick)
+        held_light.append(sc.players[pick].positions)
+
+    assert g[heavy, blk].mean() > g[light, blk].mean() + 1.0, "arms are not differentiated"
+
+    def state_for(indices):
+        return derive(tuple(
+            Purchase(event_id=k + 1, person_id=sc.players[i].person_id,
+                     team="Me", price=cost)
+            for k, (i, cost) in enumerate(zip(indices, prices))
+        ))
+
+    heavy_state, light_state = state_for(heavy), state_for(light)
+    shared = [
+        i for i in undrafted_candidates(board, heavy_state)[:145]
+        if i in set(undrafted_candidates(board, light_state))
+    ]
+    swing = (fit_delta(board, heavy_state, "Me", shared)[0]
+             - fit_delta(board, light_state, "Me", shared)[0])
+
+    def corr(category):
+        return float(np.corrcoef(swing, g[shared, sc.category_index(category)])[0, 1])
+
+    # What I now have, I want less of -- blocks, and rebounds with them, since the
+    # players who supply one supply the other.
+    assert corr("blk") < -0.2
+    assert corr("reb") < 0
+    # And what those three picks did NOT give me, I want more of.
+    assert corr("ast") > 0.2
+    assert corr("pts") > 0.2
 
 
 # -- imputation ----------------------------------------------------------------

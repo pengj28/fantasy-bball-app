@@ -38,10 +38,15 @@ GAMES_PER_WEEK_VAR = 0.592
 #: from scratch first and every one reproduced to three decimals at gp >= 15. Both are
 #: stable to ~1% across 10/15/20/30-game cutoffs.
 #:
+#: BOTH ARE UNUSED WHILE THE LEAGUE SCORES NINE CATEGORIES, and both stay anyway. They
+#: are FITTED numbers with a real data fit behind them, the league scored those categories
+#: from 2026-09-18 to 2026-09-22 and could again, and re-deriving them costs two seasons
+#: of gitignored game logs. Deleting a fit to tidy a dict is how a rebuild gets a GUESS.
+#:
 #: PF comes back UNDER-dispersed (phi < 1), which is not an artefact -- fouls are capped
 #: at 6 by rule, so the upper tail a Poisson would predict cannot happen. Low noise does
 #: NOT make PF winnable, though: what decides that is sigma/sqrt(sigma^2 + kappa*tau^2),
-#: the share of PLAYER spread surviving weekly noise, and PF is second-worst of the
+#: the share of PLAYER spread surviving weekly noise, and PF was second-worst of the
 #: eleven at 0.612 (ast .824, pts .823, fgmi .816 ... pf .612, stl .571). Players barely
 #: differ in fouls relative to weekly bounce.
 DISPERSION = {
@@ -81,7 +86,13 @@ GP_SHRINKAGE_WEIGHT = 0.486
 # tuned. They encode league rules or mathematical definitions.
 # ---------------------------------------------------------------------------
 
-#: Players contributing to a weekly total. Feeds the kappa finite-team correction.
+#: DEAD. Nothing reads this, and it has not been the live value since phase 12's S3
+#: measured the daily lineup cap and set `contributors = roster_spots = 9`. Kappa comes
+#: from `get_settings().contributors`, at call time, like every other league setting.
+#:
+#: Kept only as a marker: a constant that says "players contributing to a weekly total"
+#: and reads 7 is exactly the stale-import trap `settings.py` opens by warning about, and
+#: a reader who finds it and believes it would be wrong in a way nothing would flag.
 N_CONTRIBUTORS = 7
 
 #: DEPRECATED as a value, kept as a floor. Use `get_settings().categories_to_win`.
@@ -91,6 +102,10 @@ N_CONTRIBUTORS = 7
 #: ">=5 of however many categories happen to be active" is a live mispricing waiting to
 #: happen: at 11 categories it asks for a bare plurality instead of a majority, and
 #: NOTHING ERRORS.
+#:
+#: The league reverted to 9 on 2026-09-22, which is the case FOR the derived version
+#: rather than against it. A hardcoded 5 would have been right, then wrong, then right
+#: again, with nothing in between to say which. Nothing reads this constant any more.
 #:
 #: The league rule is not "five". It is **most categories** -- so the threshold is
 #: derived from the active category set (`n // 2 + 1`) and read at CALL time, like every

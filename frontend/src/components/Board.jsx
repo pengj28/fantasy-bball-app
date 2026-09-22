@@ -12,17 +12,18 @@ import { matches } from '../fold'
 
 const POSITIONS = ['PG', 'SG', 'SF', 'PF', 'C']
 
-// The three negatives sit together at the end so a scanning eye does not have to
-// remember which way each column points. FGMI is field goals MISSED (fga - fgm) and PF
-// is fouls; both were added when the league went to eleven categories, and for both,
-// lower is better.
-const COUNTING = [
-  ['fg3m', '3PM'], ['pts', 'PTS'], ['reb', 'REB'], ['ast', 'AST'],
-  ['stl', 'STL'], ['blk', 'BLK'],
-  ['tov', 'TO'], ['pf', 'PF'], ['fgmi', 'FGMI'],
-]
-
-const LOWER_IS_BETTER = new Set(['tov', 'pf', 'fgmi'])
+// THE STAT COLUMNS COME FROM THE SNAPSHOT, not from a list kept here. `league.categories`
+// arrives in league order with a label, a kind and a direction per entry, and this table
+// renders exactly what the league scores -- nine today, eleven from 2026-09-18 to
+// 2026-09-22, whatever a Settings-tab edit makes it next.
+//
+// It is written this way because the hardcoded version failed twice in one commit. When
+// the league added PF and FGMI, the table grew to 973px inside an 882px pane and pushed
+// $ / walk-away / fit off the right edge: every stat visible, every number correct, and
+// the screen useless, because the three columns the whole screen exists to produce were
+// the ones that scrolled away. Dropping back to nine would have left two dead columns
+// reading 0.0 for a category nobody scores -- the same drift, pointing the other way. A
+// column list that lives in one place cannot disagree with itself.
 
 // PF IS THE ONE COLUMN THAT CAN BE A GUESS. No public projection system forecasts fouls
 // -- not Hashtag, not DARKO, and not ESPN, who run this league's scoring -- so the rate
@@ -115,21 +116,37 @@ function expectedSurplus(row) {
 // Every sortable column, as (key -> how to read a value off a row). Kept in one table
 // so the header and the comparator cannot drift apart, and so a column that is not in
 // here simply is not sortable rather than silently sorting by undefined.
-const SORT_KEYS = {
+const BASE_SORT_KEYS = {
   rank: (r) => r.rank,
   name: (r) => r.name,
   team: (r) => r.team || '',
   positions: (r) => r.positions.join('/'),
   gp: (r) => r.gp,
-  fg_pct: (r) => r.stats.fg_pct,
-  ft_pct: (r) => r.stats.ft_pct,
   market_price: (r) => r.market_price,
   max_bid: (r) => r.max_bid,
   expected_clearing_price: (r) => r.expected_clearing_price,
   expected_surplus: (r) => r.expected_surplus,
   fit_delta: (r) => r.fit_delta,
   strategy_sensitivity: (r) => r.strategy_sensitivity,
-  ...Object.fromEntries(COUNTING.map(([key]) => [key, (r) => r.stats[key]])),
+}
+
+// The stat columns are added from the live category set, so the header and the
+// comparator are built from ONE list and cannot drift. A key that is not in here is
+// simply not sortable, rather than silently sorting by undefined -- which is what
+// sorting by a category the league stopped scoring would otherwise do.
+function sortKeysFor(categories) {
+  return {
+    ...BASE_SORT_KEYS,
+    ...Object.fromEntries(categories.map((c) => [c.key, (r) => r.stats[c.key]])),
+  }
+}
+
+// Percentages read as `.583` and counting stats as `12.4`. The leading zero is dropped
+// because a column of `0.583` wastes the width that the decision columns need.
+function formatStat(row, category) {
+  const value = row.stats[category.key]
+  if (value == null) return '—'
+  return category.kind === 'percentage' ? value.toFixed(3).slice(1) : value.toFixed(1)
 }
 
 // A NULL IS NOT A ZERO and must not sort like one. A blank walk-away means the curve
@@ -137,8 +154,8 @@ const SORT_KEYS = {
 // as though they were $0 players is the same display bug the blank itself exists to
 // avoid. Missing values sort last in BOTH directions, so the column always opens with
 // the rows that have something to say.
-function compareBy(key, direction) {
-  const read = SORT_KEYS[key]
+function compareBy(key, direction, sortKeys) {
+  const read = sortKeys[key]
   return (a, b) => {
     const x = read(a)
     const y = read(b)
@@ -152,7 +169,7 @@ function compareBy(key, direction) {
   }
 }
 
-export default function Board({ rows, onStage, stagedId }) {
+export default function Board({ rows, onStage, stagedId, categories }) {
   // THE WHOLE POOL, WITH THE BELOW-REPLACEMENT ROWS MARKED rather than hidden.
   //
   // Section 9.5 defaulted to the rosterable tier on the grounds that 428 rows is a wall
@@ -172,6 +189,8 @@ export default function Board({ rows, onStage, stagedId }) {
   // is the big end; clicking again flips it, and a third click returns to board order.
   const [sort, setSort] = useState(null)
 
+  const sortKeys = useMemo(() => sortKeysFor(categories), [categories])
+
   const visible = useMemo(() => {
     const filtered = rows.filter((row) => {
       if (rosterableOnly && row.vor <= 0) return false
@@ -180,8 +199,8 @@ export default function Board({ rows, onStage, stagedId }) {
       return true
     })
     if (!sort) return filtered
-    return [...filtered].sort(compareBy(sort.key, sort.direction))
-  }, [rows, rosterableOnly, positions, query, sort])
+    return [...filtered].sort(compareBy(sort.key, sort.direction, sortKeys))
+  }, [rows, rosterableOnly, positions, query, sort, sortKeys])
 
   function toggleSort(key) {
     setSort((current) => {
@@ -257,14 +276,12 @@ export default function Board({ rows, onStage, stagedId }) {
               <SortHeader sortKey="name" label="Player" className="" title="Name" />
               <SortHeader sortKey="positions" label="Pos" className="" title="Position" />
               <SortHeader sortKey="gp" label="GP" />
-              <SortHeader sortKey="fg_pct" label="FG%" />
-              <SortHeader sortKey="ft_pct" label="FT%" />
-              {COUNTING.map(([key, label]) => (
+              {categories.map((c) => (
                 <SortHeader
-                  key={key}
-                  sortKey={key}
-                  label={label}
-                  title={LOWER_IS_BETTER.has(key) ? `${label} — lower is better` : label}
+                  key={c.key}
+                  sortKey={c.key}
+                  label={c.label}
+                  title={c.lower_is_better ? `${c.label} — lower is better` : c.label}
                 />
               ))}
               <SortHeader sortKey="market_price" label="$" className="num" title="Market price" />
@@ -362,6 +379,18 @@ weight-weighted SD of their per-build marginals. A caveat on the value, never pr
                   )}
                   {row.strategies.length > 0 && (
                     <span className="chips" title="Builds that value this player above Balanced">
+                      {/* ONE CHIP, and at nine categories that is now a display
+                          judgement rather than the width compromise it started as.
+                          It was cut from two when eleven categories overflowed the pane;
+                          the columns came back on 2026-09-22, the second chip was
+                          restored, and looking at it settled the question the other way.
+                          Two chips fit -- zero overflow -- but they fit by eating the
+                          PLAYER column, and "Karl-Anth...", "Donovan ..." and "Cooper
+                          F..." are a real cost on the one screen you scan by name under
+                          auction pressure. What they buy is mostly redundant: the second
+                          chip is overwhelmingly `FT%+TO` beside `TO`, because a single
+                          punt and the double punt containing it want the same players.
+                          Paying a name for a near-duplicate is a bad trade. */}
                       {row.strategies.slice(0, 1).map((s) => (
                         <span key={s} className="mini">{s.replace('Punt ', '')}</span>
                       ))}
@@ -370,18 +399,25 @@ weight-weighted SD of their per-build marginals. A caveat on the value, never pr
                 </td>
                 <td className="dim">{row.positions.join('/')}</td>
                 <td className="num statcol dim">{row.gp}</td>
-                <td className="num statcol">{row.stats.fg_pct.toFixed(3).slice(1)}</td>
-                <td className="num statcol">{row.stats.ft_pct.toFixed(3).slice(1)}</td>
-                {COUNTING.map(([key]) => (
-                  <td
-                    key={key}
-                    className={`num statcol ${key === 'pf' && row.pf_source === 'prior' ? 'guessed' : ''}`}
-                    title={key === 'pf' ? pfHint(row) : undefined}
-                  >
-                    {row.stats[key].toFixed(1)}
-                    {key === 'pf' && row.pf_source === 'prior' && <span className="guess-mark">?</span>}
-                  </td>
-                ))}
+                {/* A `pf` column can only appear here if fouls are SCORED -- `categories`
+                    is the active set -- so the guess flag needs no separate condition.
+                    When the league drops fouls the column, its `?` and its tooltip all
+                    leave together, which is what should happen: a "we guessed" warning
+                    about a number that cannot move a price is noise on the one screen
+                    that has to stay quiet. */}
+                {categories.map((c) => {
+                  const guessed = c.key === 'pf' && row.pf_source === 'prior'
+                  return (
+                    <td
+                      key={c.key}
+                      className={`num statcol ${guessed ? 'guessed' : ''}`}
+                      title={c.key === 'pf' ? pfHint(row) : undefined}
+                    >
+                      {formatStat(row, c)}
+                      {guessed && <span className="guess-mark">?</span>}
+                    </td>
+                  )
+                })}
                 <td className="num money">{Math.round(row.market_price)}</td>
                 <td
                   className="num walkaway"

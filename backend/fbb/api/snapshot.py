@@ -25,7 +25,10 @@ from ..league.positions import blocks_addition, coverage
 from ..league.state import DraftState
 from ..pricing.board import StaticBoard
 from ..pricing.live import live_board
-from ..settings import get_settings, settings_version
+from ..settings import (
+    CATEGORY_LABELS, NEGATED_CATEGORIES, PERCENTAGE_CATEGORIES, get_settings,
+    settings_version,
+)
 from .strengths import category_strengths
 
 _lock = threading.Lock()
@@ -159,6 +162,22 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
             "contributors": settings.contributors,
             "my_team": settings.my_team,
             "team_names": list(settings.team_names),
+            # THE BOARD'S STAT COLUMNS COME FROM HERE, and that is the point of sending
+            # it. Board.jsx used to carry its own hardcoded list, which is how the
+            # eleven-category change shipped a table 973px wide inside an 882px pane and
+            # pushed the three decision columns -- price, walk-away, fit -- off the right
+            # edge. Every stat correct, every number visible, and the screen useless.
+            # A category set that only exists in one place cannot drift from itself.
+            "categories": [
+                {
+                    "key": c,
+                    "label": CATEGORY_LABELS.get(c, c.upper()),
+                    "kind": "percentage" if c in PERCENTAGE_CATEGORIES else "counting",
+                    "lower_is_better": c in NEGATED_CATEGORIES,
+                }
+                for c in settings.categories
+            ],
+            "categories_to_win": settings.categories_to_win,
         },
         "me": team_entry(team),
         "teams": [team_entry(name) for name in state.teams],
@@ -212,9 +231,14 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
             # the footer says how many there are, because "we guessed" is a fact about
             # the number that the number itself cannot carry. Counted over the ROSTERABLE
             # tier -- a guessed foul rate on a player nobody drafts is not a finding.
+            #
+            # ZERO WHILE FOULS ARE UNSCORED, which is the live config since 2026-09-22.
+            # The rate is still attached and still overridable; what goes away is the
+            # warning, because a "we guessed" caveat about a number that cannot move a
+            # price is noise on the one screen that must not have any.
             "pf_prior_rows": int(sum(
                 1 for row in live.rows
                 if row.get("pf_source") == "prior" and row.get("vor", 0.0) > 0
-            )),
+            )) if "pf" in settings.categories else 0,
         },
     }

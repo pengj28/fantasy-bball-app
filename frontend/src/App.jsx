@@ -93,6 +93,8 @@ export default function App() {
   // Phase 8 measured a seat that reads collapsed curves as valuations losing by 0.038
   // win rate, so the count of blanks is stated outright rather than left to be noticed.
   const collapsed = signals.wtp_collapsed ?? 0
+  // Zero whenever fouls are not a scored category -- the backend gates it, so this
+  // footnote disappears with the PF column rather than having to be remembered.
   const pfGuessed = signals.pf_prior_rows ?? 0
 
   const onPurchase = (person_id, team, price) =>
@@ -179,7 +181,12 @@ export default function App() {
         </aside>
 
         <main>
-          <Board rows={board} onStage={setStaged} stagedId={staged?.person_id} />
+          <Board
+            rows={board}
+            onStage={setStaged}
+            stagedId={staged?.person_id}
+            categories={league.categories}
+          />
           <footer className="caveat">
             <strong>Walk-away price, not a bidding policy.</strong> It is the price at
             which this player stops being worth it to you — in an ascending auction you

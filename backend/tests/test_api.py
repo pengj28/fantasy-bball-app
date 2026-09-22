@@ -23,7 +23,7 @@ from backend.fbb.api.snapshot import snapshot
 from backend.fbb.league.events import Purchase, get_draft_log
 from backend.fbb.league.state import derive
 from backend.fbb.pricing.board import static_board
-from backend.fbb.model.punt import STRATEGIES
+from backend.fbb.model.punt import active_menu
 from backend.fbb.settings import get_settings, reset_settings
 
 
@@ -76,7 +76,9 @@ def test_the_snapshot_carries_every_panel(client):
         "strengths", "history", "rates", "signals",
     }
     assert len(snap["teams"]) == get_settings().teams
-    assert len(snap["standings"]) == len(STRATEGIES)
+    # The ACTIVE menu, not the superset: builds conceding an unscored category
+    # are filtered out before the ensemble runs.
+    assert len(snap["standings"]) == len(active_menu())
     assert len(snap["strengths"]) == len(get_settings().categories)
 
 
@@ -373,7 +375,7 @@ def test_a_punt_lock_filters_the_menu_to_supersets(client):
 
     # Derived from the live menu: a lock keeps every build that concedes turnovers, and
     # adding one to the menu (Punt TO+PF, at eleven categories) must not fail this test.
-    assert names == {s.name for s in STRATEGIES if "tov" in s.punts}
+    assert names == {s.name for s in active_menu() if "tov" in s.punts}
     assert {"Punt TO", "Punt FT%+TO"} <= names
     assert sum(s["weight"] for s in snap["standings"]) == pytest.approx(1.0)
 

@@ -20,7 +20,8 @@ from backend.fbb.model.imputation import opponent_weights, project_rosters
 from backend.fbb.model.marginal import live_contributions, undrafted_candidates
 from backend.fbb.model.numerics import safe_zscore, softmax
 from backend.fbb.model.punt import (
-    BALANCED, STRATEGIES, Strategy, blend_temperature, infer_opponent_strategy,
+    BALANCED, STRATEGIES, Strategy, active_menu, blend_temperature,
+    infer_opponent_strategy,
     punt_ensemble,
 )
 from backend.fbb.model.winprob import (
@@ -305,10 +306,12 @@ def test_a_lock_keeps_only_supersets_and_renormalises(board):
     ensemble = punt_ensemble(board, derive(()), "Me", [], locked=("tov",))
     names = {s.strategy.name for s in ensemble.standings}
 
-    # Every build whose punt set CONTAINS turnovers, derived from the live menu rather
-    # than listed -- adding a strategy to the menu should not break this test, and when
-    # the 11-category menu added Punt TO+PF it correctly appeared here.
-    expected = {s.name for s in STRATEGIES if "tov" in s.punts}
+    # Every build whose punt set CONTAINS turnovers, derived from the ACTIVE menu rather
+    # than listed -- adding a strategy to the menu should not break this test. It has to
+    # be `active_menu()` and not `STRATEGIES`: the superset carries eleven-category builds
+    # like Punt TO+PF, which concede a category this league no longer scores and are
+    # filtered out before the lock is applied.
+    expected = {s.name for s in active_menu() if "tov" in s.punts}
     assert names == expected
     assert {"Punt TO", "Punt FT%+TO"} <= names
     assert sum(s.weight for s in ensemble.standings) == pytest.approx(1.0)
@@ -470,5 +473,47 @@ def test_the_ensemble_reuses_model_b(board):
 def test_an_empty_candidate_list_still_produces_standings(board):
     """Strategy standings are a panel in their own right, not a by-product of pricing."""
     ensemble = punt_ensemble(board, derive(()), "Me", [])
-    assert len(ensemble.standings) == len(STRATEGIES)
+    assert len(ensemble.standings) == len(active_menu())
     assert ensemble.blended.shape == (0,)
+
+
+# -- the menu follows the category set -----------------------------------------
+
+def test_the_menu_drops_builds_that_concede_an_unscored_category():
+    """A build punting something the league does not score IS Balanced, and a duplicate
+    of Balanced in the menu is not harmless -- the two split the viability softmax, so
+    Balanced's blend weight is halved by a copy of itself and every price moves."""
+    nine = ("fg_pct", "ft_pct", "fg3m", "pts", "reb", "ast", "stl", "blk", "tov")
+    menu = active_menu(categories=nine)
+
+    assert all(set(s.punts) <= set(nine) for s in menu)
+    assert {s.name for s in menu if s.punts} == {
+        "Punt FT%", "Punt FG%", "Punt AST", "Punt 3PM", "Punt TO", "Punt PTS",
+        "Punt FT%+TO", "Punt FG%+AST",
+    }
+    # No two builds concede the same set -- the duplicate-Balanced failure, generalised.
+    punt_sets = [frozenset(s.punts) for s in menu]
+    assert len(punt_sets) == len(set(punt_sets))
+
+
+def test_punt_pts_is_withdrawn_exactly_when_fgmi_is_scored():
+    """Measured, not assumed: with FGMI scored, conceding PTS gives up a whole category
+    for almost nothing, because FGMI already cancels ~93% of the points signal. Without
+    it, PTS carries full weight and the build is ordinary again.
+
+    `incoherent_with` is what stops a category-set edit from silently reinstating a build
+    the evidence retired -- the failure mode the eleven-category menu was written to avoid.
+    """
+    nine = ("fg_pct", "ft_pct", "fg3m", "pts", "reb", "ast", "stl", "blk", "tov")
+    eleven = (*nine, "pf", "fgmi")
+
+    assert "Punt PTS" in {s.name for s in active_menu(categories=nine)}
+    assert "Punt PTS" not in {s.name for s in active_menu(categories=eleven)}
+
+
+def test_every_shipping_build_still_concedes_something_scored():
+    """Guards the live config rather than a fixture: whatever the league scores today,
+    the menu it produces must be usable -- Balanced plus at least one real punt."""
+    menu = active_menu()
+    assert BALANCED in menu
+    assert any(s.punts for s in menu)

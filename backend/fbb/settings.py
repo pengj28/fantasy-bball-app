@@ -34,7 +34,15 @@ def settings_path() -> Path:
 
 MAIN_POSITIONS: tuple[str, ...] = ("PG", "SG", "SF", "PF", "C")
 
-#: Categories whose team total is a SUM over players (counting stats).
+#: Every counting category this model CAN score. Not the same thing as the set the
+#: league currently scores -- that is `LeagueSettings.categories`, and it is a setting.
+#:
+#: `pf` and `fgmi` are SUPPORTED BUT NOT CURRENTLY SCORED. The league added them on
+#: 2026-09-18 and reverted to the original nine on 2026-09-22, and the machinery behind
+#: both is deliberately kept rather than deleted: the PF rate table is a fitted, committed
+#: artifact, `DISPERSION` carries a fitted phi for each, and a league that changed its
+#: category set twice in five days is not one to hard-code nine into. Re-activating them
+#: is a Settings-tab edit and nothing else -- `tests/test_settings.py` pins that.
 #:
 #: `fgmi` (field goals missed) is DERIVED, not sourced: it is `fga - fgm`, and
 #: `PlayerProjection` exposes it as a property so the two can never disagree. No
@@ -63,7 +71,25 @@ PERCENTAGE_COMPONENTS: Mapping[str, tuple[str, str]] = {
 #: Categories where LOWER is better. Sign is flipped everywhere a difference is taken.
 NEGATED_CATEGORIES: frozenset[str] = frozenset({"tov", "pf", "fgmi"})
 
+#: Everything the model can score. The VALIDATION universe, never the default.
 ALL_CATEGORIES: tuple[str, ...] = PERCENTAGE_CATEGORIES + COUNTING_CATEGORIES
+
+#: What the league actually scores, and the default for a fresh config.
+#:
+#: NINE, as the league has scored since before this project existed. It ran eleven for
+#: four days (2026-09-18 to 2026-09-22, PF and FGMI added as negatives) and reverted.
+#:
+#: That interval is worth keeping in mind rather than forgetting, because the two sets do
+#: not merely differ in size -- they rank players differently. On the same pool, the
+#: rank correlation across the top 60 between the nine- and eleven-category boards is
+#: 0.205, and 94 of 163 rosterable players move more than twenty places. FGMI is ~99% a
+#: re-weighting of PTS and FG% (phase 10, Finding 1), so adding it taxed high-usage
+#: scorers and subsidised efficient low-volume bigs; removing it hands the board back to
+#: the stars. Any number in docs/PLAN.md carries the category count it was measured at
+#: for exactly this reason.
+DEFAULT_CATEGORIES: tuple[str, ...] = (
+    "fg_pct", "ft_pct", "fg3m", "pts", "reb", "ast", "stl", "blk", "tov",
+)
 
 #: Human labels for the UI, keyed by internal category name.
 CATEGORY_LABELS: Mapping[str, str] = {
@@ -113,7 +139,7 @@ class LeagueSettings:
     #: cap and would want a lower number; re-run check_lineup.py rather than guessing one.
     contributors: int = 9
 
-    categories: tuple[str, ...] = ALL_CATEGORIES
+    categories: tuple[str, ...] = DEFAULT_CATEGORIES
 
     #: Minimum rostered players eligible at each main position. This is a MINIMUM, not
     #: real demand -- reading it as demand puts replacement level wildly off, which is
@@ -164,6 +190,11 @@ class LeagueSettings:
         is what a hardcoded 5 did the moment the league went to 11 categories. Reading it
         from the live settings also means a Settings-tab edit to `categories` cannot leave
         a stale threshold behind.
+
+        THIS IS THE PIECE THAT VINDICATED ITSELF. The league went 9 -> 11 -> 9 inside five
+        days. Both moves were a one-line settings edit and the threshold followed both
+        times; the hardcoded 5 would have been silently right, then silently wrong, then
+        silently right again, with nothing in between to say so.
 
         Note both 9 and 11 are ODD, so a drawn matchup is impossible and the
         complementarity invariant `P(A beats B) + P(B beats A) == 1` holds exactly. An

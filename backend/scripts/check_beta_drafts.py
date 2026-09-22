@@ -1,5 +1,11 @@
 """Phase 12's S5, question 2: why is beta ~1.03 when phase 8 measured 0.903?
 
+NOTE, 2026-09-22: the league reverted to nine categories, so `--drop pf,fgmi` now
+re-creates the LIVE configuration from an eleven-category log rather than a hypothetical
+one. Its answer -- beta 0.9142 against 1.1251 at eleven -- is therefore the calibration
+that currently applies, and phase 13 quotes it as such rather than re-running it. Run it
+WITHOUT `--drop` against a nine-category log once one exists.
+
     .venv/bin/python backend/scripts/check_beta_drafts.py out/drafts_walk_away.jsonl
     .venv/bin/python backend/scripts/check_beta_drafts.py out/drafts_walk_away.jsonl --drop pf,fgmi
 

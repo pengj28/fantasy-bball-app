@@ -137,55 +137,65 @@ def main(argv: list[str]) -> int:
     # MPG is the only column here that is not a scored category, and it is the sole
     # input to the PF model. A save that lost it parses cleanly and then prices every
     # player as a zero-foul saint, which is why it gets its own check.
-    no_minutes = [p.name for p in players if p.mpg <= 0]
-    if no_minutes:
-        print(f"\n{BAD}  {len(no_minutes)} player(s) have no MPG, so their fouls cannot "
-              f"be projected: {', '.join(no_minutes[:5])}")
-        problems += 1
+    # FOULS ARE ONLY WORTH A LINE WHEN THE LEAGUE SCORES THEM. The league dropped PF on
+    # 2026-09-22, and a "check these rookies' foul rates" warning about a category that
+    # cannot move a price trains the reader to skim a report whose whole job is to be
+    # read. MPG is checked here rather than above for the same reason: it is required as
+    # the foul model's input and nothing else consumes it.
+    if "pf" not in get_settings().categories:
+        print(f"\n{OK}  PF is not a scored category -- foul checks skipped. "
+              f"`pf` stays overridable and the rate table is left alone.")
     else:
-        mpgs = [p.mpg for p in players]
-        print(f"\n{OK}  MPG present for all {len(players)} (max {max(mpgs):.1f}, "
-              f"mean {sum(mpgs) / len(mpgs):.1f})")
-
-    try:
-        rates = load_pf_rates()
-    except PFRatesUnavailable as exc:
-        print(f"{BAD}  {exc}")
-        problems += 1
-    else:
-        # The PF table is keyed on person_id, so identity has to be resolved first --
-        # the same order the real pipeline uses.
-        resolver_ids = IdentityResolver()
-        identified = [
-            replace(p, person_id=resolver_ids.resolve(p.name)[0]) for p in players
-        ]
-        fouled = attach_pf(identified, rates)
-        by_source: Counter = Counter(p.pf_source for p in fouled)
-        real = sum(c for src, c in by_source.items() if src != "prior")
-        share = 100 * real / len(fouled)
-        verdict = OK if share >= 85 else WARN
-        if share < 85:
+        no_minutes = [p.name for p in players if p.mpg <= 0]
+        if no_minutes:
+            print(f"\n{BAD}  {len(no_minutes)} player(s) have no MPG, so their fouls "
+                  f"cannot be projected: {', '.join(no_minutes[:5])}")
             problems += 1
-        print(f"{verdict}  PF: {real}/{len(fouled)} ({share:.0f}%) modelled from real "
-              f"minutes; table fitted {rates.generated} on "
-              f"{', '.join(rates.seasons)}")
-        for source, count in sorted(by_source.items()):
-            print(f"        {source:18} {count:>4}")
+        else:
+            mpgs = [p.mpg for p in players]
+            print(f"\n{OK}  MPG present for all {len(players)} (max {max(mpgs):.1f}, "
+                  f"mean {sum(mpgs) / len(mpgs):.1f})")
 
-        # A guessed foul rate matters far more for a big than for a guard: the positional
-        # spread runs from ~2.8 PF/36 at PG to ~3.5 at C, so the fallback is widest
-        # exactly where the category bites.
-        guessed_bigs = [
-            p.name for p in fouled
-            if p.pf_source == "prior" and ("C" in p.positions or "PF" in p.positions)
-        ]
-        if guessed_bigs:
-            print(f"{OK}  {len(guessed_bigs)} of those are bigs, where the positional "
-                  f"prior is widest. Not a fault in the file -- no source projects fouls "
-                  f"for a rookie -- but worth an overrides.json entry for any you expect "
-                  f"to draft:")
-            for name in guessed_bigs[:10]:
-                print(f"          {name}")
+        try:
+            rates = load_pf_rates()
+        except PFRatesUnavailable as exc:
+            # Fatal, because we have just established that fouls ARE scored.
+            print(f"{BAD}  {exc}")
+            problems += 1
+        else:
+            # The PF table is keyed on person_id, so identity has to be resolved first --
+            # the same order the real pipeline uses.
+            resolver_ids = IdentityResolver()
+            identified = [
+                replace(p, person_id=resolver_ids.resolve(p.name)[0]) for p in players
+            ]
+            fouled = attach_pf(identified, rates)
+            by_source: Counter = Counter(p.pf_source for p in fouled)
+            real = sum(c for src, c in by_source.items() if src != "prior")
+            share = 100 * real / len(fouled)
+            verdict = OK if share >= 85 else WARN
+            if share < 85:
+                problems += 1
+            print(f"{verdict}  PF: {real}/{len(fouled)} ({share:.0f}%) modelled from "
+                  f"real minutes; table fitted {rates.generated} on "
+                  f"{', '.join(rates.seasons)}")
+            for source, count in sorted(by_source.items()):
+                print(f"        {source:18} {count:>4}")
+
+            # A guessed foul rate matters far more for a big than for a guard: the
+            # positional spread runs from ~2.8 PF/36 at PG to ~3.5 at C, so the fallback
+            # is widest exactly where the category bites.
+            guessed_bigs = [
+                p.name for p in fouled
+                if p.pf_source == "prior" and ("C" in p.positions or "PF" in p.positions)
+            ]
+            if guessed_bigs:
+                print(f"{OK}  {len(guessed_bigs)} of those are bigs, where the positional "
+                      f"prior is widest. Not a fault in the file -- no source projects "
+                      f"fouls for a rookie -- but worth an overrides.json entry for any "
+                      f"you expect to draft:")
+                for name in guessed_bigs[:10]:
+                    print(f"          {name}")
 
     # -- gp ------------------------------------------------------------------
     gps = [p.gp for p in players]

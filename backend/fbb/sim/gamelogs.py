@@ -46,6 +46,14 @@ DEFAULT_SEASON = "2025-26"
 #: of them. FGMI is deliberately NOT here -- it is `fga - fgm`, derived in
 #: `resample._category_values` from this row's own totals, for the same reason the schema
 #: refuses to store it.
+#:
+#: `pf` STAYS although the league dropped fouls on 2026-09-22. This list is what the
+#: on-disk cache is validated against by NAME -- `load_weekly_logs` refuses a cache whose
+#: columns disagree, a guard that caught a real stale cache the first time it ran. Leaving
+#: `pf` in keeps one cache valid under both category sets; taking it out would force a
+#: network refetch on every flip, and the league has flipped twice. The scorer selects the
+#: columns it needs from `settings.categories`, so an unscored column costs a few bytes
+#: and grades nothing.
 CATEGORY_COLUMNS: tuple[str, ...] = (
     "fgm", "fga", "ftm", "fta", "fg3m", "pts", "reb", "ast", "stl", "blk", "tov", "pf",
 )

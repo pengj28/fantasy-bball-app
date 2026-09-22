@@ -142,3 +142,45 @@ def test_reset_persists_so_disk_and_memory_agree():
     reset_settings()
     on_disk = json.loads(Path(settings_path()).read_text())
     assert on_disk["roster_spots"] == get_settings().roster_spots == 9
+
+
+# -- the category set is a setting, and the league has proved it twice ----------
+
+def test_the_league_scores_nine_categories_by_default():
+    """The default is the league's real rule, not the union of everything supported.
+
+    `ALL_CATEGORIES` is the VALIDATION universe -- it carries `pf` and `fgmi` so a config
+    naming them is accepted -- and using it as the default is what made a fresh install
+    price an eleven-category league after the 2026-09-22 revert.
+    """
+    from backend.fbb.settings import ALL_CATEGORIES, DEFAULT_CATEGORIES
+
+    settings = LeagueSettings()
+    assert settings.categories == DEFAULT_CATEGORIES
+    assert len(settings.categories) == 9
+    assert "pf" not in settings.categories
+    assert "fgmi" not in settings.categories
+    # Still supported, just not scored -- that distinction is the whole design.
+    assert set(DEFAULT_CATEGORIES) < set(ALL_CATEGORIES)
+
+
+def test_re_adding_fouls_is_a_settings_edit_and_moves_the_threshold():
+    """The 9 -> 11 -> 9 round trip has to cost one edit, not a release.
+
+    This is the property the whole category-set design exists for: the league changed its
+    scoring twice in five days, and the matchup threshold, the punt menu and the board's
+    columns all have to follow without anyone remembering to update them.
+    """
+    from backend.fbb.model.punt import active_menu
+
+    assert get_settings().categories_to_win == 5
+    nine_menu = {s.name for s in active_menu()}
+
+    update_settings(categories=[*get_settings().categories, "pf", "fgmi"])
+
+    assert get_settings().categories_to_win == 6
+    eleven_menu = {s.name for s in active_menu()}
+    # Builds that concede fouls only mean something once fouls are scored.
+    assert "Punt PF" not in nine_menu and "Punt PF" in eleven_menu
+    # And the reverse: PTS stops being a coherent punt once FGMI cancels most of it.
+    assert "Punt PTS" in nine_menu and "Punt PTS" not in eleven_menu

@@ -13,10 +13,11 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
+from ..settings import get_settings
 from .hashtag import parse_projections
 from .identity import IdentityResolver
 from .overrides import OVERRIDES_PATH, apply_overrides
-from .pf import PF_RATES_PATH, attach_pf
+from .pf import PF_RATES_PATH, PFRatesUnavailable, attach_pf
 from .schema import PlayerProjection
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
@@ -45,7 +46,14 @@ def load_pool(path: str | Path | None = None) -> Pool:
     proj_mtime = resolved.stat().st_mtime_ns if resolved.exists() else 0
     ovr_mtime = OVERRIDES_PATH.stat().st_mtime_ns if OVERRIDES_PATH.exists() else 0
     pf_mtime = PF_RATES_PATH.stat().st_mtime_ns if PF_RATES_PATH.exists() else 0
-    return _load_cached(str(resolved), proj_mtime, ovr_mtime, pf_mtime)
+    # Whether PF is SCORED is the one settings bit this pipeline depends on, and it is in
+    # the key rather than read inside: it decides whether a missing rate table is fatal,
+    # so a pool cached while PF was unscored must not be served after PF is switched back
+    # on. That is the same class of bug the call-time settings rule exists to prevent --
+    # here the cache, not an import, is what would freeze the stale answer.
+    return _load_cached(
+        str(resolved), proj_mtime, ovr_mtime, pf_mtime, "pf" in get_settings().categories
+    )
 
 
 def _default_path() -> Path:
@@ -81,7 +89,7 @@ def identified_players(
 
 @lru_cache(maxsize=4)
 def _load_cached(
-    path_str: str, _proj_mtime: int, _ovr_mtime: int, _pf_mtime: int
+    path_str: str, _proj_mtime: int, _ovr_mtime: int, _pf_mtime: int, pf_scored: bool
 ) -> Pool:
     path = Path(path_str)
     identified, unresolved = identified_players(path)
@@ -90,7 +98,21 @@ def _load_cached(
     # because the fitted rate table is keyed on person_id -- the whole point of that key.
     # It happens BEFORE overrides for the usual reason: an override is the operator's
     # final word, including on a foul rate the model guessed at.
-    fouled = attach_pf(identified)
+    #
+    # A MISSING RATE TABLE IS FATAL ONLY IF FOULS ARE SCORED. The league dropped PF on
+    # 2026-09-22, so on the current config this whole step is a courtesy: it fills a
+    # column the board can show and an override can correct, and nothing prices off it.
+    # Refusing to boot over an absent table for an unscored category would be the exact
+    # failure the "never depend on an optional input" rule exists to prevent -- and the
+    # table needs two seasons of gitignored logs plus a network call to rebuild, which is
+    # not a thing to discover at the draft table. If PF IS scored, it stays fatal, because
+    # then a silently zero-foul board is a real mispricing.
+    try:
+        fouled = attach_pf(identified)
+    except PFRatesUnavailable:
+        if pf_scored:
+            raise
+        fouled = identified
     # GP shrinkage sits between identity and overrides in the pipeline, but is OFF for
     # this source: Hashtag's GP column is already a forecast, so shrinking it again
     # double-counts the regression and flattens the durability spread we pay for.

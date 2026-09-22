@@ -2641,3 +2641,210 @@ for the ceiling. 352 tests pass today; that is the baseline to hold.
 straddling zero, phase 8's SEM is ~0.009, and none of them appears anywhere in the
 corrected causal chain. The reviewer and this repo agree on this and it has now survived
 a second attempt to find a knob worth turning.
+
+---
+
+# Phase 13 — Back to nine categories
+
+**The league reverted on 2026-09-22.** PF and FGMI were scored for four days
+(2026-09-18 to 2026-09-22) and are gone. Nine categories, `>=5` to win.
+
+Phase 10 shipped with a warning that every phase 8/9 number was a nine-category number
+measured against an eleven-category engine. This phase is that warning's mirror image,
+and the discipline it asks for is the same: **a number carries the category count it was
+measured at, and does not survive a rule change without being re-measured.**
+
+## What this cost, and what it did not
+
+**It cost one settings edit and two hardcodings.** `categories` is a league setting read
+at call time, so `categories_to_win` (`n // 2 + 1`), the G-score column selection, the
+resample scorer's category mapping, the strength bars and every downstream valuation
+followed with no code change at all. That is the settings rule paying for itself — the
+same rule that made `MATCHUP_CATEGORIES_TO_WIN = 5` a derived property in phase 10. A
+hardcoded 5 would have been silently right, then silently wrong, then silently right
+again.
+
+Two places had quietly hardcoded eleven and needed fixing. **Both were the same bug in
+different layers**: a list of categories kept somewhere other than the settings.
+
+1. **`Board.jsx` carried its own column list.** This is the bug that, going the other
+   way, shipped a 973px table inside an 882px pane and pushed `$` / walk-away / fit off
+   the right edge — every stat visible, every number correct, and the screen useless.
+   Coming back it would have left two dead columns reading `0.0`. The board now renders
+   `league.categories` from the snapshot, which carries label, kind and direction per
+   entry, so the header, the comparator and the cells are built from one list.
+2. **The punt menu was a fixed tuple.** A build conceding a category the league does not
+   score is not a weak build — it contests everything, which *is* Balanced. Left in the
+   menu it is a **duplicate of Balanced that splits the viability softmax with it**, so
+   Balanced's blend weight is halved by a copy of itself and every price moves.
+   `active_menu()` now filters at call time.
+
+## The board is nearly a different board
+
+Measured on the same pool, changing only the settings file:
+
+| | eleven | nine |
+|---|---:|---:|
+| most expensive player | $139.9 | **$107.6** |
+| top ten, share of the $3,200 room | 24.2% | **20.7%** |
+| replacement rank | 46 | 47 |
+| cleared replacement | 145 | 145 |
+| $ per unit VOR | 22.08 | 13.62 |
+
+**Rank correlation across the top 60 is 0.205**, and **94 of 163** rosterable players
+move more than twenty places. This is not a re-weighting, it is a different sort order.
+
+The direction is exactly Finding 1 running backwards. FGMI is ~99% collinear with PTS and
+FG%, so scoring it was closer to *deleting points* than to adding a category — the
+effective weight on PTS fell to 0.07 and FG% rose to 1.56. Removing it hands that weight
+back:
+
+| gains | | | losses | | |
+|---|---:|---:|---|---:|---:|
+| Jaren Jackson Jr. | $1 → $30 | 331 → 32 | Robert Williams III | $31 → $3.50 | 35 → 130 |
+| Cade Cunningham | $21 → $44 | 56 → 13 | Walker Kessler | $50 → $27 | 11 → 43 |
+| Devin Booker | $2.50 → $25 | 132 → 49 | Jarrett Allen | $37 → $15 | 26 → 80 |
+| Alperen Sengün | $1 → $24 | 333 → 54 | Luke Kornet | $18 → $1 | 65 → 341 |
+| Jalen Brunson | $8.70 → $29 | 94 → 34 | Tyrese Haliburton | $73 → $48 | 4 → 10 |
+
+One sentence for the table: **the eleven-category board loved efficient low-volume
+rim-runners and taxed high-usage stars, and the nine-category board does the opposite.**
+Jaren Jackson Jr. is the cleanest case in the pool — a high-foul, high-miss volume scorer
+who was literally unrosterable at eleven and is a top-35 player at nine.
+
+## Calibration returns to the phase 8 regime, and it is already measured
+
+S5 asked why β was 1.13 when phase 8 measured 0.903, and answered it by re-scoring **the
+same 800 rosters** with two categories dropped. That experiment is exactly this revert,
+run ahead of time:
+
+| rosters | categories | β |
+|---|---|---:|
+| harness drafts (phase 8) | nine, as the league was | 0.9030 |
+| harness drafts, S5 | eleven | 1.1251 |
+| **same rosters, re-scored** | **drop `pf`, `fgmi`** | **0.9142** |
+| same rosters, re-scored | drop `stl`, `blk` | 1.0747 |
+
+**No new run is needed to know where β lands: 0.914.** The engine over-states roster
+separation by ~9% again, as it did at nine categories before, and the count was never the
+cause — dropping two *ordinary* categories leaves β at 1.075.
+
+**This demotes S7's largest item.** "Category covariance by MVN + quasi-Monte Carlo" was
+promoted to "the largest measured calibration error in the model" because `pts`/`fgmi`
+correlate at −0.94 and the Poisson-binomial DP treats categories as independent trials.
+Those two columns are gone, and phase 10's Finding 2 measured the rest directly: the DP's
+mean absolute independence error is **0.031 at nine** against 0.015 at eleven. So the
+error is *larger* at nine in the DP, and *smaller* in the β sense — those are two
+different statistics and it is worth not confusing them. Either way it is back to being
+an ordinary item on a list rather than the headline.
+
+**The league also gets less random, which helps.** Finding 4 measured win-probability
+spread sd at 0.221 (nine) against 0.155 (eleven) — eleven categories made every edge ~30%
+smaller. Reverting gives the spread back, so phase 9's deficit is a *smaller* share of the
+achievable spread than it was. The open problem got easier.
+
+## Punting is weaker again, and the menu was re-measured rather than remembered
+
+`backend/scripts/check_punt_menu.py` is new and is the instrument behind the menu. One
+punt seat snake-drafts against fifteen balanced seats, rosters disjoint, position maximums
+enforced, scored by the resample scorer on real joint weekly outcomes, differenced inside
+its own league and averaged over draft positions. 8 rotations × 3,000 weeks:
+
+```
+  build             vs balanced field       sd   on menu
+  Punt REB                  +0.1249   0.0295   -
+  Punt FT%                  +0.1140   0.0299   yes
+  Punt 3PM                  +0.0851   0.0490   yes
+  Punt FT%+TO               +0.0832   0.0237   yes
+  Punt TO                   +0.0518   0.0508   yes
+  Punt PTS                  +0.0388   0.0299   yes
+  Punt FG%+AST              +0.0287   0.0249   yes
+  Punt BLK                  +0.0248   0.0521   -
+  Punt AST                  +0.0215   0.0303   yes
+  Punt FG%                  +0.0205   0.0340   yes
+  Punt STL                  +0.0031   0.0863   -
+```
+
+Four readings, and the fourth is the one that changed a decision.
+
+1. **Every shipping build is positive.** No menu entry is actively harmful at nine.
+2. **`Punt PTS` is restored, and on evidence rather than by reverting.** It clears its own
+   sd (+0.0388 against 0.0299). Phase 10 retired it because FGMI cancelled ~93% of the
+   points signal, so conceding PTS surrendered a category for almost nothing. Without
+   FGMI that reasoning is simply void. The retirement is encoded as
+   `Strategy(..., incoherent_with=("fgmi",))` rather than as a menu edit, so a future
+   category change cannot silently reinstate a build the evidence retired — or silently
+   keep it retired for a reason that no longer applies.
+3. **`Punt REB` tops the table for the third time** — at nine before phase 10, at eleven,
+   and now at nine again under a different instrument. Three replications across two
+   category counts is what makes it a property of *this pool's rebounding depth* rather
+   than a finding about any rule. It stays off the menu; a slot for it would dress up a
+   pool artefact as a strategy.
+4. **`Punt AST`, `Punt FG%` and `Punt TO` do not clear their own sd** and are kept anyway.
+   §12's rule runs in both directions: nothing moves on an interval straddling zero, and
+   that includes deleting something. They name real archetypes and cost nothing to carry.
+
+⚠️ **The magnitude class here is NOT comparable to phase 10's +0.010.** That was a
+different construction. This one measures against a *homogeneous* balanced field — fifteen
+seats drafting the identical value order — which flatters punting, because a differently
+shaped roster sweeps its contested categories against fifteen near-identical opponents. A
+first cut of the script was worse still: seating every build at once, it read Balanced
+**last** and a single punt at +0.145, which answers "which build wins a room full of
+punters" and not the question the menu asks. **Read the ordering and the sd, not the
+level.**
+
+## What is NOT re-measured, and must not be quoted
+
+**Every harness number in phase 12 is an eleven-category number.** Specifically:
+
+- the **+0.0158** resample delta over its own control, and the +0.0136 parametric one;
+- the **price-concentration** tail (top-3 spend correlating −0.298 with delta);
+- **41% lineup legality** against the control's 68%, and the finding that illegal rosters
+  scored *better*;
+- spend $200 of $200, WTP crossing $0 on 23.9% of lots, mean rank 7.7/16.
+
+None of these survives the category change automatically, and two have specific reasons to
+move: punting is ~7x weaker at nine, which changes what the ensemble does; and the board
+de-concentrates, which is the direct input to the price-concentration finding. A paired
+N=200 re-run is **2h22m on eight workers** and is the top of phase 14's list. Until then
+they are the direction of travel, not current facts.
+
+## What was kept rather than deleted
+
+`projections/pf.py`, `backend/data/pf_rates.json`, `build_pf_rates.py`,
+`DISPERSION["pf"]` and `DISPERSION["fgmi"]`, the `pf` column in `sim/gamelogs.py`, and the
+eleven-category entries in the punt menu. All inert, all kept.
+
+Three reasons, in order of weight. The fit behind them is real and **FITTED** — the repo's
+own rule is that a fitted constant is refit from data or left alone, and deleting one to
+tidy a dict is how a rebuild acquires a GUESS. Rebuilding `pf_rates.json` needs two
+seasons of gitignored logs plus a network call. And **the league has now changed its
+category set twice in five days**, so the cost of being wrong about "it will never come
+back" is a week of work.
+
+The one thing that did change: a missing `pf_rates.json` is now **fatal only if `pf` is
+actually scored**. Refusing to boot on draft night over an optional table for an unscored
+category is the exact failure the "accelerator, never a dependency" rule exists to
+prevent. Keeping `pf` in `gamelogs.py`'s column set is deliberate for the same reason —
+the on-disk log cache validates its stored column *names*, so leaving it there keeps one
+cache valid under both configurations instead of forcing a refetch on every flip.
+
+## Invariants
+
+Unchanged and re-checked: fit delta exactly 0 at pick 0; the inflation ticker exactly 0%
+pre-draft; `mean(percentage impact)` exactly 0; `P(A beats B) + P(B beats A) == 1` to
+1e-12 over all 240 pairs; settings read at call time; λ pooled over a board.
+
+`contributors = 9` and `κ = 18/17` are **unchanged and unrelated**. They come from S3's
+measurement of the daily lineup cap against the real 2026-27 slate, which is a fact about
+roster spots and game days and has nothing to do with how many categories are scored.
+
+New, and pinned by tests:
+
+- the default category set is the **nine the league scores**, not `ALL_CATEGORIES` — that
+  tuple is the validation universe and using it as the default is what would make a fresh
+  install price an eleven-category league;
+- re-adding `pf` and `fgmi` is **one settings edit**: the threshold moves 5 → 6, `Punt PF`
+  appears and `Punt PTS` withdraws, with no restart;
+- **no two builds in the active menu concede the same set** — the generalised form of the
+  duplicate-Balanced bug.

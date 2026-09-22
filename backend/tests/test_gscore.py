@@ -168,7 +168,11 @@ def test_categories_are_read_from_settings_at_call_time():
     """The repo's architectural rule. Drop a category in the settings tab and the next
     scoring pass must reflect it without a restart."""
     players = spread_pool()
-    assert len(score_pool(players).categories) == len(ALL_CATEGORIES)
+    # Against the LIVE setting, not `ALL_CATEGORIES` -- that tuple is the validation
+    # universe and carries `pf`/`fgmi`, which the league stopped scoring on 2026-09-22.
+    # Asserting the two are equal is the same conflation that made a fresh install price
+    # an eleven-category league.
+    assert score_pool(players).categories == get_settings().categories
 
     update_settings(categories=("pts", "reb", "ast"))
     scored = score_pool(players)

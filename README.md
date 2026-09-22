@@ -36,40 +36,55 @@ concentration**: the drafts where it buys three players in the sixties and fills
 minimum bids finish 10.3/16, against 5.3/16 when it spreads the same $200 over five or
 six.
 
-> ✅ **The league added two categories on 2026-09-18: PF (fouls) and FGMI (field goals
-> missed), both negative. Eleven categories, `≥6` to win — and the engine now prices all
-> eleven.** The research behind the change is in [`docs/PLAN.md`](docs/PLAN.md) Phase 10.
+> ↩️ **THE LEAGUE IS BACK TO NINE CATEGORIES as of 2026-09-22.** PF (fouls) and FGMI
+> (field goals missed) were added on 2026-09-18 and removed four days later. Nine
+> categories, `≥5` to win, and the engine prices exactly those nine. Phase 13 in
+> [`docs/PLAN.md`](docs/PLAN.md) records the revert; Phase 10 records what the eleven-
+> category league looked like, and is kept because the league has now changed its mind
+> twice and might again.
 >
-> Two things about it are worth knowing before you read a price:
+> **This was one settings edit, and that is the headline.** `categories` is a league
+> setting read at call time, so the matchup threshold (`n // 2 + 1`), the punt menu, the
+> G-score columns, the resample scorer and the board's stat columns all followed without
+> a code change to any of them. The things that did need code were the places that had
+> quietly hardcoded eleven anyway — the board's column list and the punt menu — and those
+> are now driven by the same setting.
 >
-> - **FGMI is ~99% collinear with PTS and FG%**, so the rule change is closer to *deleting
->   points as a category* than to adding one. In the linearised aggregate the effective
->   weight on PTS falls to 0.07 and FG% rises to 1.56. The tax is on inefficient volume,
->   not on volume: Durant at 16.8 FGA / 52.4% gains, Brandon Miller at 16.8 FGA / 42.9%
->   loses 82 board places.
-> - **Value concentrates at the top.** On the same pool the most expensive player goes
->   from $108 to $140 of a $200 budget, and the top ten from 22% to 25% of the room's
->   money. That is the linearised seed doing what Finding 1 predicted, not an arithmetic
->   fault — the board still allocates exactly the spendable budget — but it is a big
->   number and it is worth deciding whether you believe it before draft night.
+> **Do not carry an eleven-category number into a nine-category draft.** The two sets do
+> not merely differ in size, they rank players differently:
 >
-> **Phase 12's S5 re-ran every Phase 8–9 measurement at eleven categories**, and the
-> collinearity above turned out to have a second consequence nobody was looking for. The
-> engine's scorer treats the eleven categories as independent trials; `pts` and `fgmi`
-> correlate at **−0.94** across team strengths, so two of the eleven are duplicates, and
-> adding duplicate coin flips pulls a "win ≥6 of 11" probability toward 0.5. The
-> engine's roster-separation calibration moved from β = 0.90 at nine categories to
-> **1.13 at eleven** because of it — and re-scoring the *same* rosters with `pf` and
-> `fgmi` dropped puts it back at 0.91, while dropping two ordinary categories does not.
-> It is the largest measured calibration error in the model and it is concentrated in
-> those two columns.
+> - **Rank correlation across the top 60 is 0.205**, and 94 of 163 rosterable players move
+>   more than twenty places. This is nearly a different board.
+> - **The stars come back.** FGMI is ~99% collinear with PTS and FG%, so scoring it was
+>   closer to *deleting points* than to adding a category — the effective weight on PTS
+>   fell to 0.07 and FG% rose to 1.56. Removing it hands that weight back. Jaren Jackson
+>   Jr. goes $1 → $30, Cade Cunningham $20 → $44, Sengün $1 → $24, Booker $2 → $25.
+> - **The efficient low-volume bigs give it back.** Robert Williams III goes $31 → $3.50,
+>   Walker Kessler $50 → $27, Jarrett Allen $37 → $15, Luke Kornet $18 → $1. They were
+>   priced for not missing shots in a league that no longer counts missed shots.
+> - **Value de-concentrates.** The most expensive player goes $140 → **$108** of a $200
+>   budget and the top ten from 25% → **20.7%** of the room's money — Phase 10's Finding 9
+>   running backwards, exactly as far back as it went.
 >
-> ⚠️ **Read `market_price` as "worth under the new rules", not "what he will cost".** Your
-> leaguemates are looking at ESPN values that will not reflect an eleven-category
-> re-weighting this hard. And because the surplus pool shrank 38%, the top price is now
-> three times more sensitive to where replacement level lands than it was (±26% for an
-> ±8-rank shift, against ±8% at nine categories). Phase 10 Finding 11 has the audit.
+> **Calibration returns to the phase 8 regime.** β — how much the engine's own variance
+> model overstates roster separation — was 0.90 at nine categories, moved to 1.13 at
+> eleven, and phase 12's S5 proved the cause by re-scoring *the same 800 rosters* with
+> `pf` and `fgmi` dropped: **0.914**. That was measured before this revert and is the
+> number that now applies. The engine over-states separation by ~9% again, and category
+> dependence stops being the largest calibration error in the model.
 >
+> ⚠️ **Every harness number in this README and in PLAN.md was measured at ELEVEN
+> categories** — the +0.0158 win-rate edge, the price-concentration tail, the 41% lineup
+> legality. Phase 10 shipped with the mirror image of this warning and it was right then
+> too. They are not re-measured yet; treat them as the direction of travel, not as
+> current facts.
+>
+> 🎲 **Fouls are still modelled, and no longer priced.** `backend/data/pf_rates.json` and
+> `projections/pf.py` are kept — the fit is real, the league scored fouls for four days,
+> and rebuilding it needs two seasons of gitignored logs plus a network call. The PF
+> column and its `?` flag disappear from the board while fouls are unscored, and a missing
+> rate table is no longer fatal unless `pf` is actually a scored category.
+
 > ⚠️ **The board under-rates players with one catastrophic category, and shows no punt
 > chip for them.** Giannis ranks #44 on the board but **#3 by true marginal value under
 > Punt FT%** — his `−3.70` in free-throw percentage is charged in full by a linear
@@ -134,14 +149,19 @@ per-position depth, per-game vs totals, MPG coverage, PF provenance, and every n
 failed identity resolution, split into genuine rookies (expected) and probable spelling
 variants (need an alias).
 
-**MPG is required**, and it is the one column above that is not a scored category. It is
-the input the foul model multiplies its per-minute rate by, so a save without it cannot
-price PF at all. It is in the default column set, so this is a guard rather than an extra
-step.
+**MPG is required whenever fouls are scored**, and it is the one column above that is not
+itself a category. It is the input the foul model multiplies its per-minute rate by. It is
+in the default column set, so this is a guard rather than an extra step — and while the
+league scores nine categories, a save without it costs nothing.
 
 ## Projected fouls
 
-PF is the only scored category with no projection source. Hashtag does not publish it,
+**Not scored right now.** The league dropped PF on 2026-09-22, so nothing below affects a
+price today. It is kept, and kept working, because the league scored fouls from 2026-09-18
+to 2026-09-22 and the fit behind it cost two seasons of game logs. Re-activating it is a
+Settings-tab edit.
+
+PF was the only scored category with no projection source. Hashtag does not publish it,
 DARKO does not offer it, and ESPN — the league's own provider, so the likeliest place to
 look — projects fifteen quantities for 2026-27 without fouls among them. So it is modelled:
 
@@ -170,10 +190,17 @@ like Haliburton — and 41 on a positional prior. Inside the 144-player rostered
 **five** fall back to the prior, carrying $35 of board value between them — and all five
 turn out to have no NBA person id at all, i.e. they are players the league has never
 seen. That is a satisfying check on the cascade: the set it cannot model and the set no
-source *could* model are the same set. They render with a `?` on the board and are
-counted in the footer. Fouls move
-centres most (C 3.53 PF/36 against PG 2.81), so a guessed rate on a rookie big is the one
-worth correcting by hand in `overrides.json` — `pf` is an overridable field.
+source *could* model are the same set. When fouls are scored they render with a `?` on the
+board and are counted in the footer; when they are not, the column and the flag are both
+absent, because a "we guessed" warning about a number that cannot move a price is noise on
+the one screen that must not have any. Fouls move centres most (C 3.53 PF/36 against PG
+2.81), so a guessed rate on a rookie big is the one worth correcting by hand in
+`overrides.json` — `pf` is an overridable field.
+
+A missing `pf_rates.json` is **fatal only when fouls are scored**. Otherwise the pool
+loads without it, which is the point: refusing to boot on draft night over a table that
+needs a network call to rebuild, for a category nobody scores, is the exact failure the
+"never depend on an optional input" rule exists to prevent.
 
 ## Checking the board
 
@@ -340,7 +367,7 @@ screen.
 Two tabs that are no use during the auction and the point of the tool afterwards.
 
 **League board.** Every team against every other team: `P(win the week)` for all 240
-ordered pairs, plus each team's eleven category win probabilities against the field. Two
+ordered pairs, plus each team's per-category win probabilities against the field. Two
 summary columns, and they answer different questions — **vs field** is the plain mean over
 the other fifteen ("who is best"), **top-weighted** is the same numbers weighted toward
 the strong teams, which is the objective the pricing engine actually maximises. A blank
@@ -519,7 +546,8 @@ backend/fbb/
 frontend/           built    Vite + React: draft helper, settings, league board
                              and trade analyser; "My Team" folded into the sidebar
 backend/scripts/    built    check_import.py, check_board.py, check_bids.py,
-                             fetch_game_logs.py, build_pf_rates.py, run_harness.py
+                             check_punt_menu.py, fetch_game_logs.py,
+                             build_pf_rates.py, run_harness.py
 ```
 
 ## Notes
