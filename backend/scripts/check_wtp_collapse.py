@@ -60,7 +60,7 @@ from backend.fbb.model.imputation import (
 from backend.fbb.pricing import wtp
 from backend.fbb.pricing.board import static_board
 from backend.fbb.pricing.live import live_board
-from backend.fbb.settings import get_settings
+from backend.fbb.settings import get_settings, settings_path
 from backend.fbb.sim.auction import run_auction
 
 BUCKETS = ("standin", "inert", "slot-cost", "infeasible")
@@ -202,6 +202,18 @@ def main() -> int:
 
     print(f"\nWTP COLLAPSE DECOMPOSITION -- {team}"
           + ("" if max(picks) == 0 else f", mid-draft states from seed {args.seed}"))
+
+    # NAME THE LEAGUE THIS MEASURED, the way `run_harness.py` does. Every number below
+    # is a number about one league shape, and a table of them carries no record of which.
+    # That is not a hypothetical: sweeping `teams` through `FBB_SETTINGS_PATH` produced a
+    # cell that silently measured the DEFAULT league, because `_load_from_disk` falls
+    # back to defaults when an explicitly-set override points at a file that is not there
+    # -- the same "it still parses, so it looks fine" failure the import check exists for.
+    # The result was plausible, wrong, and caught only by being identical to another row.
+    print(f"league: {settings.teams} teams, ${settings.budget}, "
+          f"{settings.roster_spots} spots, {len(settings.categories)} categories, "
+          f"{settings.contributors} contributors, "
+          f"{len(board.pool.players)} in pool, config {settings_path()}")
 
     print("\nbaseline comparability: two completion rules, same budget, same roster")
     print("  the gap is a constant offset under every WTP curve at that state\n")

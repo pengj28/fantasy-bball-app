@@ -904,7 +904,13 @@ defect, in the same class as §19.7.
 
 ## 20. What is still known to be wrong
 
-**20.1 — Budget passivity is faintly back.** `corr(spend, delta)` moved from −0.088 at
+**20.1 — Budget passivity is faintly back.** *Status 2026-09-22: the cause §20.15
+identified is fixed (§20.7), and the symptom is unmeasured — every number in this entry was
+taken at nine roster spots under the unseeded frontier. It is kept unedited because it is
+the record the fix was aimed at, and because a cause being closed is not the same thing as
+a symptom being gone. The harness re-run is what settles it; see §20.13.*
+
+`corr(spend, delta)` moved from −0.088 at
 eleven categories to **+0.210** at nine, on $195 mean spend with a $152 minimum. The 19
 drafts spending $150–180 return +0.0942 at rank 4.1 against +0.1515 at rank 1.9 for the rest.
 This is phase 8/9's diagnosis reappearing in miniature — not the same failure, but the same
@@ -969,8 +975,13 @@ how much fouls separate players if they were ever scored again.
 model.** Your leaguemates are looking at ESPN values. Treat the column as "what he is worth
 under these rules", not "what he will cost".
 
-**20.7 — The continuation frontier is not finding the maximum, and §11's gate cannot see
-it.** The frontier is a running maximum over a generated option set. `check_continuation.py`
+**20.7 — FIXED 2026-09-22. The continuation frontier was not finding the maximum, and
+§11's gate could not see it.** The diagnosis below is kept in full because §20.1, §20.9 and
+the collapse rate were all readouts of it, and because the fix is a one-line argument that
+only makes sense against the measurement that motivated it. **What changed, and the
+evidence, is at the end of this entry.**
+
+The frontier is a running maximum over a generated option set. `check_continuation.py`
 asserts that the result is monotone in budget — which the running maximum guarantees by a
 feasible-set argument, so **the gate passes by construction and has never been capable of
 failing.** It says nothing about whether the maximum is any good.
@@ -991,11 +1002,51 @@ walk-down that never consults the objective at all. The gap is a constant offset
 under every WTP curve at that state, and it is not a grid artefact: it is unchanged at 9,
 17, 33 and 65 budget points.
 
-*The cheap fix to test first* is to seed the frontier's option set with the imputation
-roster and its walk-down variants. `wtp.py` already argues that adding options can only
-raise the frontier and that fixed-cost additions leave the nested feasible set — hence
-monotonicity — untouched, so this is additive and cannot break §11. It would make
-`frontier >= imputation` true by construction. **Not yet measured.**
+**THE FIX, AND WHY IT IS SOUND RATHER THAN A TUNING.** `imputation_seeds` hands the
+frontier two families of fixed-cost option it was not generating for itself: your own
+projected roster — the literal roster `base_score` subtracts — and §9's sequential
+walk-down rerun at every budget on the price grid. `wtp.py` has argued since phase 12's S3
+that adding options can only raise a maximum and that fixed-cost additions leave the nested
+feasible set untouched, so this cannot disturb §11's monotonicity, and the gate confirms it:
+frontier still **0 of 32** inversions. The walk-down is not a better generator than greedy.
+It is *differently* wrong, which is the only useful property a second generator has when
+the first one is myopic and path-dependent through the per-slot budget split.
+
+Measured at seven spots, sixteen teams, seed 1 — the three states §20.7 was diagnosed on:
+
+| state | Balanced gap | blended gap (ships) | collapse |
+|---|---:|---:|---:|
+| pick 0 | −0.04226 → **+0.00000** | +0.07249 → +0.07249 | 8.9% → **6.2%** |
+| 1 lot gone | −0.04225 → **+0.00000** | +0.07431 → +0.07431 | 8.1% → **6.3%** |
+| 3 lots gone | −0.04168 → **+0.00000** | −0.01331 → **+0.00000** | 44.0% → **8.3%** |
+
+**And it reproduces across §20.15's team sweep, which is the evidence that matters**,
+because that sweep is where the mechanism was established at r = −0.883. Pick 0, seven
+spots, blended objective:
+
+| teams | gap before | gap after | collapse before | collapse after | suspect after |
+|---:|---:|---:|---:|---:|---|
+| 6 | −0.10276 | **+0.00000** | 93.3% | **24.4%** | 5 of 11 |
+| 9 | −0.14659 | **+0.00000** | 96.9% | **12.3%** | 5 of 8 |
+| 12 | −0.03744 | **+0.00000** | 25.9% | **1.2%** | 0 of 1 |
+| 16 | +0.07249 | +0.07249 | 8.9% | **6.2%** | 4 of 7 |
+| 20 | −0.09093 | **+0.00000** | 38.0% | **32.4%** | 43 of 46 |
+| 24 | +0.07531 | +0.07531 | 6.4% | 6.4% | 1 of 11 |
+
+Every negative gap is now exactly zero, and **the two counts that were already positive are
+unchanged bitwise** — 16 and 24 teams are the cells where greedy already beat the
+imputation, and the seeds are additions to a maximum, so they cannot move a winning answer.
+That is the signature of an additive fix rather than a re-tuning, and it is the strongest
+single piece of evidence that this is a search fix and not a model change.
+
+**What did NOT close, and it is the new sharpest lead: twenty teams.** The gap is zero and
+the collapse is still 32.4%, 43 of 46 of it in the `slot-cost` bucket — the suspect one.
+A zero gap says the frontier is no longer losing to §9; it does not say the frontier is
+finding the *maximum*, and §20.15's r = −0.883 was a correlation across cells, not a proof
+that the gap was the whole mechanism. At 20 teams it plainly is not. The successor to this
+entry is therefore "greedy option supply is still thin at some league shapes", which is
+**§20.8's** question — option supply into a maximisation — arriving from the direction
+§20.15 thought it had ruled out as second order.
 
 **20.8 — `GRID_POINTS = 9` understates walk-away prices, and §19.11 does not cover this.**
 The grid is not only the price resolution of the WTP curve: `wtp.py` derives the
@@ -1024,10 +1075,18 @@ a maximisation, not resolution. The cost is real — 3.6s to 25s per refresh at 
 decoupling the option-generation budgets from the price grid is the change worth measuring,
 not raising both together.
 
-**20.9 — A mid-draft state with 54% collapse and a $0 median walk-away**, unchanged at every
-grid resolution from 9 to 129 (seed 1, one pick in, $134 left, 8 slots). Whatever is
-happening there is not the grid and not pick-0 behaviour, and it is a sharper instance of
-§20.1 than pick 0 is. Unexplained.
+**20.9 — EXPLAINED, and it was §20.7. A mid-draft state with 54% collapse and a $0 median
+walk-away**, unchanged at every grid resolution from 9 to 129 (seed 1, one pick in, $134
+left, 8 slots). Whatever was happening there was not the grid and not pick-0 behaviour, and
+it was a sharper instance of §20.1 than pick 0 was.
+
+It was the baseline offset. The seven-spot analogue of that state — seed 1, three lots
+gone — was the one state of three carrying a **negative blended gap** (−0.01331), and the
+one state of three with a catastrophic collapse rate (44.0%). Seeding the frontier took the
+gap to zero and the collapse to 8.3% in the same step, which is what §20.15's r = −0.883
+predicted would happen, and it is why the grid could never move it: a constant offset under
+every curve does not care how finely the curve is sampled.
+
 **20.10 — `position_maximums = {"C": 3}` is now stricter than the league rule, and
 binding.** The league requires one of each main position and nothing else; `coverage`
 checks exactly that, by bipartite matching. The centre cap is a GUESS-tier guard against
@@ -1161,6 +1220,16 @@ order; **§20.7 is the mechanism**, and §20.1, §20.9 and the collapse rate are
 it. It also explains why §20.9's mid-draft state was grid-insensitive: the grid was never
 what was wrong there.
 
+*Update 2026-09-22, and it is a partial retraction of the sentence above.* §20.7 is fixed,
+and re-running this sweep against the fix drives every negative gap in the table above to
+exactly zero while leaving the two positive cells bitwise unchanged. Collapse falls with it
+at four of six counts — but **not at twenty teams**, which holds 32.4% against 38.0% on a
+gap of zero, with 43 of its 46 collapsed curves still in the suspect bucket. So the
+correlation was real and the mechanism was real, and "§20.7 is *the* mechanism" was one cell
+too strong. A zero gap means the frontier no longer loses to §9's imputation; it does not
+mean the frontier has found the maximum. The full before/after table is at the end of
+§20.7.
+
 The practical consequence for the operator is small and worth stating plainly: **editing
 `teams` in the League Settings tab is free.** The test suite reads its own settings path, so
 only changing the shipped *default* in `settings.py` would touch tests. Resizing preserves
@@ -1210,20 +1279,22 @@ pass.
 Ranked by what is at stake. "The current design is right" is an acceptable answer to each,
 and §19 should be read first — most of the obvious alternatives already have measurements.
 
-1. **Budget passivity (§20.1) now has one mechanism, not an open question.** §20.7 — the
-   frontier losing to §9's imputation, so every WTP curve carries a negative offset — is
-   it. The team-count sweep in §20.15 is what settles this: across 6 to 24 teams the
-   baseline gap and the collapse rate correlate at **r = −0.883**, and where the gap is
-   negative the collapse lands almost entirely in the *suspect* bucket rather than the
-   correct one. §20.1, §20.9 and the collapse rate are all readouts of §20.7. §20.8's grid
-   effect is real but second order.
-   So the useful second opinion is now on one fix: **is seeding the frontier's option set
-   with §9's imputation roster sound?** `wtp.py` already argues that adding fixed-cost
-   options can only raise the frontier and leaves the nested feasible set intact, which
-   would make `frontier >= imputation` true by construction. If that is right this is a
-   small change with a large blast radius, and it should be measured before anything else
-   on this list. Note that "just bid more" remains not free — the room already overpays for
-   stars by 1.41× early.
+1. **The frontier still is not finding the maximum, and the baseline offset is no longer
+   the reason.** §20.7 is fixed: seeding the option set with §9's imputation roster and its
+   walk-down variants drove the baseline gap to zero at every state and every team count
+   measured, and collapse fell hard nearly everywhere — 96.9% to 12.3% at nine teams. It
+   left the cells where greedy already won bitwise untouched, which is what an addition to
+   a maximum is supposed to do.
+   What it did not fix is **twenty teams: 32.4% collapse on a gap of exactly zero, 43 of 46
+   in the suspect bucket.** That combination is the useful question now, because it cannot
+   be the offset and it was not the grid (§20.9 was grid-insensitive for the same reason).
+   The live suspect is §20.8's: `wtp.py` derives its option-generation budgets from
+   `GRID_POINTS`, so nine price samples also means nine generated continuations per family,
+   and a maximum over too few options is low wherever the option space is largest.
+   **Decoupling option supply from price resolution is the change to measure next**, and it
+   is now a cleaner experiment than it was, because the offset that confounded it is gone.
+   Note that "just bid more" remains not free — the room already overpays for stars by
+   1.41× early.
 
 2. **The linear aggregate as the static seed (§20.2, §19.10).** It over-charges extreme
    single-category weakness, and completing a roster by it buys almost nothing over a
