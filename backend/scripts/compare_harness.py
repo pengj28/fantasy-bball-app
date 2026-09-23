@@ -63,7 +63,7 @@ def _paired(values: np.ndarray) -> tuple[float, float, float, float]:
 
 
 def _rosters(baseline: Path, variant: Path, seeds: list[int]) -> None:
-    """How often the two arms bought the SAME NINE PLAYERS.
+    """How often the two arms bought the SAME ROSTER.
 
     Equal total spend is nearly automatic once the seat spends $200 in every draft, and
     reading it as "the arms drafted the same team" is wrong by an order of magnitude --
@@ -87,7 +87,11 @@ def _rosters(baseline: Path, variant: Path, seeds: list[int]) -> None:
     shared = [s for s in seeds if s in logs[0] and s in logs[1]]
     same = sum(sorted(logs[0][s]["roster"]) == sorted(logs[1][s]["roster"])
                for s in shared)
-    print(f"  drafts where the two arms bought the SAME NINE PLAYERS: "
+    # Read the roster size off the log rather than writing it down. This line said "NINE
+    # PLAYERS" while the league rostered seven, which is the stale-literal bug commit
+    # 7439ce0 removed from 24 tests and missed here because no assertion depends on it.
+    size = len(logs[0][shared[0]]["roster"]) if shared else 0
+    print(f"  drafts where the two arms bought the SAME {size} PLAYERS: "
           f"{same} of {len(shared)}")
 
 

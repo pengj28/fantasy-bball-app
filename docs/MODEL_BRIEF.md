@@ -588,19 +588,24 @@ projection. This is what stops the engine being graded by its own assumptions.
 ### Current result — N=200 paired, nine categories, **seven roster spots**, 2026-09-23
 
 Re-measured after the roster shrank, which is what §20.13 said had to happen before any
-number here could be quoted. Two N=200 runs on the same 200 seeds, one on each side of
-§20.7's frontier fix; the column below is the fixed engine, which is what ships.
+number here could be quoted. Three N=200 runs now share these 200 seeds: one on each side of
+§20.7's frontier fix, and one on the far side of §20.8's dollar-resolved price grid. The
+rightmost column is the shipped engine.
 
-| | eleven | nine spots | **seven spots (current)** |
-|---|---:|---:|---:|
-| resample delta | +0.0158 | +0.1461 | **+0.0790** |
-| 95% CI | [+0.0015, +0.0301] | [+0.1301, +0.1621] | **[+0.0676, +0.0905]** |
-| parametric delta | +0.0136 | +0.1649 | **+0.0902** |
-| beat own control | 56% | 92% | **84%** |
-| mean rank | 7.7/16 | 2.1/16 | **3.4/16** |
-| dead last | 5 of 200 | 0 of 200 | **0 of 200** |
-| spend | $200 (min $193) | $195 (min $152) | **$198 (min $183)** |
-| legal starting five | 41% (control 68%) | 89% (control 96%) | **84%** (control 86%) |
+| | eleven | nine spots | seven, 9-pt grid | **seven spots (current)** |
+|---|---:|---:|---:|---:|
+| resample delta | +0.0158 | +0.1461 | +0.0790 | **+0.0765** |
+| 95% CI | [+0.0015, +0.0301] | [+0.1301, +0.1621] | [+0.0676, +0.0905] | **[+0.0653, +0.0877]** |
+| parametric delta | +0.0136 | +0.1649 | +0.0902 | **+0.0876** |
+| beat own control | 56% | 92% | 84% | **79%** |
+| mean rank | 7.7/16 | 2.1/16 | 3.4/16 | **3.5/16** |
+| dead last | 5 of 200 | 0 of 200 | 0 of 200 | **0 of 200** |
+| spend | $200 (min $193) | $195 (min $152) | $198 (min $183) | **$198 (min $182)** |
+| legal starting five | 41% (control 68%) | 89% (control 96%) | 84% (control 86%) | **81%** (control 86%) |
+
+The last two columns are an A/B, not a re-measurement, and the difference between them is
+**−0.0025, 95% CI [−0.0119, +0.0069]** — see §20.8. Quote the rightmost column; it is the
+one the shipped board produces.
 
 **THE EDGE ROUGHLY HALVED WHEN THE ROSTER SHRANK, and that is the headline.** +0.1461 was
 not wrong, it was a measurement of a different league — and §20.13 was right that quoting it
@@ -612,6 +617,8 @@ there is less room for the engine's advantage to compound. Mean rank moves 2.1 �
 near zero, in 84% of paired trials, and it is never last.
 
 **Budget passivity (§20.1) did not survive the roster change either, and the fix is not why.**
+*(The dollar-resolved grid has since moved the tail that was left: drafts under $190 fall
+11 → 6 and paired spend rises $0.89 on an interval excluding zero — §20.8.)*
 `corr(spend, delta)` is **−0.029** at seven spots measured on the UNFIXED engine, against
 +0.210 at nine. It was already gone before §20.7's fix landed. Only 11 of 200 drafts spend
 under $190 and they return +0.0760 against +0.0798 for the rest — a gap of 0.004 where nine
@@ -635,9 +642,10 @@ will not buy stars" finding must be read against that 1.41, not against the boar
 
 - **The bots are a market, not adversaries.** Losing to them is a real finding; beating them
   is weaker evidence than it looks.
-- **Positional legality is not scored.** At seven spots the engine fields a legal five in
-  **84%** of drafts against the control's 86% — the gap has nearly closed, but both sides got
-  worse, which is §20.12's 18.8% arriving in the harness. At nine spots the figures were 89%
+- **Positional legality is not scored.** At seven spots the shipped engine fields a legal
+  five in **81%** of drafts against the control's 86% (84% on the 9-point grid, a paired
+  difference of −0.035 whose interval straddles zero — §20.8). Both sides got worse when the
+  roster shrank, which is §20.12's 18.8% arriving in the harness. At nine spots the figures were 89%
   against 96%, and the illegal rosters scored slightly *better* (+0.1560, n=22, against
   +0.1448, n=178), so a sliver of the delta is still paid in a currency the harness does not
   collect.
@@ -1195,8 +1203,29 @@ win-rate sample whose interval straddles zero. This is a discretisation error me
 directly against a converged reference, deterministic, and repaired by sampling at the
 resolution the answer is denominated in. It is kept on the same grounds §20.7 was: a board
 that prints $21.44 where its own model says $1.87 is wrong whatever the scoreboard says.
-**The delta is unmeasured** — it moves 54 rows by more than $5, so it certainly changes
-drafts, and the A/B is the next harness run.
+
+**A/B'd, and it is delta-neutral.** N=200 paired on the same seeds as §20.7's pair, the
+9-point arm being the `seeded_7spot` run §18 already carried. Resample, new minus old:
+**−0.0025, SEM 0.0048, 95% CI [−0.0119, +0.0069]**. The control seat is **+0.0000** across
+the arms, bitwise, which is the check that the design is sound — bots never call `wtp.py`.
+
+It is a null on a knob that is anything but inert. The engine's bid **moved on 75.1% of
+shared lots**, mean absolute move **$7.38**, largest $126, and only 8 of 200 drafts ended
+with the same seven players. So this changed nearly every draft and changed no outcome, the
+same shape §20.7's fix produced and for the same reason: the room is a price-taking market,
+and being right about a walk-away price only pays when somebody contests it.
+
+Two secondary effects, one significant and one not:
+
+  * **The seat spends more, and the underspend tail halves.** Paired spend **+$0.89, 95% CI
+    [+$0.24, +$1.53]** — small, but the interval excludes zero. Drafts finishing under $190
+    fall **11 → 6**. That is §20.1's symptom in the tail, moving the right way, and it is
+    the first thing to have moved it at seven spots.
+  * **Legal starting five reads 81% against 84%**, paired difference −0.035, 95% CI
+    [−0.105, +0.035]. That straddles zero and is noise at this N, but the point estimate
+    points the wrong way and §20.12 is open, so it is recorded rather than rounded off. A
+    finer price grid buys more expensive players, and position is the binding constraint at
+    seven spots.
 
 **OPTION SUPPLY IS THE EXPENSIVE ONE, IT IS REAL, AND IT DOES NOT CLOSE TWENTY TEAMS.**
 Swept alone with the price grid held at nine, pick 0. `options` is `len(standin_pool)`, the
@@ -1505,9 +1534,9 @@ ladder can find a lower one. Measured: 7 of 18 shared completions carry a differ
 means less money for the replacement body, a worse body, and a lower score for a roster that
 is otherwise identical.
 
-**Severity: real, narrow, and currently two cents.** The falls are $0.013, $0.005 and
-$0.003 in objective units, all at curve points **already below zero**, so they cannot create
-a crossing. One walk-away price moved: Neemias Queta, $48.76 → $48.74. Nothing else on the
+**Severity: real, narrow, and currently two cents.** The falls are 0.013, 0.005 and 0.003
+in objective units — not dollars — and all three are at curve points **already below zero**,
+so they cannot create a crossing. One walk-away price moved: Neemias Queta, $48.76 → $48.74. Nothing else on the
 board changed, and 14 bids rose in the same step.
 
 **Why it does not touch §20.7.** `merge_options` is first-wins and the seeds are passed
