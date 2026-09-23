@@ -271,6 +271,106 @@ def completion_options(
     return tuple(options)
 
 
+def imputation_seeds(
+    board,
+    *,
+    real: Sequence[int],
+    unfilled: int,
+    budgets: Sequence[float],
+    pool: AvailablePool,
+    projected: Sequence[int] = (),
+) -> tuple[CompletionOption, ...]:
+    """Section 9's completions, offered to section 11's frontier as extra options.
+
+    THE DEFECT THIS CLOSES (section 20.7). The frontier is a running maximum over a
+    GENERATED option set, and the generator is objective-greedy. The roster `wtp.py`
+    subtracts as `base_score` -- section 9's projection of your own team -- is itself a
+    complete continuation, affordable at the same budget, and therefore already a member
+    of the feasible set the frontier is maximising over. It was still beating the
+    frontier at most states. A maximum that loses to a point inside its own feasible set
+    is a search failure by definition, not a modelling result, and it sat under every WTP
+    curve at that state as a constant offset.
+
+    Two things are handed over, and they fail on different states:
+
+      * `projected` -- the projected roster itself, which is the literal thing the
+        frontier is not allowed to lose to. It costs what it costs, so it only enters the
+        frontier at the low end of the price grid; that is exactly where the offset was
+        measured.
+      * the sequential walk-down, rerun at every budget on the grid. This is the rule
+        that builds the reference room: composition-blind, price-matched, and cheap. It
+        is not better than greedy -- it is differently wrong, which is the only useful
+        property a second generator can have when the first one is myopic.
+
+    THIS CANNOT DISTURB MONOTONICITY. Every option carries a fixed cost, so the feasible
+    set stays nested in budget exactly as before, and adding members to a set can only
+    raise its maximum. Section 11's guarantee is a feasible-set argument and survives
+    untouched.
+
+    The walk-down does not enforce affordability -- `_nearest_acceptable` takes the
+    nearest price to a target and may overshoot. That is left alone rather than clipped:
+    the cost recorded here is the real one, so an overshooting option is simply
+    infeasible at the budget that generated it and feasible further up the grid, which
+    is the correct answer rather than a missing one.
+    """
+    settings = get_settings()
+    price = board.market_price
+    options: list[CompletionOption] = []
+    seen: set[tuple[int, ...]] = set()
+
+    def offer(standins: tuple[int, ...], budget: float) -> None:
+        key = tuple(sorted(standins))
+        if not standins or key in seen:
+            return
+        seen.add(key)
+        options.append(CompletionOption(
+            budget=budget,
+            standins=standins,
+            cost=float(price[list(standins)].sum()),
+        ))
+
+    levels = sorted(set(float(value) for value in budgets))
+    if projected and len(projected) == unfilled:
+        offer(tuple(int(i) for i in projected), levels[-1] if levels else 0.0)
+
+    for budget in levels:
+        offer(_impute_slots(
+            real=real,
+            unfilled=unfilled,
+            budget_remaining=budget,
+            min_bid=settings.min_bid,
+            players=board.pool.players,
+            price=price,
+            available=pool.indices,
+            available_prices=pool.prices,
+        ), budget)
+
+    return tuple(options)
+
+
+def merge_options(
+    *families: Sequence[CompletionOption],
+) -> tuple[CompletionOption, ...]:
+    """Concatenate option families, keeping the first copy of each distinct roster.
+
+    Order within an option is meaningless -- every consumer either sorts the roster or
+    filters it -- so two options holding the same players are the same option however
+    their generators happened to order them. First-wins keeps the leading family's
+    behaviour bitwise identical, which is what makes appending a new generator a strictly
+    additive change.
+    """
+    merged: list[CompletionOption] = []
+    seen: set[tuple[int, ...]] = set()
+    for family in families:
+        for option in family:
+            key = tuple(sorted(option.standins))
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(option)
+    return tuple(merged)
+
+
 def replacements_for_completion(
     board,
     *,

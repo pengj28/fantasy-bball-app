@@ -37,6 +37,15 @@ counts and the omission flipped the sign on most of the board.
 Adding options can only RAISE the frontier, and each added option has a fixed cost, so the
 feasible set stays nested in budget and monotonicity survives untouched.
 
+A THIRD FAMILY, AND IT IS A SEARCH FIX RATHER THAN A MODELLING ONE (section 20.7). Both
+families above are objective-greedy, so they share greedy's failure mode. Section 9's
+projected roster -- the very roster `base_score` subtracts -- is a complete, affordable
+continuation and was beating the frontier at most measured states. That is a maximum
+losing to a point inside its own feasible set, which is a search failure by definition.
+`imputation_seeds` hands the frontier that roster plus the sequential walk-down rerun at
+each budget, and the paragraph above is exactly why it is safe: fixed costs, nested
+feasible set, and a maximum that can only rise.
+
 THE OUTPUT IS A WALK-AWAY PRICE, NOT A BIDDING POLICY. Phase 12 removed the opponent
 model's expected clearing price from this number: what somebody else may pay is useful
 auction information, but it cannot lower what the player is worth to your roster.
@@ -51,7 +60,8 @@ import numpy as np
 from ..league.state import DraftState
 from ..model.imputation import (
     Projection, available_pool, completion_objective, completion_options,
-    project_rosters, replacements_for_completion, top_contributors,
+    imputation_seeds, merge_options, project_rosters, replacements_for_completion,
+    top_contributors,
 )
 from ..settings import get_settings
 
@@ -149,22 +159,39 @@ def willingness_to_pay(
     layout = objective.layout
     budgets = me.budget_remaining - prices
     unfilled = me.unfilled - 1
-    shared = completion_options(
-        board,
-        real=real,
-        unfilled=unfilled,
-        budgets=budgets,
-        pool=pool,
-        objective=objective,
+    shared = merge_options(
+        completion_options(
+            board,
+            real=real,
+            unfilled=unfilled,
+            budgets=budgets,
+            pool=pool,
+            objective=objective,
+        ),
+        imputation_seeds(
+            board, real=real, unfilled=unfilled, budgets=budgets, pool=pool,
+        ),
     )
     # The eviction family: full continuations, one body of which the candidate replaces.
-    full = completion_options(
-        board,
-        real=real,
-        unfilled=me.unfilled,
-        budgets=budgets,
-        pool=pool,
-        objective=objective,
+    # Seeded with YOUR OWN projected roster, which is the one continuation the frontier
+    # is not permitted to lose to -- `base_score` below is that roster's objective.
+    full = merge_options(
+        completion_options(
+            board,
+            real=real,
+            unfilled=me.unfilled,
+            budgets=budgets,
+            pool=pool,
+            objective=objective,
+        ),
+        imputation_seeds(
+            board,
+            real=real,
+            unfilled=me.unfilled,
+            budgets=budgets,
+            pool=pool,
+            projected=projection.teams[team].standins,
+        ),
     )
     price = board.market_price
     standin_pool = frozenset(

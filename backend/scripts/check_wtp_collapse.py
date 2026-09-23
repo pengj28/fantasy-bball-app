@@ -54,7 +54,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend.fbb.league.state import derive
 from backend.fbb.model.imputation import (
-    available_pool, completion_objective, completion_options, top_contributors,
+    available_pool, completion_objective, completion_options, imputation_seeds,
+    merge_options, top_contributors,
 )
 from backend.fbb.pricing import wtp
 from backend.fbb.pricing.board import static_board
@@ -99,9 +100,19 @@ def baseline_gap(board, state, team, live, *, blended):
     grid = float(me.budget_remaining) - np.linspace(
         0.0, float(me.max_bid), wtp.GRID_POINTS
     )
-    options = completion_options(
-        board, real=real, unfilled=me.unfilled, budgets=grid,
-        pool=available_pool(board, state), objective=objective,
+    pool = available_pool(board, state)
+    # Mirror `wtp.py`'s option set exactly, seeds included. An instrument that measured a
+    # frontier the board does not run would be reporting a gap nobody is exposed to --
+    # and closing the seeded gap is the whole point of the seeds.
+    options = merge_options(
+        completion_options(
+            board, real=real, unfilled=me.unfilled, budgets=grid,
+            pool=pool, objective=objective,
+        ),
+        imputation_seeds(
+            board, real=real, unfilled=me.unfilled, budgets=grid, pool=pool,
+            projected=live.projection.teams[team].standins,
+        ),
     )
     frontier = max(
         (
