@@ -365,12 +365,16 @@ A "punt strategy" is a **subset of the categories you are contesting**. It reuse
 with the punted categories excluded — one `excluded_categories` argument, not a second
 engine.
 
-### The active menu (9 builds, filtered at call time)
+### The active menu (7 builds, filtered at call time)
 
 ```
-Balanced, Punt FT%, Punt FG%, Punt AST, Punt 3PM, Punt TO, Punt PTS,
-Punt FT%+TO, Punt FG%+AST
+Balanced, Punt FT%, Punt 3PM, Punt TO, Punt PTS, Punt FT%+TO, Punt FG%+AST
 ```
+
+`Punt FG%` and `Punt AST` were removed on 2026-09-23 — 95% intervals entirely below zero
+at nine categories and seven spots, §20.14. The three other entries that fail the menu's sd
+rule keep their places, because their intervals straddle zero and §19.12's rule cuts both
+ways.
 
 The menu in code is a **superset** carrying eleven-category entries (Punt PF, Punt FGMI,
 Punt FG%+FGMI, Punt TO+PF) that are inert while those categories are unscored.
@@ -1405,11 +1409,16 @@ halves Balanced's softmax weight. A build that merely *performs* like Balanced i
 it is the weaker one: finite softmax mass diluted away from builds that pay. Real, but not
 the mechanism §12 describes, and the distinction matters because only the first one is a bug.
 
-**NOT ACTED ON, deliberately.** Editing the menu changes the blend that prices every row on
-the board, and the frontier fix (§20.7) is under harness A/B right now. Two model changes
-inside one measurement window is how a result becomes unattributable. The specified next
-step is: drop `Punt FG%` and `Punt AST` first — they are the two the evidence convicts —
-and A/B that alone.
+**ACTED ON 2026-09-23.** `Punt FG%` and `Punt AST` are removed from `STRATEGIES`. The two
+with intervals entirely below zero, and only those two: `Punt PTS`, `Punt TO` and
+`Punt FG%+AST` also fail the sd rule and all three keep their places, because a straddling
+interval is not a conviction and §19.12's rule cuts in both directions. The active menu goes
+from nine builds to seven. The measurement is nine-category, and punting is ~7× stronger at
+eleven, so `punt.py` carries a standing instruction to re-measure rather than reinstate if
+the league re-adds PF and FGMI.
+
+**Removing them broke a simulated auction, and that is §20.17** — the two entries were
+holding a latent defect shut.
 
 A note for §19.14: **`Punt REB` did not top the table this time**, dropping to fourth at
 both precisions (+0.0710 at n=4, +0.0601 at n=16, CI [+0.0346, +0.0857]). Three replications
@@ -1558,6 +1567,54 @@ recorded here is that the invariant has a known hole and where.
 The assertion itself is kept: `check_dollar_value.py --option-sweep` prints
 `frontier monotone in option supply: YES/NO` and is the instrument that found this.
 
+**20.17 — `infer_opponent_strategy` priced opponents off the UNFILTERED menu, and only sort
+stability hid it.** Found 2026-09-23 by deleting `Punt FG%` in §20.14: a simulated auction
+then died with `ValueError: unknown category/categories to exclude: ['fgmi']`.
+
+`Strategy.contested()` cannot subtract a category the league does not score, so at nine
+categories several superset entries are **exact aliases** of active ones:
+
+| superset entry | at nine categories it is |
+|---|---|
+| `Punt FG%+FGMI` | `Punt FG%` |
+| `Punt TO+PF` | `Punt TO` |
+| `Punt PF`, `Punt FGMI` | `Balanced` |
+
+`active_menu()` exists to strip these and `punt_ensemble` calls it on every call. But
+`infer_opponent_strategy` — and `opponent_bids` through it — defaulted `menu` to the raw
+`STRATEGIES` tuple and never filtered. An alias and its original therefore tie on **every**
+roster, `sorted` is stable, and the scored entry won by its earlier position in the tuple.
+The bug was invisible for exactly as long as `Punt FG%` sat above `Punt FG%+FGMI` in the
+literal. Deleting it handed the tie to the eleven-category twin, whose punt set contains
+`fgmi`, and `exclusion_masks` — which raises on unknown categories by design, precisely so a
+typo cannot silently punt nothing — did its job three call frames down.
+
+Two things this cost that the crash did not show:
+
+  * **`Punt PF` and `Punt FGMI` are Balanced under another name**, and they were in the
+    ranking the whole time. They could never be *crowned* (their contested total equals
+    Balanced's, so the margin test rejects them), so this half was inert — but it is the
+    duplicate-Balanced bug §12 describes, living in a code path invariant 13 does not
+    reach.
+  * **Invariant 13 was guarding the wrong object.** It says "no two builds in the *active
+    menu* concede the same set", and that was true and enforced. The defect was a caller
+    that never asked for the active menu.
+
+**FIXED.** Both call sites now default `menu=None` and resolve to `active_menu()` at call
+time — the same call-time rule every other league setting follows, and for the same reason:
+a menu captured against one category set outlives the edit that changed it.
+`backend/tests/test_punt.py::test_opponent_inference_never_crowns_an_unscored_build` is the
+regression guard, and it **constructs** the roster that provokes the alias rather than
+hoping a fixture will, because on a roster picked any other way the unfiltered menu behaves.
+It asserts the fixture still provokes the old default, so it cannot rot into a test that
+passes for the wrong reason.
+
+One consequence worth stating: with `Punt FG%` gone, the four-player FG%-negative roster in
+that test infers **Balanced** where it used to infer a single FG% punt. No active build now
+means "concede FG% alone", so an opponent whose only visible tilt is FG% reads as balanced
+until they give up something else. That is a real narrowing of opponent inference and the
+price of §20.14's removal, not a bug.
+
 ---
 
 ## 21. Invariants a redesign must not break
@@ -1590,7 +1647,9 @@ pass.
 12. The default category set is the **nine the league scores**, not the validation universe;
     re-adding categories is one settings edit and moves the threshold with it.
 13. **No two builds in the active menu concede the same set** (the generalised
-    duplicate-Balanced bug).
+    duplicate-Balanced bug) — *and every consumer asks for the ACTIVE menu*. §20.17 is what
+    the second half costs when it is missing: the invariant held, and a caller that
+    defaulted to the unfiltered superset walked straight past it.
 14. A harness summary **records the league it was measured in**.
 
 ---

@@ -14,7 +14,7 @@ from backend.fbb.constants import (
     PUNT_TEMPERATURE_HIGH, PUNT_TEMPERATURE_LOW, VIABILITY_FIT_WEIGHT,
     VIABILITY_REST_WEIGHT,
 )
-from backend.fbb.league.events import DraftLog
+from backend.fbb.league.events import DraftLog, Purchase
 from backend.fbb.league.state import Draft, derive
 from backend.fbb.model.imputation import opponent_weights, project_rosters
 from backend.fbb.model.marginal import live_contributions, undrafted_candidates
@@ -491,12 +491,89 @@ def test_the_menu_drops_builds_that_concede_an_unscored_category():
 
     assert all(set(s.punts) <= set(nine) for s in menu)
     assert {s.name for s in menu if s.punts} == {
-        "Punt FT%", "Punt FG%", "Punt AST", "Punt 3PM", "Punt TO", "Punt PTS",
+        "Punt FT%", "Punt 3PM", "Punt TO", "Punt PTS",
         "Punt FT%+TO", "Punt FG%+AST",
     }
+    # `Punt FG%` and `Punt AST` were dropped 2026-09-23 on 95% intervals lying entirely
+    # below zero (section 20.14). The single punts are gone; the DOUBLE that concedes both
+    # stays, because its own interval straddles zero and that is not a conviction.
+    assert "Punt FG%" not in {s.name for s in menu}
+    assert "Punt AST" not in {s.name for s in menu}
+    assert "Punt FG%+AST" in {s.name for s in menu}
     # No two builds concede the same set -- the duplicate-Balanced failure, generalised.
     punt_sets = [frozenset(s.punts) for s in menu]
     assert len(punt_sets) == len(set(punt_sets))
+
+
+def test_opponent_inference_never_crowns_an_unscored_build():
+    """A bug that already happened, and it was hiding behind `sorted` being stable.
+
+    `contested()` cannot subtract a category the league does not score, so at nine
+    categories `Punt FG%+FGMI` concedes exactly what `Punt FG%` concedes and the two tie
+    on every roster. While `Punt FG%` was on the menu it won those ties by position, and
+    `infer_opponent_strategy` defaulting to the raw `STRATEGIES` superset looked harmless.
+    Dropping `Punt FG%` (section 20.14) handed the tie to the eleven-category twin, whose
+    punt set contains `fgmi` -- and `exclusion_masks` raised on it in the middle of a
+    simulated auction, which is where it was found.
+
+    The roster is CONSTRUCTED to provoke it rather than hoping a fixture will: greedily
+    pick the four players that most favour `Punt FG%+FGMI` over every rival build. On a
+    roster picked any other way the unfiltered menu behaves, which is exactly how this
+    survived.
+    """
+    nine = get_settings().categories
+    assert "fgmi" not in nine and "pf" not in nine
+    board = static_board()
+    teams = list(get_settings().team_names)
+    cats = list(board.scored.categories)
+    gscores = board.scored.gscores
+    trap = next(s for s in STRATEGIES if s.name == "Punt FG%+FGMI")
+    assert trap not in active_menu(), "the trap must be filtered OUT at nine categories"
+
+    def contested_total(totals, strategy):
+        return sum(totals[cats.index(c)] for c in strategy.contested(cats))
+
+    chosen: list[int] = []
+    totals = np.zeros(len(cats))
+    for _ in range(4):
+        best, best_margin = None, -np.inf
+        for i in range(len(gscores)):
+            if i in chosen:
+                continue
+            t = totals + gscores[i]
+            margin = contested_total(t, trap) - max(
+                contested_total(t, s) for s in STRATEGIES if s is not trap
+            )
+            if margin > best_margin:
+                best, best_margin = i, margin
+        chosen.append(best)
+        totals = totals + gscores[best]
+
+    rest = [i for i in range(len(gscores)) if i not in set(chosen)]
+    rows = [
+        Purchase(event_id=n, person_id=board.pool.players[i].person_id,
+                 team=teams[0], price=1)
+        for n, i in enumerate(chosen)
+    ]
+    for team in teams[1:]:
+        for _ in range(4):
+            rows.append(Purchase(event_id=len(rows),
+                                 person_id=board.pool.players[rest.pop(0)].person_id,
+                                 team=team, price=1))
+    state = derive(tuple(rows))
+
+    # The construction works: the OLD default really does crown the unscored build here.
+    assert infer_opponent_strategy(
+        board, state, teams[0], menu=STRATEGIES
+    ) is trap, "fixture no longer provokes the bug -- rebuild it before deleting this test"
+
+    # The contract: whatever comes back concedes only categories the league scores.
+    for team in teams:
+        strategy = infer_opponent_strategy(board, state, team)
+        assert set(strategy.punts) <= set(nine), (
+            f"{team} was crowned {strategy.name}, which concedes "
+            f"{sorted(set(strategy.punts) - set(nine))} -- not scored in this league"
+        )
 
 
 def test_punt_pts_is_withdrawn_exactly_when_fgmi_is_scored():

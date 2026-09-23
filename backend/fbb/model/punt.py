@@ -128,11 +128,29 @@ class Strategy:
 #: NOT ADDED: `Punt REB`, which topped the table at BOTH nine and eleven categories. That
 #: makes it a property of this pool's rebounding depth, not a finding about any rule
 #: change, and a menu entry would dress up a pool artefact as a strategy.
+#:
+#: REMOVED 2026-09-23, and this is the record of it because the entries are gone from the
+#: tuple below: `Punt FG%` and `Punt AST`. `check_punt_menu.py --rotations 16 --weeks 4000`
+#: -- every seat in a sixteen-team league measured exactly once -- put them at **-0.0183,
+#: 95% CI [-0.0335, -0.0030]** and **-0.0296, 95% CI [-0.0441, -0.0151]** against the
+#: Balanced field at nine categories and seven roster spots. Both intervals lie ENTIRELY
+#: BELOW ZERO. They are not marginal entries, they are builds that lose to Balanced
+#: robustly across every draft position, and a menu is finite softmax mass.
+#:
+#: Three other entries fail the menu's own sd rule at that precision -- `Punt PTS`
+#: (+0.0169), `Punt TO` (+0.0087), `Punt FG%+AST` (-0.0015) -- and all three keep their
+#: places, because an interval straddling zero is not a conviction and section 19.12's
+#: rule cuts both ways. Only the two the evidence convicts were dropped, so the A/B has
+#: one thing in it.
+#:
+#: THE MEASUREMENT IS NINE-CATEGORY. Punting is roughly seven times stronger at eleven
+#: (see above), so these two are retired on evidence about the league as it is scored
+#: today, not shown to be bad in general. If the league re-adds PF and FGMI, re-measure
+#: them before reinstating and before assuming they stay out -- that is the same standing
+#: instruction the eleven-category entries above carry in the other direction.
 STRATEGIES: tuple[Strategy, ...] = (
     Strategy("Balanced", ()),
     Strategy("Punt FT%", ("ft_pct",)),
-    Strategy("Punt FG%", ("fg_pct",)),
-    Strategy("Punt AST", ("ast",)),
     Strategy("Punt 3PM", ("fg3m",)),
     Strategy("Punt TO", ("tov",)),
     # Coherent at nine, incoherent at eleven, and the difference is measured rather than
@@ -580,7 +598,7 @@ def _balanced_slope(p: np.ndarray, weights: np.ndarray, layout) -> float:
 # -- opponent build inference --------------------------------------------------
 
 def infer_opponent_strategy(
-    board, state: DraftState, team: str, *, menu: Sequence[Strategy] = STRATEGIES
+    board, state: DraftState, team: str, *, menu: Sequence[Strategy] | None = None
 ) -> Strategy:
     """Guess which build an opponent is drafting, from their REAL picks only.
 
@@ -590,6 +608,17 @@ def infer_opponent_strategy(
 
     Pricing opponents as Balanced forever is wrong late in a draft -- a team that has
     visibly conceded free throws will not bid like a team that has not.
+
+    `menu=None` means `active_menu()`, READ HERE AND NOT CAPTURED. It used to default to
+    the raw `STRATEGIES` superset, and that was a bug hiding behind sort stability. At
+    nine categories `Punt FG%+FGMI` concedes exactly what `Punt FG%` concedes, because
+    `contested()` cannot subtract a category the league does not score -- so the two tie
+    on every roster, `sorted` is stable, and the scored one always won. Deleting
+    `Punt FG%` from the menu (section 20.14) handed the tie to the eleven-category twin,
+    which then passed `fgmi` to `exclusion_masks` and raised. The duplicate pairs at nine
+    are (`Punt FG%`, `Punt FG%+FGMI`), (`Punt TO`, `Punt TO+PF`) and (`Balanced`,
+    `Punt PF`, `Punt FGMI`); filtering is what invariant 13 is about, and this call site
+    was skipping it.
     """
     index_by_id = board.scored.index_by_id()
     real = [
@@ -609,7 +638,7 @@ def infer_opponent_strategy(
 
     balanced_total = contested_total(BALANCED)
     ranked = sorted(
-        (s for s in menu if s.punts),
+        (s for s in (active_menu() if menu is None else menu) if s.punts),
         key=lambda s: -contested_total(s),
     )
     if not ranked:

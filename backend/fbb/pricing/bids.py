@@ -43,7 +43,7 @@ import numpy as np
 from ..league.state import DraftState
 from ..model.imputation import Projection, project_rosters
 from ..model.marginal import marginal_values
-from ..model.punt import BALANCED, STRATEGIES, Strategy, infer_opponent_strategy, slope_normalization
+from ..model.punt import BALANCED, Strategy, infer_opponent_strategy, slope_normalization
 from ..settings import get_settings
 
 
@@ -102,7 +102,7 @@ def opponent_bids(
     market_price: np.ndarray,
     *,
     projection: Projection | None = None,
-    menu: Sequence[Strategy] = STRATEGIES,
+    menu: Sequence[Strategy] | None = None,
 ) -> OpponentBids:
     """Price every team's willingness to pay for every candidate.
 
