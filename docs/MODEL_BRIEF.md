@@ -44,7 +44,8 @@ category round trip cost one settings edit. The 9 → 7 roster change cost one s
 plus 24 test assertions that had written the old league size down as a literal; the model
 itself needed no change, and those tests now read the number from settings so it cannot
 happen a third time. **What the edit does not do is re-measure** — §20.13 lists every number
-in this brief that was taken at nine spots, and the harness is the important one.
+in this brief that was taken at nine spots. The harness was the important one and it has now
+been re-run (§18): the engine's edge roughly halved, +0.1461 → +0.0790.
 
 ---
 
@@ -582,23 +583,37 @@ with the engine in the seat and one with a bot there; the difference is the meas
 player-weeks drawn from real game logs, donor weeks rescaled so expected production *is* the
 projection. This is what stops the engine being graded by its own assumptions.
 
-### Current result — N=200 paired, nine categories, **nine roster spots**, 2026-09-22
+### Current result — N=200 paired, nine categories, **seven roster spots**, 2026-09-23
 
-> **STALE.** Everything in this subsection was measured when the league rostered nine. It
-> now rosters seven, which moves replacement level, every price and the whole shape of the
-> board (§20.13). The harness has not been re-run. Treat the numbers below as the last
-> reading from a league that no longer exists, not as the engine's current standing.
+Re-measured after the roster shrank, which is what §20.13 said had to happen before any
+number here could be quoted. Two N=200 runs on the same 200 seeds, one on each side of
+§20.7's frontier fix; the column below is the fixed engine, which is what ships.
 
-| | eleven (previous) | **nine (current)** |
-|---|---:|---:|
-| resample delta | +0.0158 | **+0.1461** |
-| 95% CI | [+0.0015, +0.0301] | **[+0.1301, +0.1621]** |
-| parametric delta | +0.0136 | **+0.1649** |
-| beat own control | 56% | **92%** |
-| mean rank | 7.7/16 | **2.1/16** |
-| dead last | 5 of 200 | **0 of 200** |
-| spend | $200 (min $193) | $195 (min $152) |
-| legal starting five | 41% (control 68%) | **89%** (control 96%) |
+| | eleven | nine spots | **seven spots (current)** |
+|---|---:|---:|---:|
+| resample delta | +0.0158 | +0.1461 | **+0.0790** |
+| 95% CI | [+0.0015, +0.0301] | [+0.1301, +0.1621] | **[+0.0676, +0.0905]** |
+| parametric delta | +0.0136 | +0.1649 | **+0.0902** |
+| beat own control | 56% | 92% | **84%** |
+| mean rank | 7.7/16 | 2.1/16 | **3.4/16** |
+| dead last | 5 of 200 | 0 of 200 | **0 of 200** |
+| spend | $200 (min $193) | $195 (min $152) | **$198 (min $183)** |
+| legal starting five | 41% (control 68%) | 89% (control 96%) | **84%** (control 86%) |
+
+**THE EDGE ROUGHLY HALVED WHEN THE ROSTER SHRANK, and that is the headline.** +0.1461 was
+not wrong, it was a measurement of a different league — and §20.13 was right that quoting it
+was indefensible. Seven spots against sixteen teams leaves 112 rostered players instead of
+144, so the pool is shallower, the field's rosters are stronger relative to replacement, and
+there is less room for the engine's advantage to compound. Mean rank moves 2.1 → 3.4.
+
+**The engine is still decisively better than a price-taking bot**, on a 95% interval nowhere
+near zero, in 84% of paired trials, and it is never last.
+
+**Budget passivity (§20.1) did not survive the roster change either, and the fix is not why.**
+`corr(spend, delta)` is **−0.029** at seven spots measured on the UNFIXED engine, against
++0.210 at nine. It was already gone before §20.7's fix landed. Only 11 of 200 drafts spend
+under $190 and they return +0.0760 against +0.0798 for the rest — a gap of 0.004 where nine
+spots showed 0.057. §20.1 was a nine-spot phenomenon.
 
 **The engine is now decisively better than a price-taking bot.** It was *worse* than one at
 nine categories in phase 8 (−0.0381), and marginally better at eleven. The intervening work
@@ -618,11 +633,12 @@ will not buy stars" finding must be read against that 1.41, not against the boar
 
 - **The bots are a market, not adversaries.** Losing to them is a real finding; beating them
   is weaker evidence than it looks.
-- **Positional legality is not scored.** The engine fields a legal five in 89% of drafts
-  against the control's 96%, and the illegal rosters score slightly *better* (+0.1560, n=22,
-  against +0.1448, n=178). So a sliver of the delta is still paid in a currency the harness
-  does not collect — 1.08× over 11% of drafts, where at eleven categories it was 4.4× over
-  59% of them.
+- **Positional legality is not scored.** At seven spots the engine fields a legal five in
+  **84%** of drafts against the control's 86% — the gap has nearly closed, but both sides got
+  worse, which is §20.12's 18.8% arriving in the harness. At nine spots the figures were 89%
+  against 96%, and the illegal rosters scored slightly *better* (+0.1560, n=22, against
+  +0.1448, n=178), so a sliver of the delta is still paid in a currency the harness does not
+  collect.
 - Players are resampled independently, so a league-wide light-schedule week is not
   reproduced.
 - **SEM is ~0.008**, so any change worth less than ~0.02 of win rate is not detectable at
@@ -904,11 +920,14 @@ defect, in the same class as §19.7.
 
 ## 20. What is still known to be wrong
 
-**20.1 — Budget passivity is faintly back.** *Status 2026-09-22: the cause §20.15
-identified is fixed (§20.7), and the symptom is unmeasured — every number in this entry was
-taken at nine roster spots under the unseeded frontier. It is kept unedited because it is
-the record the fix was aimed at, and because a cause being closed is not the same thing as
-a symptom being gone. The harness re-run is what settles it; see §20.13.*
+**20.1 — GONE AT SEVEN SPOTS, and the fix is not why.** *Re-measured 2026-09-23 on the
+UNFIXED engine at seven roster spots: `corr(spend, delta)` = **−0.029**, against the +0.210
+below. Only 11 of 200 drafts spend under $190, returning +0.0760 against +0.0798 for the
+rest — a gap of 0.004 where nine spots showed 0.057. The symptom did not survive the roster
+change, and it was already absent before §20.7's fix landed, so the fix cannot be credited
+with it. Everything below is kept unedited as the nine-spot record, because it is what the
+fix was aimed at and because §20.15's causal chain was built on it. The honest reading is
+that §20.1 was a nine-spot phenomenon and §20.7 was a real defect found while chasing it.*
 
 `corr(spend, delta)` moved from −0.088 at
 eleven categories to **+0.210** at nine, on $195 mean spend with a $152 minimum. The 19
@@ -1052,6 +1071,47 @@ The cost is **+52% in the WTP layer** at pick 0 — 4.09s to 6.22s per refresh �
 ten more options per family. That is the number to watch if `GRID_POINTS` is ever raised,
 because the two multiply: at 33 points the same state goes 15.4s to 22.7s.
 
+**THE A/B: IT IS DELTA-NEUTRAL, ON A TIGHT INTERVAL.** Two N=200 runs on the same 200 seeds,
+one on each side of the fix, differenced seed by seed:
+
+| | resample |
+|---|---|
+| unfixed minus fixed, engine seat | **+0.0006**, SEM 0.0026, 95% CI [−0.0045, +0.0056] |
+| unfixed minus fixed, control seat | +0.0000 (identical, as it must be — bots never call `wtp.py`) |
+| drafts where the two arms bought the same roster | 123 of 200 |
+
+So the fix **changed the roster in 77 of 200 drafts and changed the outcome in none the
+harness can resolve.** The paired SEM is 0.0026 against 0.0059 for either arm alone, so this
+is a sharp null rather than an underpowered one: any effect is smaller than ±0.005.
+
+Two things did move, both small. The engine's worst underspend goes **$147 → $183** and the
+count of drafts finishing under $180 goes 2 → 0, which is §20.1's symptom in the tail rather
+than in the correlation — on n=2, so suggestive at most. And mean spend goes $197 → $198.
+
+**The case for keeping it is therefore soundness, not win rate**, and it should be read that
+way. A maximum that loses to a point inside its own feasible set is a defect whatever the
+scoreboard says; §21's invariants are all bugs that already happened rather than effects that
+were measured. The board also prices 3 more of 112 rows above zero at the shipped league
+shape, and prices a *majority* of the board above zero at several others — see the ablation
+below, which is the part that matters if `teams` is ever edited.
+
+**WHICH HALF OF THE SEEDING EARNS ITS COST.** The two families do different jobs at different
+league shapes, and neither is redundant. Pick 0, collapse rate and median walk-away:
+
+| league | off (pre-fix) | projected roster only | walk-down only | both (shipped) |
+|---|---|---|---|---|
+| 9 teams | 96.9%, $0.00 | **16.9%, $39.06** | 83.1%, $0.00 | 12.3%, $40.00 |
+| 16 teams | 8.9%, $41.82 | 8.9%, $41.82 | **6.2%, $41.82** | 6.2%, $41.82 |
+| 20 teams | 38.0%, $7.71 | **32.4%, $17.97** | 38.0%, $7.71 | 32.4%, $17.97 |
+| seconds @ 16 | 2.73 | 2.69 | 3.91 | 3.96 |
+
+The projected-roster seed is **free** — one extra option — and it is the entire rescue at the
+catastrophic shapes, where the board was returning a $0.00 median walk-away on 97% of rows.
+The walk-down family costs **all** of the +45% and helps only at sixteen teams. So if refresh
+latency ever becomes the binding constraint, **the walk-down family is the part to cut**, and
+cutting it costs 3 rows of 112 at the shipped shape and nothing else. It is kept because
+sixteen teams is the shipped shape and those 3 rows are the only benefit there.
+
 **What did NOT close, and it is the new sharpest lead: twenty teams.** The gap is zero and
 the collapse is still 32.4%, 43 of 46 of it in the `slot-cost` bucket — the suspect one.
 A zero gap says the frontier is no longer losing to §9; it does not say the frontier is
@@ -1178,8 +1238,12 @@ Balanced objective rather than the blended one. That strengthens §20.7 rather t
 it: the defect is that greedy construction is unreliable, and which objective exposes it is
 incidental.
 
-**The harness has not been re-run at seven spots.** Until it is, +0.1461 is a number about a
-league that no longer exists.
+**RESOLVED 2026-09-23. The harness has been re-run at seven spots**, twice — once on each
+side of §20.7's fix, 200 paired trials each on the same seeds. The shipped engine returns
+**+0.0790 resample, 95% CI [+0.0676, +0.0905]**, mean rank 3.4/16. So +0.1461 was indeed a
+number about a league that no longer exists, and the real figure is roughly **half** of it.
+§18 now carries the seven-spot column and the STALE banner is gone. The fix itself is
+delta-neutral on a paired interval of ±0.005; see §20.7.
 
 **20.14 — The punt menu needs re-curating at seven spots.** `check_punt_menu.py` re-measured:
 
