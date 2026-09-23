@@ -1128,6 +1128,49 @@ fourth at seven says it was a property of the pool *and* the roster size. That s
 keeping it off the menu, and it is the first evidence on that question that did not come
 from a nine-man league.
 
+**20.15 — `teams` is a pure config change, and sweeping it turned §20.7 into the single
+explanation for §20.1.** Nothing in the model is fitted to league structure — the FITTED
+constants come from NBA game logs — so changing the number of teams needs no re-fit. Swept
+from 6 to 30, even and odd, the board builds, the auction completes with every lot sold, and
+all four structural invariants hold exactly at every count: fit delta 0 at pick 0, inflation
+0%, complementarity to 1e-12 over all `N(N-1)` ordered pairs, and all teams bitwise
+identical at pick 0. Replacement lands on `teams × roster_spots` every time. Runtime grows
+gently (1.6s at 6 teams to 4.6s at 24).
+
+**The WTP layer is a different story, and it is not about team count.** Collapse at pick 0
+swings from 6.4% to 96.9% across the sweep, non-monotonically — and it tracks §20.7's
+baseline gap almost exactly:
+
+| teams | blended gap | collapse | of which `slot-cost` |
+|---:|---:|---:|---|
+| 6 | −0.10276 | 93.3% | 36 of 42 |
+| 9 | −0.14659 | 96.9% | 57 of 63 |
+| 12 | −0.03744 | 25.9% | 14 of 22 |
+| 16 | +0.07249 | 8.9% | 6 of 10 |
+| 20 | −0.09093 | 38.0% | 51 of 54 |
+| 24 | +0.07531 | 6.4% | 1 of 11 |
+
+**r = −0.883.** Where the frontier loses to §9's imputation the board collapses, and the
+collapse lands almost entirely in the *suspect* bucket rather than the correct one — at 9
+teams, 57 of 63 collapsed curves are players who **do** out-value the weakest projected body
+and still cannot be built around. Where the frontier wins, collapse is small and mostly
+`inert`, which is the model being right.
+
+This supersedes the two-mechanism framing in §22.1. §20.8's grid effect is real but second
+order; **§20.7 is the mechanism**, and §20.1, §20.9 and the collapse rate are all readouts of
+it. It also explains why §20.9's mid-draft state was grid-insensitive: the grid was never
+what was wrong there.
+
+The practical consequence for the operator is small and worth stating plainly: **editing
+`teams` in the League Settings tab is free.** The test suite reads its own settings path, so
+only changing the shipped *default* in `settings.py` would touch tests. Resizing preserves
+custom team names, appends generic ones when growing, truncates from the end when shrinking,
+and **refuses** rather than silently dropping your seat if `my_team` would fall off the end.
+
+One thing does degrade with team count, and it is the §20.12 problem again: completed bot
+rosters are legal 6/6 at six teams and 18/24 at twenty-four. More teams means a thinner pool
+means position minimums are harder to cover.
+
 ---
 
 ## 21. Invariants a redesign must not break
@@ -1167,15 +1210,20 @@ pass.
 Ranked by what is at stake. "The current design is right" is an acceptable answer to each,
 and §19 should be read first — most of the obvious alternatives already have measurements.
 
-1. **Budget passivity (§20.1) is the open problem**, and it now has two measured mechanisms
-   under it rather than one open question. §20.7: the frontier loses to §9's imputation at
-   5 of 6 measured states, so every WTP curve carries a negative offset. §20.8:
-   `GRID_POINTS = 9` starves that same frontier of options and roughly halves the median
-   pick-0 walk-away. Neither is fixed, and the collapse rate they were blamed for turns out
-   to be **77% correct** at pick 0 (§20.1). So the useful second opinion has moved from the
-   diagnosis to the two fixes: is seeding the option set with the imputation roster sound,
-   and should option-generation budgets be decoupled from the price grid? Note that "just
-   bid more" remains not free — the room already overpays for stars by 1.41× early.
+1. **Budget passivity (§20.1) now has one mechanism, not an open question.** §20.7 — the
+   frontier losing to §9's imputation, so every WTP curve carries a negative offset — is
+   it. The team-count sweep in §20.15 is what settles this: across 6 to 24 teams the
+   baseline gap and the collapse rate correlate at **r = −0.883**, and where the gap is
+   negative the collapse lands almost entirely in the *suspect* bucket rather than the
+   correct one. §20.1, §20.9 and the collapse rate are all readouts of §20.7. §20.8's grid
+   effect is real but second order.
+   So the useful second opinion is now on one fix: **is seeding the frontier's option set
+   with §9's imputation roster sound?** `wtp.py` already argues that adding fixed-cost
+   options can only raise the frontier and leaves the nested feasible set intact, which
+   would make `frontier >= imputation` true by construction. If that is right this is a
+   small change with a large blast radius, and it should be measured before anything else
+   on this list. Note that "just bid more" remains not free — the room already overpays for
+   stars by 1.41× early.
 
 2. **The linear aggregate as the static seed (§20.2, §19.10).** It over-charges extreme
    single-category weakness, and completing a roster by it buys almost nothing over a
