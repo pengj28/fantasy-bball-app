@@ -1354,11 +1354,43 @@ too strong. A zero gap means the frontier no longer loses to §9's imputation; i
 mean the frontier has found the maximum. The full before/after table is at the end of
 §20.7.
 
-The practical consequence for the operator is small and worth stating plainly: **editing
-`teams` in the League Settings tab is free.** The test suite reads its own settings path, so
-only changing the shipped *default* in `settings.py` would touch tests. Resizing preserves
+The practical consequence for the operator, **corrected 2026-09-23**: editing `teams` in the
+League Settings tab is free *for the static board* and **not** for the max-bid column. The
+original wording here said simply "editing `teams` is free", which the sweep below does not
+support once the WTP layer is included. The edit mechanics are sound — resizing preserves
 custom team names, appends generic ones when growing, truncates from the end when shrinking,
-and **refuses** rather than silently dropping your seat if `my_team` would fall off the end.
+and **refuses** rather than silently dropping your seat if `my_team` would fall off the end
+— and the test suite reads its own settings path, so only changing the shipped *default* in
+`settings.py` would touch tests.
+
+Re-swept 4 to 30 teams against the seeded frontier (§20.7), the split is clean:
+
+| teams | 4 | 6 | 8 | 9 | 11 | 12 | 16 | 20 | 24 | 30 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| replacement rank | 30 | 45 | 56 | 65 | 79 | 85 | 112 | 142 | 171 | 210 |
+| `teams × roster_spots` | 28 | 42 | 56 | 63 | 77 | 84 | 112 | 140 | 168 | 210 |
+| **WTP collapse at pick 0** | 20.0% | 24.4% | 17.9% | 12.3% | **43.0%** | 1.2% | 6.2% | **32.4%** | 6.4% | **40.5%** |
+| **median walk-away** | $47.63 | $15.24 | $16.29 | $40.00 | $27.63 | $46.38 | $41.82 | $17.97 | $60.71 | $9.98 |
+| seconds to build | 1.5 | 1.6 | 2.1 | 2.4 | 2.8 | 3.2 | 4.5 | 5.9 | 7.3 | 9.7 |
+
+Exact at **every** count in that sweep, and therefore left out of the table rather than
+repeated across it: fit delta at pick 0 is `0.00e+00`, inflation at pick 0 is `0.000`, all
+teams hold a bitwise-identical projected roster at pick 0, and the auction sells every one
+of `teams × roster_spots` lots.
+
+So the **ranking and the dollar values are invariant** and the **max bid is not**: collapse
+swings non-monotonically from 1.2% to 43.0%, and the median walk-away from $9.98 to $60.71,
+with no pattern in team count. Sixteen is one of the good shapes. §20.7's fix moved several
+of these enormously — nine teams was 96.9% collapse on a $0.00 median before it — but it did
+not make the layer invariant, and that is §20.8's question, not this entry's.
+
+**One further hazard, and it is the only one that can cost recorded state: do not resize
+mid-draft.** `update_settings` accepts the edit; `derive()` then raises `DraftError: purchase
+N belongs to unknown team` on every subsequent read, because the picks reference seats that
+no longer exist. The refusal is at state-read time rather than edit time, so the app appears
+to accept the change and breaks afterwards. It is recoverable — set `teams` back and every
+pick is still attached — but the custom names on the truncated seats are regenerated as
+`Team N` and are not restored by the round trip.
 
 One thing does degrade with team count, and it is the §20.12 problem again: completed bot
 rosters are legal 6/6 at six teams and 18/24 at twenty-four. More teams means a thinner pool
