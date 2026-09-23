@@ -97,8 +97,13 @@ def baseline_gap(board, state, team, live, *, blended):
         layout.totals(live.projection.teams[team].lineup)[None, :]
     )[0])
 
+    # OPTION_POINTS, not the price grid. These budgets are handed to the two generators
+    # purely to manufacture rosters, which is the job section 20.8 separated out of
+    # `GRID_POINTS`; the price resolution of the curve has nothing to do with how big an
+    # option set the frontier maximises over, and since the shipped price grid became
+    # dollar-resolved the two numbers are no longer even the same order of magnitude.
     grid = float(me.budget_remaining) - np.linspace(
-        0.0, float(me.max_bid), wtp.GRID_POINTS
+        0.0, float(me.max_bid), wtp.OPTION_POINTS
     )
     pool = available_pool(board, state)
     # Mirror `wtp.py`'s option set exactly, seeds included. An instrument that measured a

@@ -507,7 +507,9 @@ This is displayed as its own column. It is **not** a cap on your own valuation �
 
 ## 15. The willingness-to-pay curve and the max bid
 
-For each candidate, the model sweeps price over a grid and computes
+For each candidate, the model sweeps price over a grid — **one sample per whole dollar of
+the feasibility cap**, because that is the resolution a bid is denominated in (§20.8) — and
+computes
 
 ```
 wtp(P) = P(win | roster + candidate, budget − P) − P(win | roster, budget)
@@ -749,6 +751,11 @@ tail probability, which is the same defect as §20.2 arriving from another direc
 **19.11 — Fixing the WTP curve by tuning `GRID_POINTS`.**
 *Result:* rejected. The grid was never the problem; the continuation value was incoherent.
 Raising resolution would have made a wrong function smoother.
+*Still correct, and superseded on a question it was not asked (§20.8, 2026-09-23).* That
+verdict was about a knob that then did two jobs, in an architecture where the frontier was
+wrong. The frontier is now coherent, and the knob has been split. Neither half is "tuned":
+price resolution is now derived from the dollar, and option supply is measured and
+deliberately left at 9.
 
 **19.12 — Tuning the GUESS constants.**
 *Method:* full sweep at N=10 per configuration, plus a later second attempt.
@@ -1121,38 +1128,110 @@ entry is therefore "greedy option supply is still thin at some league shapes", w
 **§20.8's** question — option supply into a maximisation — arriving from the direction
 §20.15 thought it had ruled out as second order.
 
-**20.8 — `GRID_POINTS = 9` understates walk-away prices, and §19.11 does not cover this.**
-*Status 2026-09-22: the table below is a nine-spot, unseeded-frontier measurement and is
-stale twice over (§20.13, §20.7). Re-measured at seven spots and sixteen teams against the
-fixed frontier, pick 0: grid 9 gives 6.2% collapse and a $41.82 median; grid 33 gives 3.6%
-and $45.27. So the effect survives the fix — a finer grid still buys both a lower collapse
-rate and a higher median — and it is now the **leading** explanation rather than the second
-order one, because the offset that confounded it is gone. See §22.1.*
-The grid is not only the price resolution of the WTP curve: `wtp.py` derives the
-option-generation budgets from it (`budgets = budget_remaining - prices`), so it also sets
-how many continuation rosters exist to maximise over. Fewer options can only lower a
-maximum. Measured at pick 0 by `check_dollar_value.py --grid-sweep`:
+**20.8 — RESOLVED 2026-09-23. It was two effects wearing one knob, and separating them
+found a bigger defect than the one being looked for.** `GRID_POINTS` set the price
+resolution of the WTP curve *and*, through `budgets = budget_remaining - prices`, the
+budget levels the continuation generators ran at. §22.1 named decoupling them as the
+change to measure next. `wtp.py` now takes `grid_points` and `option_points` separately,
+and the two halves turn out to have nothing in common: one is free and has no direction,
+the other is expensive and only ever points up. The old coupled sweep was their sum, which
+is why it came out non-monotone and could not attribute itself.
 
-| GRID_POINTS | collapsed | median bid | mean bid | seconds |
+**PRICE RESOLUTION IS FREE, AND THE SHIPPED NINE POINTS WERE BADLY WRONG PER ROW.** Held at
+nine generation levels and swept alone, at pick 0, sixteen teams, seven spots:
+
+| price samples | collapsed | median bid | mean bid | seconds |
 |---:|---:|---:|---:|---:|
-| **9 (shipped)** | 33.1% | **$9.96** | $13.83 | 3.6 |
-| 33 | 33.1% | $6.72 | $12.79 | 13.7 |
-| 65 | 26.9% | $15.23 | $16.92 | 25.2 |
-| 129 | 26.9% | $16.65 | $17.30 | 60.1 |
+| **9 (was shipped)** | 6.2% | $41.82 | $45.88 | 4.02 |
+| 17 | 6.2% | $37.84 | $45.00 | 4.02 |
+| 33 | 6.2% | $43.17 | $46.80 | 4.02 |
+| 65 | 6.2% | $42.80 | $47.19 | 4.05 |
+| 129 | 6.2% | $42.62 | $47.05 | 4.05 |
+| 257 | 6.2% | $42.53 | $46.84 | 4.07 |
 
-The median walk-away at the shipped setting is about **40% below** where the curve settles,
-and the curve has not converged by 33 points. The effect is concentrated where the option
-space is largest — at 5 picks and $14 left it is worth 2%, at pick 0 it is worth 67% of the
-median bid. It is **not monotone** in the grid (33 sits below 9), because the grid moves the
-price sample points and hence the interpolated crossing as well as the option supply; only
-the trend from 9 to 129 is clean.
+**Collapse is exactly invariant, and structurally so**: a curve collapses when `raw[:, 0]`
+is at or below zero, `prices[0]` is $0 at every resolution, so the collapse rate cannot
+depend on this knob at all. The median wanders $37.84 to $43.17 with no direction and
+settles by 65. And the whole column costs $0.05 of wall clock, because price samples only
+add a masked max per candidate — they generate nothing.
 
-§19.11 rejected tuning `GRID_POINTS` when the continuation value was incoherent, on the
-grounds that a finer grid would only smooth a wrong function. That was the right call in
-that architecture and it does not settle this one: the mechanism here is option supply into
-a maximisation, not resolution. The cost is real — 3.6s to 25s per refresh at pick 0 — so
-decoupling the option-generation budgets from the price grid is the change worth measuring,
-not raising both together.
+That table is also the reason this sat undiagnosed. **The board-level summary was fine the
+whole time and the individual rows were not.** Against a 1025-sample reference, same option
+set:
+
+| price samples | mean abs error | worst row | rows off > $1 | rows off > $5 |
+|---:|---:|---:|---:|---:|
+| **9** | **$5.33** | **$21.34** | **90 of 112** | **54 of 112** |
+| 17 | $3.08 | $9.73 | 79 | 24 |
+| 33 | $1.69 | $5.65 | 62 | 4 |
+| 65 | $0.84 | $2.65 | 40 | 0 |
+| 129 | $0.52 | $1.33 | 13 | 0 |
+| 257 | $0.20 | $0.57 | 0 | 0 |
+
+Josh Giddey read $49.52 against $70.86. Jayson Tatum $73.07 against $93.97. **Paul George
+read $21.44 against $1.87** — the board inviting a bid of twenty-one dollars on a player
+worth two. The errors are two-sided, so they cancel almost perfectly in the median, and the
+collapse/median/mean table above shows a $0.71 discrepancy while half the board is wrong by
+more than five dollars. An instrument reporting only aggregates could not have found this,
+and the previous entry here reported only aggregates.
+
+The mechanism is not subtle once stated. Nine samples across a ~$194 cap bracket the
+crossing to about $24, and `zero_crossing` then draws a **straight line** across that
+bracket. The frontier is not a line across $24 of price; it is a staircase that only moves
+when another option becomes affordable, and this entry's own earlier measurement found
+$30-wide plateaus in `V(b)`. Interpolating a staircase across a quarter of its plateau
+width is the error above.
+
+**FIXED, and the fix is a statement about the auction rather than a tuned number.** The
+default is now `DOLLAR_RESOLVED`: one price sample per whole dollar of the feasibility cap,
+computed from the cap at call time rather than from a constant, so it follows `budget` and
+`roster_spots` without capturing either and shrinks by itself as the cap falls late in a
+draft. Bids are whole dollars — `sim/seats.py` casts with `int()` and no auctioneer takes
+cents — so there is nothing finer worth resolving and no interpolation error a bidder could
+act on. At pick 0 that is 195 samples and 4.17s against 4.02s.
+
+This is **not** the thing §19.12 forbids. That rule is against tuning a knob to a
+win-rate sample whose interval straddles zero. This is a discretisation error measured
+directly against a converged reference, deterministic, and repaired by sampling at the
+resolution the answer is denominated in. It is kept on the same grounds §20.7 was: a board
+that prints $21.44 where its own model says $1.87 is wrong whatever the scoreboard says.
+**The delta is unmeasured** — it moves 54 rows by more than $5, so it certainly changes
+drafts, and the A/B is the next harness run.
+
+**OPTION SUPPLY IS THE EXPENSIVE ONE, IT IS REAL, AND IT DOES NOT CLOSE TWENTY TEAMS.**
+Swept alone with the price grid held at nine, pick 0. `options` is `len(standin_pool)`, the
+number of distinct players appearing in any generated completion:
+
+| teams | knob | 9 | 17 | 33 | 65 | 129 |
+|---|---|---:|---:|---:|---:|---:|
+| **16** | collapsed | 6.2% | 5.4% | 3.6% | 3.6% | 3.6% |
+| | median bid | $41.82 | $42.52 | $42.52 | $48.17 | $48.17 |
+| | options / secs | 87 / 4.0 | 98 / 7.7 | 103 / 14.8 | 105 / 26.7 | 106 / 62.9 |
+| **20** | collapsed | 32.4% | 32.4% | 32.4% | 26.1% | — |
+| | median bid | $17.97 | $17.97 | $17.97 | $20.19 | — |
+| **11** | collapsed | 43.0% | 39.2% | 39.2% | 39.2% | — |
+| | median bid | $27.63 | $29.41 | $29.41 | $29.41 | — |
+| **30** | collapsed | 40.5% | 40.5% | 40.5% | 30.5% | — |
+| | median bid | $9.98 | $24.53 | $24.69 | $24.72 | — |
+
+Every column moves the right way and the cost is linear in the knob — 4.0s to 62.9s at
+sixteen teams for a knob that buys 19 extra players' worth of option supply. Thirty teams
+is where it is worth most: the median walk-away goes **$9.98 to $24.53 for one doubling**,
+which is the shape §20.15 flagged as having the most obviously broken median.
+
+**Twenty teams is the answer §22.1 wanted and did not get.** That cell holds 32.4% collapse
+flat across 9, 17 and 33 generation levels and only reaches 26.1% at 65, by which point a
+refresh costs 56 seconds. So option supply is a genuine mechanism and it is **not** the
+explanation for twenty teams; the suspect §22.1 named is confirmed as real and convicted of
+something smaller than it was charged with. Whatever holds that cell at a third of its rows
+collapsed on a baseline gap of exactly zero is still unidentified.
+
+**NOT SHIPPED.** `OPTION_POINTS` stays at 9. Raising it to 33 costs +270% on a board refresh
+for a 2.6-point collapse improvement at the shipped shape, and shipping it in the same
+window as the dollar-resolved price grid would make both unattributable — the rule §20.14
+was held to. The knob exists, it is named, and it is measured; raising it is a decision
+with a stopwatch attached, and the honest order is to A/B the free change first.
+
 
 **20.9 — EXPLAINED, and it was §20.7. A mid-draft state with 54% collapse and a $0 median
 walk-away**, unchanged at every grid resolution from 9 to 129 (seed 1, one pick in, $134
@@ -1396,6 +1475,60 @@ One thing does degrade with team count, and it is the §20.12 problem again: com
 rosters are legal 6/6 at six teams and 18/24 at twenty-four. More teams means a thinner pool
 means position minimums are harder to cover.
 
+**20.16 — `CompletionOption.budget` is a generation artefact, and one code path spends it
+like money.** Found 2026-09-23 by the monotonicity assertion added with §20.8's decoupling,
+which is the only reason it is here: the check was written to confirm something obvious and
+it failed.
+
+The claim it tests is the one `wtp.py` has rested on since phase 12's S3 and the one that
+justified §20.7's seeds — *adding options can only raise the frontier*. The generation
+ladders nest exactly (9, 17, 33, 65 and 129 samples are 8, 16, 32, 64 and 128 intervals, and
+the coarse budget levels are present **bitwise** in the fine ones), and the generated roster
+sets nest with them: verified 18 → 34 → 62 → 105 → 152 distinct shared completions at
+sixteen teams with **zero** rosters lost at any step. So the maximum should not have been
+able to fall anywhere. It fell at 3 points of 1008 between 65 and 129.
+
+All three are on the collision path, and the mechanism is one line —
+`imputation.py`'s `replacements_for_completion`:
+
+```python
+budget_left = option.budget - spent      # the level it was GENERATED at
+```
+
+`option.budget` records which budget level happened to produce that roster. Every other
+consumer uses `option.cost`, the real frozen-price cost, which is intrinsic to the roster.
+This path uses `budget` as spending money for choosing the final body when the candidate is
+already one of the stand-ins. `completion_options` iterates budgets ascending and
+first-wins, so a roster is stamped with the **lowest** level that generates it — and a finer
+ladder can find a lower one. Measured: 7 of 18 shared completions carry a different
+`option.budget` at 129 levels than at 9, and **every one of them is lower**. A lower stamp
+means less money for the replacement body, a worse body, and a lower score for a roster that
+is otherwise identical.
+
+**Severity: real, narrow, and currently two cents.** The falls are $0.013, $0.005 and
+$0.003 in objective units, all at curve points **already below zero**, so they cannot create
+a crossing. One walk-away price moved: Neemias Queta, $48.76 → $48.74. Nothing else on the
+board changed, and 14 bids rose in the same step.
+
+**Why it does not touch §20.7.** `merge_options` is first-wins and the seeds are passed
+second, so `imputation_seeds` can never displace a `completion_options` roster or restamp
+its budget. The seeds add rosters and change no existing one. The feasible-set argument
+holds for that change specifically; what §20.8's sweep broke is the *general* claim that any
+enlargement of the option set is safe.
+
+**NOT FIXED, and the fix is not obvious enough to do quietly.** The tempting one-liner is
+`option.cost - spent`, which is intrinsic and ladder-independent — but it evaluates to
+exactly `price[candidate]`, i.e. "the swap may spend precisely the stand-in's market price
+and no more". That is a coherent rule and it is a *different* rule from today's, strictly
+tighter at most states, so it would lower some rosters and is a model change rather than a
+repair. The alternative — stamp each roster with the highest generating level — is still
+ladder-dependent and merely fails in the other direction. This wants deciding on the
+argument, not patched to make an assertion pass, and at two cents it is not urgent. What is
+recorded here is that the invariant has a known hole and where.
+
+The assertion itself is kept: `check_dollar_value.py --option-sweep` prints
+`frontier monotone in option supply: YES/NO` and is the instrument that found this.
+
 ---
 
 ## 21. Invariants a redesign must not break
@@ -1422,6 +1555,9 @@ pass.
     maximum makes monotonicity true by construction, so this check passes necessarily and
     has never been able to fail. It is a regression guard against someone replacing the
     frontier, not evidence that the frontier is good.
+    The neighbouring claim — *monotone in the SIZE OF THE OPTION SET* — is the one that can
+    fail, and does: see §20.16. It is not in this list because it is not currently true.
+    `check_dollar_value.py --option-sweep` is where it is checked.
 12. The default category set is the **nine the league scores**, not the validation universe;
     re-adding categories is one settings edit and moves the threshold with it.
 13. **No two builds in the active menu concede the same set** (the generalised
@@ -1444,11 +1580,14 @@ and §19 should be read first — most of the obvious alternatives already have 
    What it did not fix is **twenty teams: 32.4% collapse on a gap of exactly zero, 43 of 46
    in the suspect bucket.** That combination is the useful question now, because it cannot
    be the offset and it was not the grid (§20.9 was grid-insensitive for the same reason).
-   The live suspect is §20.8's: `wtp.py` derives its option-generation budgets from
-   `GRID_POINTS`, so nine price samples also means nine generated continuations per family,
-   and a maximum over too few options is low wherever the option space is largest.
-   **Decoupling option supply from price resolution is the change to measure next**, and it
-   is now a cleaner experiment than it was, because the offset that confounded it is gone.
+   §20.8's suspect has since been measured and is **not** the answer. Option supply is now
+   its own knob and sweeping it alone leaves twenty teams at 32.4% collapse flat across 9,
+   17 and 33 generation levels, reaching 26.1% only at 65 — at 56 seconds a refresh. It
+   moves other shapes a lot (thirty teams: a $9.98 median to $24.53 for one doubling), so
+   the mechanism is real; it simply does not explain this cell. **That leaves twenty teams
+   genuinely unexplained**, which is the most useful thing a second opinion could take a
+   view on, and it should be taken with §20.16 in hand — the same sweep proved the
+   "adding options can only raise the frontier" argument has a hole in it.
    Note that "just bid more" remains not free — the room already overpays for stars by
    1.41× early.
 

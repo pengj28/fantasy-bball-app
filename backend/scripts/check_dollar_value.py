@@ -46,10 +46,11 @@ from backend.fbb.league.state import derive
 from backend.fbb.model.imputation import (
     available_pool, completion_objective, completion_options, top_contributors,
 )
+from backend.fbb.pricing import wtp
 from backend.fbb.pricing.board import static_board
 from backend.fbb.pricing.live import live_board
 from backend.fbb.pricing.wtp import max_bids, willingness_to_pay
-from backend.fbb.settings import get_settings
+from backend.fbb.settings import get_settings, settings_path
 from backend.fbb.sim.auction import run_auction
 
 
@@ -169,19 +170,34 @@ def report(board, state, team, *, blended, step, verbose):
               f"no dead money at this state.")
 
 
-def grid_sweep(board, state, team, grids):
-    """How much of the walk-away price is an artefact of how coarsely V(b) is sampled?
+def grid_sweep(board, state, team, pairs, *, monotone_in_options=False):
+    """Sweep the two knobs that used to be one, and report what each of them does.
 
-    `GRID_POINTS` is not only the price resolution of the WTP curve. `wtp.py` derives the
-    option-generation budgets from the same grid -- `budgets = budget_remaining - prices`
-    -- so the grid also sets HOW MANY continuation rosters get generated. The frontier is
-    a maximum over that set, and a maximum over fewer options can only be lower. So the
-    grid is not a neutral resolution knob on this curve; it is a knob with a direction.
+    `GRID_POINTS` was never only the price resolution of the WTP curve. `wtp.py` derived
+    the option-generation budgets from the same grid -- `budgets = budget_remaining -
+    prices` -- so one number also set HOW MANY continuation rosters got generated. Those
+    two effects have opposite characters, which is why section 20.8's sweep came out
+    non-monotone and could not attribute itself:
+
+      * PRICE RESOLUTION moves the interpolated crossing, in either direction. Sampling a
+        fixed curve more finely does not make the curve higher; it relocates where the
+        straight line between two samples is judged to hit zero. There is no reason for
+        that to have a sign, and nine samples across a ~$194 cap bracket the crossing to
+        about $24, so there is every reason for it to be noisy.
+      * OPTION SUPPLY moves the frontier itself, and only upward. The generators are
+        deterministic per budget level and dedupe on roster identity, so the option set at
+        a finer ladder is a SUPERSET of the set at a coarser one whenever the ladders nest
+        -- 9, 17, 33, 65, 129 all do, being 8, 16, 32, 64, 128 intervals. A maximum over a
+        superset cannot fall.
+
+    `monotone_in_options` asserts the second bullet instead of trusting it. It only makes
+    sense when the price grid is held fixed, because otherwise the rows are curves sampled
+    at different places and are not comparable pointwise.
 
     Section 19.11 rejected tuning `GRID_POINTS`, correctly, when the continuation value
     was incoherent and a finer grid would only have made a wrong function smoother. That
-    was a different architecture. The frontier is now coherent, and the question this
-    sweep asks is a different one: whether nine samples resolve it.
+    was a different architecture, and it is also a different knob from the one the bullets
+    above say has a direction.
     """
     live = live_board(board, state, team=team)
     candidates = live.curves.candidates
@@ -194,18 +210,36 @@ def grid_sweep(board, state, team, grids):
 
     print(f"\n  {len(me.purchases)} picks in, ${me.budget_remaining} left, "
           f"{me.unfilled} slots, {len(candidates)} rows priced")
-    print(f"  {'grid':>5} {'collapsed':>10} {'median bid':>11} {'mean bid':>10} "
-          f"{'secs':>7}")
-    for g in grids:
+    print(f"  {'price':>5} {'option':>6} {'collapsed':>10} {'median bid':>11} "
+          f"{'mean bid':>10} {'options':>8} {'secs':>7}")
+    previous = None
+    violations = 0
+    for grid_points, option_points in pairs:
         start = time.perf_counter()
         curves = willingness_to_pay(
             board, state, team, candidates, excluded=punts, blend=blend,
-            projection=live.projection, grid_points=g,
+            projection=live.projection, grid_points=grid_points,
+            option_points=option_points,
         )
         elapsed = time.perf_counter() - start
         bids = max_bids(curves)
-        print(f"  {g:>5} {100.0 * (curves.crossing <= 0).mean():>9.1f}% "
-              f"{np.median(bids):>11.2f} {bids.mean():>10.2f} {elapsed:>7.2f}")
+        # `standin_pool` is every player appearing in any generated option, which is the
+        # closest thing to "how much option supply did that buy" the curves carry out.
+        print(f"  {'$1' if grid_points is None else grid_points:>5} {option_points:>6} "
+              f"{100.0 * (curves.crossing <= 0).mean():>9.1f}% "
+              f"{np.median(bids):>11.2f} {bids.mean():>10.2f} "
+              f"{len(curves.standin_pool):>8} {elapsed:>7.2f}")
+        if monotone_in_options and previous is not None:
+            # -inf means "nothing affordable", and it is the one value that legitimately
+            # improves to a finite number; comparing it numerically would read as a rise
+            # from -inf and tell us nothing, so only finite pairs are checked.
+            both = np.isfinite(previous) & np.isfinite(curves.raw)
+            violations += int(np.sum(curves.raw[both] < previous[both] - 1e-12))
+        previous = curves.raw
+
+    if monotone_in_options:
+        print(f"    -> frontier monotone in option supply: "
+              f"{'YES' if violations == 0 else f'NO, {violations} points fell'}")
 
 
 def main() -> int:
@@ -220,8 +254,20 @@ def main() -> int:
     ap.add_argument("--verbose", action="store_true", help="print every grid point")
     ap.add_argument("--grid-sweep", type=int, nargs="*", default=None,
                     metavar="N",
-                    help="instead of dV/db, sweep GRID_POINTS and report what the\n"
-                         "walk-away prices do (default 9 33 65; slow)")
+                    help="instead of dV/db, sweep BOTH knobs together the way they were\n"
+                         "coupled before section 20.8 (default 9 33 65; slow)")
+    ap.add_argument("--option-sweep", type=int, nargs="*", default=None,
+                    metavar="N",
+                    help="sweep option supply alone, price grid held at GRID_POINTS.\n"
+                         "This is the one with a direction (default 9 17 33 65; slow)")
+    ap.add_argument("--price-sweep", type=int, nargs="*", default=None,
+                    metavar="N",
+                    help="sweep price resolution alone, option supply held at\n"
+                         "OPTION_POINTS. Nearly free (default 9 17 33 65 129 257)")
+    ap.add_argument("--price-grid", type=int, default=None, metavar="N",
+                    help="pin the price grid during --option-sweep. The default is the\n"
+                         "shipped DOLLAR_RESOLVED; pass 9 to reproduce section 20.8's\n"
+                         "recorded option-supply table")
     args = ap.parse_args()
 
     settings = get_settings()
@@ -237,13 +283,36 @@ def main() -> int:
 
     print(f"\nTHE MARGINAL VALUE OF A DOLLAR -- {team}"
           + ("" if max(picks) == 0 else f", mid-draft states from seed {args.seed}"))
-    if args.grid_sweep is not None:
-        grids = args.grid_sweep or [9, 33, 65]
-        print("  grid resolution of the continuation frontier "
-              "(GRID_POINTS sets option supply, not just price resolution)")
+    # Name the league, for the reason `check_wtp_collapse.py` names it: sweeping `teams`
+    # through `FBB_SETTINGS_PATH` once produced a cell that silently measured the DEFAULT
+    # league, because `_load_from_disk` falls back to defaults when an override points at
+    # a file that is not there. This script is swept the same way and was the last one
+    # still reporting numbers that carried no record of what they were numbers about.
+    print(f"league: {settings.teams} teams, ${settings.budget}, "
+          f"{settings.roster_spots} spots, {len(settings.categories)} categories, "
+          f"{settings.contributors} contributors, "
+          f"{len(board.pool.players)} in pool, config {settings_path()}")
+    sweeps = [
+        (args.grid_sweep, [9, 33, 65], "coupled, as before section 20.8",
+         lambda n: (n, n), False),
+        (args.option_sweep, [9, 17, 33, 65], "option supply alone",
+         lambda n: (args.price_grid, n), True),
+        (args.price_sweep, [9, 17, 33, 65, 129, 257], "price resolution alone",
+         lambda n: (n, wtp.OPTION_POINTS), False),
+    ]
+    for requested, default, label, pair, monotone in sweeps:
+        if requested is None:
+            continue
+        print(f"  {label}: price samples x option-generation levels")
+        if monotone and args.price_grid is None:
+            print("  price grid pinned to the shipped DOLLAR_RESOLVED "
+                  "(--price-grid 9 reproduces section 20.8's table)")
         for k in picks:
-            grid_sweep(board, derive(purchases[:k]), team, grids)
+            grid_sweep(board, derive(purchases[:k]), team,
+                       [pair(n) for n in (requested or default)],
+                       monotone_in_options=monotone)
         print()
+    if any(requested is not None for requested, *_ in sweeps):
         return 0
 
     for k in picks:

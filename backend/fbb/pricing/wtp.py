@@ -65,10 +65,49 @@ from ..model.imputation import (
 )
 from ..settings import get_settings
 
-#: Samples across [0, feasibility cap]. Section 7.3 fixes this at 9 and section 12 lists
-#: "the 9-point grid, never validated as sufficient" as the top suspect for the open
-#: problem -- so it is a named knob, not a magic number buried in a call.
+#: Samples across [0, feasibility cap], as a COUNT. Section 7.3 fixed this at 9 and
+#: section 12 listed "the 9-point grid, never validated as sufficient" as the top suspect
+#: for the open problem. It is no longer the default -- `DOLLAR_RESOLVED` is -- and it
+#: survives as the number the historical measurements were taken at, so a sweep can still
+#: ask for it by name.
+#:
+#: Since the decoupling below this is the PRICE resolution ONLY: how finely the curve is
+#: sampled, and therefore how tightly `zero_crossing` can bracket the walk-away price.
+#: It costs one masked max per candidate per sample and nothing else.
 GRID_POINTS = 9
+
+#: `grid_points=DOLLAR_RESOLVED` samples the curve once per whole dollar of the
+#: feasibility cap. This is the default, and it is a statement about the auction rather
+#: than a tuned number: bids are whole dollars -- `sim/seats.py` casts with `int()` and a
+#: real auctioneer takes no cents -- so a price sample per dollar leaves no interpolation
+#: error a bidder could act on, and there is nothing finer worth resolving.
+#:
+#: Nine samples across a ~$194 cap bracket the crossing to about $24 and then interpolate
+#: a STRAIGHT LINE across it. The frontier is not a line across that span; it is a
+#: staircase, because it only moves when some option becomes affordable (section 20.8
+#: measured $30-wide plateaus in `V(b)` directly). Linear interpolation across a $24
+#: bracket of a staircase is not a small error and it is not a centred one either.
+#:
+#: What it cost the board, measured at pick 0 against a 1025-sample reference: mean
+#: absolute error $5.33, worst row $21.34, and 54 of 112 rows wrong by more than $5. The
+#: MEDIAN of the board was fine throughout -- $41.82 against a converged $42.53 -- which
+#: is why section 20.8's collapse/median/mean table could not see this at all. The errors
+#: are two-sided and cancel in aggregate; the operator reads one row.
+DOLLAR_RESOLVED = None
+
+#: How many budget levels the continuation generators are run at. This was `GRID_POINTS`
+#: until section 20.8 named the conflation: `budgets = budget_remaining - prices` made one
+#: number serve two unrelated jobs, and the sweep that followed could not attribute its
+#: own result. Price resolution moves the INTERPOLATED CROSSING in either direction --
+#: resampling a curve does not make it higher or lower -- while option supply moves the
+#: FRONTIER ITSELF, and only ever upward, because a maximum over a superset cannot fall.
+#: The coupled sweep in section 20.8 was non-monotone in the grid for exactly that reason:
+#: two effects of opposite character under one knob.
+#:
+#: Separated, each is cheap or expensive on its own terms. Price samples are nearly free.
+#: Generation budgets are not: each one runs the greedy imputation twice and adds rosters
+#: to the batch every candidate is scored against.
+OPTION_POINTS = GRID_POINTS
 
 
 @dataclass(frozen=True)
@@ -111,7 +150,8 @@ def willingness_to_pay(
     excluded: Sequence[Sequence[str]] = ((),),
     blend: np.ndarray | None = None,
     projection: Projection | None = None,
-    grid_points: int = GRID_POINTS,
+    grid_points: int | None = DOLLAR_RESOLVED,
+    option_points: int | None = None,
 ) -> WtpCurves:
     """Sample each candidate's WTP curve and find where it crosses zero.
 
@@ -124,10 +164,24 @@ def willingness_to_pay(
     THE GRID IS THE SAME FOR EVERY CANDIDATE, which is not an approximation: the
     feasibility cap depends on your budget and your unfilled slots, never on who you
     are bidding on.
+
+    `grid_points` and `option_points` are two knobs on one former knob; see the module
+    constants. `option_points=None` means `OPTION_POINTS`. Raising it can only raise the
+    curve pointwise -- the generators are deterministic per budget level and dedupe on
+    roster identity, so a finer ladder returns a SUPERSET of the options a coarser one
+    returns, and the frontier is a maximum over that set. That makes it a knob with a
+    direction, and `check_dollar_value.py --option-sweep` asserts the direction rather
+    than assuming it.
     """
     candidates = tuple(candidates)
     me = state.team(team)
     cap = float(me.max_bid)
+    if grid_points is None:
+        # One sample per whole dollar, computed from the cap rather than from a constant,
+        # so it follows `budget` and `roster_spots` without capturing either at import --
+        # and shrinks by itself as the cap falls, which makes the late draft cheaper than
+        # the early one rather than paying a fixed grid everywhere.
+        grid_points = max(2, int(np.ceil(cap)) + 1)
 
     projection = projection or project_rosters(board, state)
     opponents = projection.opponents_of(team)
@@ -157,19 +211,29 @@ def willingness_to_pay(
         board, opponents, excluded=excluded, blend=blend
     )
     layout = objective.layout
+    # Two budget arrays, because they answer two questions. `budgets` is one per PRICE
+    # SAMPLE: the money left if you pay that price, and what the frontier is read off at.
+    # `option_budgets` is one per GENERATION LEVEL: a budget to run the greedy imputation
+    # and the walk-down at, purely to manufacture candidate rosters. An option's actual
+    # frozen-price cost is what decides whether it is affordable at a price sample, so the
+    # two arrays never have to line up -- and when `option_points == grid_points` they are
+    # bitwise identical, which is what keeps the shipped default unchanged.
     budgets = me.budget_remaining - prices
+    option_budgets = me.budget_remaining - np.linspace(
+        0.0, cap, OPTION_POINTS if option_points is None else option_points
+    )
     unfilled = me.unfilled - 1
     shared = merge_options(
         completion_options(
             board,
             real=real,
             unfilled=unfilled,
-            budgets=budgets,
+            budgets=option_budgets,
             pool=pool,
             objective=objective,
         ),
         imputation_seeds(
-            board, real=real, unfilled=unfilled, budgets=budgets, pool=pool,
+            board, real=real, unfilled=unfilled, budgets=option_budgets, pool=pool,
         ),
     )
     # The eviction family: full continuations, one body of which the candidate replaces.
@@ -180,7 +244,7 @@ def willingness_to_pay(
             board,
             real=real,
             unfilled=me.unfilled,
-            budgets=budgets,
+            budgets=option_budgets,
             pool=pool,
             objective=objective,
         ),
@@ -188,7 +252,7 @@ def willingness_to_pay(
             board,
             real=real,
             unfilled=me.unfilled,
-            budgets=budgets,
+            budgets=option_budgets,
             pool=pool,
             projected=projection.teams[team].standins,
         ),
