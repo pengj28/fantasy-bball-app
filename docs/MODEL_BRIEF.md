@@ -45,7 +45,8 @@ plus 24 test assertions that had written the old league size down as a literal; 
 itself needed no change, and those tests now read the number from settings so it cannot
 happen a third time. **What the edit does not do is re-measure** — §20.13 lists every number
 in this brief that was taken at nine spots. The harness was the important one and it has now
-been re-run (§18): the engine's edge roughly halved, +0.1461 → +0.0790.
+been re-run (§18): the engine's edge roughly halved, +0.1461 → +0.0790. Two later changes
+have moved it since, and the shipped figure is **+0.0879** (§20.8, §20.14).
 
 ---
 
@@ -619,9 +620,11 @@ not wrong, it was a measurement of a different league — and §20.13 was right 
 was indefensible. Seven spots against sixteen teams leaves 112 rostered players instead of
 144, so the pool is shallower, the field's rosters are stronger relative to replacement, and
 there is less room for the engine's advantage to compound. Mean rank moves 2.1 → 3.4.
+*(That comparison is the roster change alone, which is what it is for. §20.14's menu edit
+has since recovered part of the gap: the shipped arm reads +0.0879 at rank 2.7.)*
 
 **The engine is still decisively better than a price-taking bot**, on a 95% interval nowhere
-near zero, in 84% of paired trials, and it is never last.
+near zero, in 85% of paired trials, and it is never last.
 
 **Budget passivity (§20.1) did not survive the roster change either, and the fix is not why.**
 *(Two later changes moved that tail in opposite directions and the net is negative: the
@@ -1749,15 +1752,28 @@ and §19 should be read first — most of the obvious alternatives already have 
    anneal run in fill fraction, or in something like the entropy of the viability
    distribution?
 
-4. **Is the engine's nine-category result too good?** +0.1461 with the engine finishing
-   2.1/16 and never last is a large effect, and §18 lists the ways the harness flatters it
+4. **Is the engine's nine-category result too good?** **+0.0879**, finishing 2.7/16 and
+   never last, is still a large effect, and §18 lists the ways the harness flatters it
    (price-taking bots, unscored legality). What would be the sharpest falsification that does
-   *not* require historical auction data?
+   *not* require historical auction data? One of the two standing reasons to discount it has
+   weakened on its own: §20.18 records that the legal/illegal residual has flipped, so the
+   shipped arm's edge sits with the drafts that field a legal five rather than against them.
 
-5. **Category independence in the DP (§19.25)**, now that the two collinear categories are
+5. **Is a sharper blend the right trade, and what should be watching the spend tail?**
+   §20.14 removed two builds on intervals below zero and the A/B returned +0.0114, CI
+   [+0.0023, +0.0206] — the only outcome move in this round of work. It also cost a
+   significant −$1.17 of spend with the minimum falling $182 → $142 (§20.18), and the
+   suspected mechanism is the same concentration that produced the win: fewer builds, sharper
+   preferences, a pickier bidder that sometimes cannot spend its last dollars. If that is
+   right, the menu has a size that trades win rate against spend completeness, and nothing in
+   this model currently knows that. Is the answer a smaller menu with a floor on spendability,
+   a different anneal (item 3), or is a $142 draft in 200 simply the price of being right more
+   often?
+
+6. **Category independence in the DP (§19.25)**, now that the two collinear categories are
    gone and the estimated effect (±0.02–0.03) sits at the edge of what N=200 resolves. Worth
    a Gaussian copula, or is that chasing noise?
 
-6. **Whether the board should sort by live personal value rather than static baseline**, and
+7. **Whether the board should sort by live personal value rather than static baseline**, and
    what the right scalar is for a row whose builds disagree (§13) — given that `max_s Δ` has
    already been measured and rejected (§19.1).
