@@ -1039,6 +1039,19 @@ imputation, and the seeds are additions to a maximum, so they cannot move a winn
 That is the signature of an additive fix rather than a re-tuning, and it is the strongest
 single piece of evidence that this is a search fix and not a model change.
 
+**WHAT THE OPERATOR ACTUALLY SEES, which is less than the tables above suggest.** At the
+shipped league — sixteen teams, pick 0, `GRID_POINTS = 9` — the continuation value `V(b)`
+is *unchanged at every budget point*, because sixteen teams is one of the two cells where
+greedy already beat §9's imputation. The median walk-away is unchanged at **$41.82** and
+the mean moves $45.55 → $45.88. What moves is the median candidate's free marginal value,
+**+0.04688 → +0.05399 (+15%)**, and the collapse rate, 8.9% → 6.2%. So the fix is felt in
+the tail of the board rather than at the top of it: the players the board was pricing at
+zero, at this league shape, and the players it was pricing at all, at the other five.
+
+The cost is **+52% in the WTP layer** at pick 0 — 4.09s to 6.22s per refresh — for roughly
+ten more options per family. That is the number to watch if `GRID_POINTS` is ever raised,
+because the two multiply: at 33 points the same state goes 15.4s to 22.7s.
+
 **What did NOT close, and it is the new sharpest lead: twenty teams.** The gap is zero and
 the collapse is still 32.4%, 43 of 46 of it in the `slot-cost` bucket — the suspect one.
 A zero gap says the frontier is no longer losing to §9; it does not say the frontier is
@@ -1049,6 +1062,12 @@ entry is therefore "greedy option supply is still thin at some league shapes", w
 §20.15 thought it had ruled out as second order.
 
 **20.8 — `GRID_POINTS = 9` understates walk-away prices, and §19.11 does not cover this.**
+*Status 2026-09-22: the table below is a nine-spot, unseeded-frontier measurement and is
+stale twice over (§20.13, §20.7). Re-measured at seven spots and sixteen teams against the
+fixed frontier, pick 0: grid 9 gives 6.2% collapse and a $41.82 median; grid 33 gives 3.6%
+and $45.27. So the effect survives the fix — a finer grid still buys both a lower collapse
+rate and a higher median — and it is now the **leading** explanation rather than the second
+order one, because the offset that confounded it is gone. See §22.1.*
 The grid is not only the price resolution of the WTP curve: `wtp.py` derives the
 option-generation budgets from it (`budgets = budget_remaining - prices`), so it also sets
 how many continuation rosters exist to maximise over. Fewer options can only lower a
@@ -1178,14 +1197,55 @@ league that no longer exists.
 
 By the script's own stated rule — a build earns a slot only if it beats the field by more
 than its own sd — **five of the eight current menu members now fail**, two of them with a
-negative point estimate. §12's duplicate-Balanced argument says a build that is not really a
-build still splits the viability softmax, so carrying dead entries is not free.
+negative point estimate.
 
-A note for §19.14: **`Punt REB` did not top the table this time**, dropping to fourth. Three
-replications at nine spots made it look like a property of this pool's rebounding depth; a
-fourth at seven says it was a property of the pool *and* the roster size. That supports
-keeping it off the menu, and it is the first evidence on that question that did not come
-from a nine-man league.
+**RE-MEASURED AT FULL PRECISION 2026-09-22, and the verdict survives.** The table above was
+taken at the script's default of FOUR draft-position rotations, and the script's docstring
+wrongly claimed the default was one rotation per build — so the menu was about to be
+curated against an sd estimated from four numbers, which is the placebo §17 forbids. Re-run
+at `--rotations 16 --weeks 4000`, every seat in a sixteen-team league measured exactly once
+and the resample noise halved:
+
+| build | vs balanced field | sd | sem | 95% CI | > sd | CI > 0 | on menu |
+|---|---:|---:|---:|---|---|---|---|
+| Punt FT% | +0.1234 | 0.0330 | 0.0085 | [+0.1067, +0.1402] | yes | yes | yes |
+| Punt 3PM | +0.0842 | 0.0449 | 0.0116 | [+0.0614, +0.1069] | yes | yes | yes |
+| Punt FT%+TO | +0.0670 | 0.0270 | 0.0070 | [+0.0533, +0.0806] | yes | yes | yes |
+| Punt REB | +0.0601 | 0.0505 | 0.0130 | [+0.0346, +0.0857] | yes | yes | — |
+| Punt STL | +0.0233 | 0.0633 | 0.0163 | [−0.0088, +0.0553] | no | no | — |
+| Punt PTS | +0.0169 | 0.0364 | 0.0094 | [−0.0015, +0.0353] | no | no | yes |
+| Punt TO | +0.0087 | 0.0427 | 0.0110 | [−0.0129, +0.0303] | no | no | yes |
+| Punt FG%+AST | −0.0015 | 0.0202 | 0.0052 | [−0.0117, +0.0087] | no | no | yes |
+| Punt BLK | −0.0103 | 0.0623 | 0.0161 | [−0.0418, +0.0212] | no | no | — |
+| Punt FG% | −0.0183 | 0.0301 | 0.0078 | [−0.0335, −0.0030] | no | no | yes |
+| Punt AST | −0.0296 | 0.0286 | 0.0074 | [−0.0441, −0.0151] | no | no | yes |
+
+**The two rules now agree on every row**, which they did not at four rotations, and that
+agreement is the result. The same five builds fail, and the case against two of them has
+hardened from "negative point estimate" to **a 95% interval entirely below zero**: `Punt
+FG%` and `Punt AST` are not ambiguous entries, they are builds that lose to Balanced
+robustly across every draft position.
+
+One correction to the entry above: §12's duplicate-Balanced argument is about a build that
+*contests every scored category*, which is Balanced under another name and mechanically
+halves Balanced's softmax weight. A build that merely *performs* like Balanced is not that
+— it concedes a real category and selects genuinely different players. The cost of carrying
+it is the weaker one: finite softmax mass diluted away from builds that pay. Real, but not
+the mechanism §12 describes, and the distinction matters because only the first one is a bug.
+
+**NOT ACTED ON, deliberately.** Editing the menu changes the blend that prices every row on
+the board, and the frontier fix (§20.7) is under harness A/B right now. Two model changes
+inside one measurement window is how a result becomes unattributable. The specified next
+step is: drop `Punt FG%` and `Punt AST` first — they are the two the evidence convicts —
+and A/B that alone.
+
+A note for §19.14: **`Punt REB` did not top the table this time**, dropping to fourth at
+both precisions (+0.0710 at n=4, +0.0601 at n=16, CI [+0.0346, +0.0857]). Three replications
+at nine spots made it look like a property of this pool's rebounding depth; a fourth and
+fifth at seven say it was a property of the pool *and* the roster size. That supports keeping
+it off the menu, and it is the first evidence on that question that did not come from a
+nine-man league. It also passes both rules comfortably, so "keep it off" is now a live
+decision rather than a settled one.
 
 **20.15 — `teams` is a pure config change, and sweeping it turned §20.7 into the single
 explanation for §20.1.** Nothing in the model is fitted to league structure — the FITTED

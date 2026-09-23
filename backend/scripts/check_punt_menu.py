@@ -43,8 +43,18 @@ would hide exactly the effect being measured. The harness is where budgets are t
 
 DRAFT POSITION IS ROTATED, not fixed. First pick in a snake is worth real value, so each
 build is measured at several seats and averaged; with one rotation the table mostly ranks
-draft slots. `--rotations` is the knob and the default is the number of builds, so every
-build gets every measured seat exactly once.
+draft slots. `--rotations` is the knob and the default is FOUR, evenly spaced through the
+snake -- seats 0, 4, 8 and 12 in a sixteen-team league. (An earlier version of this
+paragraph claimed the default was the number of builds. It never was; the code has always
+read `args.rotations or 4`, and the claim is corrected here rather than quietly deleted
+because a menu was curated against it.)
+
+SD IS NOT A STANDARD ERROR, and the difference decides menu entries. `sd` is the spread
+ACROSS DRAFT POSITIONS: how much this build's value depends on where you sit. `sem` is
+sd/sqrt(rotations), the precision of the mean. The menu rule below is stated on sd on
+purpose -- a build whose value swings with draft slot is not one to commit a seat to
+sight-unseen -- but at four rotations sd is itself estimated from four numbers, so a
+verdict taken there is a verdict on noise. Pass `--rotations 16` before removing anything.
 """
 from __future__ import annotations
 
@@ -204,21 +214,33 @@ def main(argv: list[str]) -> int:
     donors = build_donors(board)
     results = {}
     for build in builds:
-        mean, sd, _ = score_build(
+        mean, sd, deltas = score_build(
             board, donors, build, seats, rotations, args.weeks, args.seed
         )
-        results[build.name] = (mean, sd)
-        print(f"  {build.name:<14} {mean:+.4f}  (sd {sd:.4f})")
+        # sem uses the n-1 denominator because these rotations are a SAMPLE of draft
+        # positions, not the population -- at --rotations 16 in a sixteen-seat league
+        # they happen to be the population, and the difference is then a conservative
+        # rounding rather than a wrong number.
+        sem = (
+            float(np.std(deltas, ddof=1)) / np.sqrt(len(deltas))
+            if len(deltas) > 1 else float("nan")
+        )
+        results[build.name] = (mean, sd, sem)
+        print(f"  {build.name:<14} {mean:+.4f}  (sd {sd:.4f}, sem {sem:.4f})")
 
     shipping = {s.name for s in active_menu()}
     print("\n" + "=" * 72)
-    print(f"{'build':<16} {'vs balanced field':>18} {'sd':>8}   on menu")
-    for name, (mean, sd) in sorted(results.items(), key=lambda kv: -kv[1][0]):
-        print(f"  {name:<14} {mean:>+18.4f} {sd:>8.4f}   "
+    print(f"{'build':<16} {'vs balanced field':>18} {'sd':>8} {'sem':>8} "
+          f"{'95% CI':>19}  {'>sd':>4} {'CI>0':>5}  on menu")
+    for name, (mean, sd, sem) in sorted(results.items(), key=lambda kv: -kv[1][0]):
+        low, high = mean - 1.96 * sem, mean + 1.96 * sem
+        print(f"  {name:<14} {mean:>+18.4f} {sd:>8.4f} {sem:>8.4f} "
+              f"[{low:>+7.4f},{high:>+7.4f}] {'yes' if mean > sd else 'no':>4} "
+              f"{'yes' if low > 0 else 'no':>5}  "
               f"{'yes' if name in shipping else '-'}")
 
-    best = max(m for m, _ in results.values())
-    worst = min(m for m, _ in results.values())
+    best = max(m for m, _, _ in results.values())
+    worst = min(m for m, _, _ in results.values())
     print("\n" + "-" * 72)
     print(f"best build   : {best:+.4f}")
     print(f"spread       : {best - worst:.4f}")
@@ -227,7 +249,11 @@ def main(argv: list[str]) -> int:
         "its own league. Phase 10 measured the best single punt at +0.010 (nine\n"
         "categories) and +0.072 (eleven) by a different construction, so read the\n"
         "ORDERING and the magnitude CLASS rather than equality with those numbers.\n"
-        "\nA build only earns a menu slot if it beats the field by more than its own sd."
+        "\nA build only earns a menu slot if it beats the field by more than its own sd\n"
+        "(the `>sd` column). `CI>0` is the weaker, more familiar question -- whether the\n"
+        "build beats the field at all -- and the two disagree for exactly the builds worth\n"
+        "arguing about: robust-but-small beats fragile-but-large on the sd rule and loses\n"
+        "on the CI rule. Decide which question the menu is asking before reading either."
     )
     return 0
 
