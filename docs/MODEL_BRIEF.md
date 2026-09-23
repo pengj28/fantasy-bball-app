@@ -596,20 +596,23 @@ number here could be quoted. Three N=200 runs now share these 200 seeds: one on 
 §20.7's frontier fix, and one on the far side of §20.8's dollar-resolved price grid. The
 rightmost column is the shipped engine.
 
-| | eleven | nine spots | seven, 9-pt grid | **seven spots (current)** |
-|---|---:|---:|---:|---:|
-| resample delta | +0.0158 | +0.1461 | +0.0790 | **+0.0765** |
-| 95% CI | [+0.0015, +0.0301] | [+0.1301, +0.1621] | [+0.0676, +0.0905] | **[+0.0653, +0.0877]** |
-| parametric delta | +0.0136 | +0.1649 | +0.0902 | **+0.0876** |
-| beat own control | 56% | 92% | 84% | **79%** |
-| mean rank | 7.7/16 | 2.1/16 | 3.4/16 | **3.5/16** |
-| dead last | 5 of 200 | 0 of 200 | 0 of 200 | **0 of 200** |
-| spend | $200 (min $193) | $195 (min $152) | $198 (min $183) | **$198 (min $182)** |
-| legal starting five | 41% (control 68%) | 89% (control 96%) | 84% (control 86%) | **81%** (control 86%) |
+| | eleven | nine spots | 9-pt grid, 9 builds | $1 grid, 9 builds | **$1 grid, 7 builds (current)** |
+|---|---:|---:|---:|---:|---:|
+| resample delta | +0.0158 | +0.1461 | +0.0790 | +0.0765 | **+0.0879** |
+| 95% CI | [+0.0015, +0.0301] | [+0.1301, +0.1621] | [+0.0676, +0.0905] | [+0.0653, +0.0877] | **[+0.0764, +0.0994]** |
+| parametric delta | +0.0136 | +0.1649 | +0.0902 | +0.0876 | **+0.0991** |
+| beat own control | 56% | 92% | 84% | 79% | **85%** |
+| mean rank | 7.7/16 | 2.1/16 | 3.4/16 | 3.5/16 | **2.7/16** |
+| dead last | 5 of 200 | 0 of 200 | 0 of 200 | 0 of 200 | **0 of 200** |
+| spend | $200 (min $193) | $195 (min $152) | $198 (min $183) | $198 (min $182) | **$197 (min $142)** |
+| legal starting five | 41% (control 68%) | 89% (control 96%) | 84% (control 86%) | 81% (control 86%) | **76%** (control 86%) |
 
-The last two columns are an A/B, not a re-measurement, and the difference between them is
-**−0.0025, 95% CI [−0.0119, +0.0069]** — see §20.8. Quote the rightmost column; it is the
-one the shipped board produces.
+The last three columns are two A/Bs on the same 200 seeds, not re-measurements. The
+dollar-resolved price grid was **−0.0025, 95% CI [−0.0119, +0.0069]** (§20.8) and the
+seven-build menu was **+0.0114, 95% CI [+0.0023, +0.0206]** (§20.14) — the second is the
+only change in this sequence to move the outcome at all. Quote the rightmost column; it is
+the one the shipped board produces. **Read the bottom two rows with it**: the menu edit cost
+a significantly worse spend tail and 5 points of legality, and §20.18 is that entry.
 
 **THE EDGE ROUGHLY HALVED WHEN THE ROSTER SHRANK, and that is the headline.** +0.1461 was
 not wrong, it was a measurement of a different league — and §20.13 was right that quoting it
@@ -621,8 +624,10 @@ there is less room for the engine's advantage to compound. Mean rank moves 2.1 �
 near zero, in 84% of paired trials, and it is never last.
 
 **Budget passivity (§20.1) did not survive the roster change either, and the fix is not why.**
-*(The dollar-resolved grid has since moved the tail that was left: drafts under $190 fall
-11 → 6 and paired spend rises $0.89 on an interval excluding zero — §20.8.)*
+*(Two later changes moved that tail in opposite directions and the net is negative: the
+dollar-resolved grid took drafts under $190 from 11 → 6 on +$0.89 (§20.8), and the
+seven-build menu took them back to 11 on −$1.17 with a $142 minimum (§20.18). Both
+intervals exclude zero.)*
 `corr(spend, delta)` is **−0.029** at seven spots measured on the UNFIXED engine, against
 +0.210 at nine. It was already gone before §20.7's fix landed. Only 11 of 200 drafts spend
 under $190 and they return +0.0760 against +0.0798 for the rest — a gap of 0.004 where nine
@@ -647,9 +652,10 @@ will not buy stars" finding must be read against that 1.41, not against the boar
 - **The bots are a market, not adversaries.** Losing to them is a real finding; beating them
   is weaker evidence than it looks.
 - **Positional legality is not scored.** At seven spots the shipped engine fields a legal
-  five in **81%** of drafts against the control's 86% (84% on the 9-point grid, a paired
-  difference of −0.035 whose interval straddles zero — §20.8). Both sides got worse when the
-  roster shrank, which is §20.12's 18.8% arriving in the harness. At nine spots the figures were 89%
+  five in **76%** of drafts against the control's 86%. It has drifted down across two
+  consecutive A/Bs — 84% → 81% → 76% — on paired differences that both straddle zero
+  (§20.8, §20.18), so the trend is suggestive and not established. Both sides got worse when
+  the roster shrank, which is §20.12's 18.8% arriving in the harness. At nine spots the figures were 89%
   against 96%, and the illegal rosters scored slightly *better* (+0.1560, n=22, against
   +0.1448, n=178), so a sliver of the delta is still paid in a currency the harness does not
   collect.
@@ -1420,6 +1426,22 @@ the league re-adds PF and FGMI.
 **Removing them broke a simulated auction, and that is §20.17** — the two entries were
 holding a latent defect shut.
 
+**A/B'd, and it is the only change in this sequence that moved the outcome.** N=200 paired
+against the `dollar_grid_7spot` arm, resample: **+0.0114, SEM 0.0046, 95% CI [+0.0023,
++0.0206]**. Control seat +0.0000 bitwise. Mean rank **3.5 → 2.7** (paired −0.76, CI [−1.29,
+−0.23]), beat own control 79% → 85%, and only 3 of 200 drafts ended with the same seven
+players.
+
+The mechanism is visible before the harness runs. At pick 0 the two removed builds were
+carrying **20.4% of the blend mass** — `Punt FG%` 0.1058 and `Punt AST` 0.0982 of a
+nine-build softmax — and that mass now goes to the survivors, most of it to the two builds
+at the top: `Punt FT%` 0.1751 → 0.2105 and `Balanced` 0.1529 → 0.1870. A fifth of the
+blend was being spent pricing the board through two builds measured to lose to the field.
+§12's "finite softmax mass diluted away from builds that pay" was the right account of the
+cost, and this is what undiluting it is worth.
+
+**IT IS NOT FREE, AND BOTH COSTS ARE IN THE BOTTOM OF §18's TABLE.** See §20.18.
+
 A note for §19.14: **`Punt REB` did not top the table this time**, dropping to fourth at
 both precisions (+0.0710 at n=4, +0.0601 at n=16, CI [+0.0346, +0.0857]). Three replications
 at nine spots made it look like a property of this pool's rebounding depth; a fourth and
@@ -1614,6 +1636,43 @@ that test infers **Balanced** where it used to infer a single FG% punt. No activ
 means "concede FG% alone", so an opponent whose only visible tilt is FG% reads as balanced
 until they give up something else. That is a real narrowing of opponent inference and the
 price of §20.14's removal, not a bug.
+
+**20.18 — The seven-build menu buys its edge with a worse spend tail, and possibly with
+legality.** Recorded against §20.14's own result, because the A/B that convicted the two
+builds also produced two numbers pointing the other way.
+
+**The spend tail is significantly worse.** Paired spend **−$1.17, 95% CI [−$2.14, −$0.20]**,
+which excludes zero. Worse in the tail than in the mean: the minimum falls **$182 → $142**,
+drafts under $190 go **6 → 11**, and drafts under $180 go **0 → 3**. The dollar-resolved
+grid had just moved that tail the other way (§20.8: 11 → 6, +$0.89) and this gives it back
+with interest.
+
+The likely mechanism is the same one that makes the edit work. A seven-build blend is
+sharper than a nine-build blend, so the seat's preferences are more concentrated, so it is
+pickier — and a picky bidder in a room that overpays for stars by 1.41× early ends some
+drafts holding cash it could not spend on anything it wanted. That is a hypothesis, not a
+measurement; nothing here separates it from the alternative that three drafts went badly.
+On n=3 at the bottom of the tail it is not worth a model change, and §20.1's history is a
+warning about chasing a tail that turns out to be a phenomenon of one league shape.
+
+**Legality fell 81% → 76% and is not resolved.** Paired difference −0.050, 95% CI [−0.126,
++0.026]. It straddles zero, so at this N it is not distinguishable from noise, and it is
+recorded because the point estimate has now pointed down across two consecutive changes
+(§20.8's arm was 84% → 81%, also straddling) and §20.12 is open. Two straddles in the same
+direction are not a result, but they are a reason to measure legality deliberately rather
+than reading it off the end of an unrelated A/B.
+
+**One thing did move the right way, and it is §20.4's.** The residual that "runs the wrong
+way" has flipped. In the nine-build arm the *illegal* drafts scored better (+0.0967, n=38,
+against +0.0718 legal); in the seven-build arm the *legal* ones do (+0.0925, n=152, against
++0.0734, n=48). So the edge in the shipped arm is not being bought by rosters the harness
+declines to penalise, which was the standing worry about quoting it. The sign flipped on
+small and uneven subgroups, so this weakens the worry rather than retiring it.
+
+**KEPT.** The two builds were convicted a priori on intervals entirely below zero, the A/B
+agrees on an interval entirely above zero, and rank moved three quarters of a place. The
+costs are one significant regression in a quantity nothing scores directly and one unresolved
+straddle. Recorded rather than netted off.
 
 ---
 
