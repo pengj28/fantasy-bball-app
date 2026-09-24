@@ -95,6 +95,37 @@ def _rosters(baseline: Path, variant: Path, seeds: list[int]) -> None:
           f"{same} of {len(shared)}")
 
 
+def _refuse_cross_room(base: dict, variant: dict, forced: bool) -> bool:
+    """True if the two runs faced different opponents and the user did not insist.
+
+    Same failure as the category check and the same reason it needs a refusal rather than
+    a reader's attention: the control-seat check will NOT catch it. Both arms of a trial
+    share the room, so the control differences to exactly 0.0000 across two different
+    rooms and the safety check reads as a pass. What the difference would conflate is how
+    much better the engine got against how much easier its opponents are -- and rooms
+    differ enormously on that, from a market paying 1.38x for stars to one paying 1.14x.
+    """
+    left, right = base.get("room"), variant.get("room")
+    if left is None or right is None:
+        print("NOTE: one or both runs predate the `room` field, so they were run in "
+              "the default\n      price-taking market. Confirm that is true of both.")
+        return False
+    if left == right:
+        return False
+    print(f"REFUSING: these runs drafted against different opponents.\n"
+          f"  baseline: room {left!r}\n"
+          f"  variant:  room {right!r}\n\n"
+          f"The control-seat check below CANNOT catch this. Both arms of a trial share\n"
+          f"the room, so the control differences to exactly 0.0000 across two rooms and\n"
+          f"the check reads as a clean pass while the comparison is meaningless.\n\n"
+          f"A room's delta is 'the engine minus the manager it replaced, in THIS market'.\n"
+          f"Differencing two of them mixes a change in the engine with a change in how\n"
+          f"hard the opponents are. To compare rooms, read each room's own delta side by\n"
+          f"side -- that is what `check_rooms.py` and section 18's table are for.\n\n"
+          f"Pass --across-leagues to override.")
+    return not forced
+
+
 def _refuse_cross_league(base: dict, variant: dict, forced: bool) -> bool:
     """True if the two runs are not comparable and the user did not insist.
 
@@ -149,6 +180,8 @@ def main() -> int:
     base_payload, base = _by_seed(args.baseline)
     var_payload, variant = _by_seed(args.variant)
     if _refuse_cross_league(base_payload, var_payload, args.across_leagues):
+        return 1
+    if _refuse_cross_room(base_payload, var_payload, args.across_leagues):
         return 1
     seeds = sorted(set(base) & set(variant))
     if not seeds:

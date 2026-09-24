@@ -653,7 +653,12 @@ will not buy stars" finding must be read against that 1.41, not against the boar
 ### Harness limitations, stated rather than buried
 
 - **The bots are a market, not adversaries.** Losing to them is a real finding; beating them
-  is weaker evidence than it looks.
+  is weaker evidence than it looks. *Partly closed 2026-09-23 (§20.19):* the engine has now
+  been measured in seven differentiated rooms, and the edge is **+0.0844 [+0.0692, +0.0996]**
+  against fifteen opponents who bid the model's own prices with no stars premium — against
+  +0.0854 in the price-taking room. It survives the hardest market that could be built out
+  of non-planning opponents. It has still never faced one that plans a budget or bids to
+  deny a rival.
 - **Positional legality is not scored.** At seven spots the shipped engine fields a legal
   five in **76%** of drafts against the control's 86%. It has drifted down across two
   consecutive A/Bs — 84% → 81% → 76% — on paired differences that both straddle zero
@@ -1677,6 +1682,93 @@ agrees on an interval entirely above zero, and rank moved three quarters of a pl
 costs are one significant regression in a quantity nothing scores directly and one unresolved
 straddle. Recorded rather than netted off.
 
+**20.19 — The edge is not a star-mispricing artefact, and it is not budget patience
+either. Seven opponent rooms, measured.** Section 18 has always carried "the bots are a
+market, not adversaries" as a limitation with no number attached, and §22 item 4 asks for
+the sharpest falsification that does not need historical auction data. `sim/profiles.py`
+adds rooms of differentiated opponents and this is what they say. N=100 paired per room,
+seeds 0-99, resample scorer, shipped engine.
+
+| room | top-5% clearing | engine | control | delta | 95% CI | won | rank |
+|---|---:|---:|---:|---:|---|---:|---:|
+| **sharks** | **1.14** | 0.5820 | 0.4976 | **+0.0844** | [+0.0692, +0.0996] | 93% | 3.1 |
+| price_takers | 1.38 | 0.5908 | 0.5054 | +0.0854 | [+0.0690, +0.1018] | 83% | 2.8 |
+| mixed | 1.19 | 0.6010 | 0.5060 | +0.0949 | [+0.0792, +0.1107] | 88% | 2.7 |
+| hoarders | 0.94 | 0.5930 | 0.4960 | +0.0970 | [+0.0791, +0.1150] | 87% | 3.2 |
+| hard_punters | 1.37 | 0.6104 | 0.4969 | +0.1135 | [+0.0950, +0.1319] | 91% | 2.7 |
+| stars_and_scrubs | 1.80 | 0.6181 | 0.5016 | +0.1164 | [+0.0990, +0.1339] | 87% | 2.2 |
+| value_hunters | 0.81 | 0.7630 | 0.4978 | +0.2652 | [+0.2474, +0.2830] | 100% | 1.1 |
+
+**THE HEADLINE IS THE FIRST ROW.** `sharks` is fifteen seats that bid the live market
+price with their idiosyncratic error shrunk to 30% and **no stars premium at all** — the
+1.41x §18 warns about, removed. Top-tier clearing falls 1.38 -> 1.14. The engine's edge
+is **+0.0844 against +0.0854**, two point estimates a thousandth apart on overlapping
+intervals, and it wins *more* often (93% against 83%). Whatever the engine is doing, it
+is not collecting the room's star premium. That was the single most cited reason to
+discount §18's number and it is now measured and rejected.
+
+**THE CONTROL SCORES ~0.50 IN EVERY ROOM** — 0.4960 to 0.5060 across all seven. That is
+worth its own line, because it means **none of these archetypes is actually better than a
+price-taker at winning categories.** They differ enormously in how they spend and barely
+at all in how they finish. It also makes the column comparable: the delta is measured
+against the same ~0.50 opponent everywhere, so differences across rooms are differences
+in the engine's absolute score, not in the yardstick.
+
+**TWO MECHANISMS WERE TESTED AND ONE DIED.**
+
+*Budget patience — refuted.* The obvious story is that the engine husbands money while the
+room blows its budget early, and the rooms do front-load enormously: 47% to 76% of all the
+money in a room goes on the first 30 of 112 lots, and 74-90% of seats finish with under $1
+per roster spot of slack. But the engine front-loads **harder than they do**, spending 78%
+to 89% of its own budget on those same 30 lots, a gap of +4 to +37 points in every single
+room. It is not being patient. It concentrates and then fills at the minimum.
+
+*Star arbitrage — real, but not the mechanism.* The engine buys 1.46 to 3.00 top-5%
+players depending on the room, and it moves the right way: 1.46 where the room bids stars
+to 1.80x, **3.00 at a 44% discount to pre-draft market** where the `value_hunter` cap
+stops the room bidding for them at all. That is the price-aware walk-away curve doing
+exactly its job. But if it were the *source* of the edge, `sharks` would have compressed
+it, and `sharks` did not.
+
+What is left is roster composition — which players, for category coverage, at whatever the
+price is. That is consistent with everything above and it is **not directly demonstrated
+here**; it is the residual after the two candidates that could be tested were tested.
+
+**`value_hunters` IS A CARICATURE AND SHOULD BE READ AS ONE.** +0.2652, rank 1.1/16, won
+100 of 100. The archetype caps every bid at 25% of starting budget, which at seven spots
+means the room structurally cannot buy the top ten players near their value, and the
+engine takes three of them at a 44% discount. That is a finding about a hard bid cap, not
+about the pricing model, and quoting it as evidence of the engine's strength would be
+exactly the sin §18's limitations section exists to prevent.
+
+**THE UNCOMFORTABLE FINDING: the build is nearly room-invariant.** The punt ensemble's
+leading build at the final state is **Balanced in 86% of drafts pooled over all seven
+rooms**, and per room it runs 76% to 93% — including **92% Balanced in a room where all
+fifteen opponents are hard punters**. Balanced's own weight sits at 0.53-0.63 throughout.
+The engine does not read what the field is building and tilt against it. The mechanism is
+visible: at pick 0 every opponent is projected identically (invariant 5), so there is
+nothing to differentiate on early, and the ensemble's viability components never look at
+opponents' *realised* builds at all — only `infer_opponent_strategy` does, and that feeds
+the opponent bid model, not the blend. Whether tilting would pay is untested. What is now
+established is that the model currently cannot, and that the assumption was never checked.
+
+**LIMITS OF THIS EXPERIMENT, and the first one is load-bearing:**
+
+  * **No room prices the middle of the board correctly, and none can.** The middle tier
+    clears at 0.06-0.21x of market price in every room including `sharks`, because $3,200
+    chasing 112 players in nomination order means the money is gone before the middle
+    comes up. That is a property of the auction, not of the bots, so "the engine exploits
+    a cheap middle" has not been ruled out by anything here.
+  * **The `sharp` bot is sharp about value and not about budget allocation.** It bids the
+    live price on the lot in front of it and never reserves anything for the slots behind
+    it. A genuinely strong opponent would plan a budget across the draft, which is exactly
+    what the continuation frontier does, so the engine still holds a structural advantage
+    no room removes.
+  * **None of these opponents re-plan, model another seat, or bid to deny anybody.** They
+    are a market with several minds in it, not good players. Read a win as "survives a
+    heterogeneous market".
+  * N=100 per room against §18's N=200, so the intervals are wider by about a third.
+
 ---
 
 ## 21. Invariants a redesign must not break
@@ -1712,7 +1804,11 @@ pass.
     duplicate-Balanced bug) — *and every consumer asks for the ACTIVE menu*. §20.17 is what
     the second half costs when it is missing: the invariant held, and a caller that
     defaulted to the unfiltered superset walked straight past it.
-14. A harness summary **records the league it was measured in**.
+14. A harness summary **records the league it was measured in** — and, since §20.19, the
+    **opponent room** as well. `compare_harness.py` refuses to difference two runs that
+    faced different opponents, because its own control-seat safety check cannot catch it:
+    both arms of a trial share the room, so the control differences to exactly 0.0000
+    across two rooms and the check reads as a clean pass on a meaningless comparison.
 
 ---
 
@@ -1753,13 +1849,26 @@ and §19 should be read first — most of the obvious alternatives already have 
    distribution?
 
 4. **Is the engine's nine-category result too good?** **+0.0879**, finishing 2.7/16 and
-   never last, is still a large effect, and §18 lists the ways the harness flatters it
-   (price-taking bots, unscored legality). What would be the sharpest falsification that does
-   *not* require historical auction data? One of the two standing reasons to discount it has
-   weakened on its own: §20.18 records that the legal/illegal residual has flipped, so the
-   shipped arm's edge sits with the drafts that field a legal five rather than against them.
+   never last, is still a large effect. **Both standing reasons to discount it have now
+   weakened.** §20.18 records that the legal/illegal residual has flipped, so the edge sits
+   with the drafts that field a legal five rather than against them; and §20.19 puts the
+   engine in a room of fifteen opponents who bid the model's own prices with no stars
+   premium and measures **+0.0844 [+0.0692, +0.0996]**, statistically indistinguishable from
+   the price-taking room. What is left of the question is sharper and smaller: **no simulated
+   opponent plans a budget across the draft**, and the continuation frontier is precisely a
+   budget-allocation device, so the engine holds a structural advantage that no room built so
+   far removes. The next falsification is an opponent that reserves money for the slots behind
+   the one in front of it.
 
-5. **Is a sharper blend the right trade, and what should be watching the spend tail?**
+5. **Should the blend read the room?** §20.19's uncomfortable finding: the ensemble's leading
+   build is Balanced in 86% of drafts pooled over seven rooms and **92% in a room where all
+   fifteen opponents are hard punters**. The engine does not tilt against what the field is
+   building, and it structurally cannot — at pick 0 every opponent projects identically
+   (invariant 5) and the viability components never read opponents' realised builds.
+   `infer_opponent_strategy` already infers them for the opponent bid model. Should that
+   signal reach the blend, and what would stop it chasing noise off three real picks?
+
+6. **Is a sharper blend the right trade, and what should be watching the spend tail?**
    §20.14 removed two builds on intervals below zero and the A/B returned +0.0114, CI
    [+0.0023, +0.0206] — the only outcome move in this round of work. It also cost a
    significant −$1.17 of spend with the minimum falling $182 → $142 (§20.18), and the
@@ -1770,10 +1879,10 @@ and §19 should be read first — most of the obvious alternatives already have 
    a different anneal (item 3), or is a $142 draft in 200 simply the price of being right more
    often?
 
-6. **Category independence in the DP (§19.25)**, now that the two collinear categories are
+7. **Category independence in the DP (§19.25)**, now that the two collinear categories are
    gone and the estimated effect (±0.02–0.03) sits at the edge of what N=200 resolves. Worth
    a Gaussian copula, or is that chasing noise?
 
-7. **Whether the board should sort by live personal value rather than static baseline**, and
+8. **Whether the board should sort by live personal value rather than static baseline**, and
    what the right scalar is for a row whose builds disagree (§13) — given that `max_s Δ` has
    already been measured and rejected (§19.1).

@@ -38,6 +38,7 @@ from backend.fbb.sim.bots import (
     make_bots, stars_premium,
 )
 from backend.fbb.sim.gamelogs import CATEGORY_COLUMNS, WeeklyLogs
+from backend.fbb.sim.profiles import ROOMS, room_profiles, willingness
 from backend.fbb.sim.harness import (
     Estimate, HarnessResult, as_dict, estimate, run_trial,
 )
@@ -168,6 +169,74 @@ def test_bot_seats_do_not_move_when_another_seats_draws_change(board):
     for team in teams[:3]:
         assert np.array_equal(full[team].taste, subset[team].taste)
         assert full[team].punt == subset[team].punt
+
+
+def test_the_default_room_reproduces_the_market_that_predates_archetypes(board):
+    """THE PROPERTY EVERY CROSS-ROOM NUMBER RESTS ON (section 20.19).
+
+    `profiles.py` lets the harness draft against differentiated opponents, and the whole
+    table is read by comparing a room's delta to the price-taking room's. That comparison
+    is only worth anything if the price-taking room is still the market every earlier
+    measurement was taken in -- so archetypes are assigned by seat index and consume no
+    randomness, and this pins it three ways: the bots drawn, the bid each one submits, and
+    the auction that results.
+    """
+    teams = tuple(get_settings().team_names)
+    for seed in (0, 1, 7):
+        plain = make_bots(board, teams, seed=seed)
+        roomed = make_bots(board, teams, seed=seed,
+                           profiles=room_profiles("price_takers", teams))
+        for team in teams:
+            assert plain[team].punt == roomed[team].punt
+            assert np.array_equal(plain[team].taste, roomed[team].taste)
+            assert plain[team].profile == "price_taker"
+
+    # The dispatched profile must be the original recipe, not a reimplementation of it.
+    state = derive(())
+    bots = make_bots(board, teams, seed=2)
+    price = np.asarray(live_rate(board, state).price(board.replacement.vor), dtype=float)
+    for team in teams[:4]:
+        for index in (0, 17, 150, 400):
+            assert (willingness(bots[team], board, state, index, float(price[index]))
+                    == bot_willingness(bots[team], board, state, index,
+                                       float(price[index])))
+
+    for seed in (0, 3):
+        plain = run_auction(board, seed=seed)
+        roomed = run_auction(board, seed=seed, room="price_takers")
+        assert [(l.person_id, l.winner, l.price) for l in plain.lots] == \
+               [(l.person_id, l.winner, l.price) for l in roomed.lots]
+
+
+def test_every_room_completes_a_legal_auction(board):
+    """An archetype that cannot fill a roster would silently corrupt its room's delta
+    rather than raising, so every room is run end to end and checked for the same
+    invariants the price-taking one has always had."""
+    settings = get_settings()
+    for room in ROOMS:
+        result = run_auction(board, seed=1, room=room)
+        assert result.state.is_complete, room
+        assert len(result.lots) == settings.total_roster_spots, room
+        for team in settings.team_names:
+            roster = result.state.team(team)
+            assert roster.is_full, (room, team)
+            assert roster.spent <= settings.budget, (room, team)
+
+
+def test_a_room_of_punters_gives_every_seat_something_to_punt(board):
+    """`hard_punter` falls back to the price-taking recipe when it has no punt, so a room
+    that left most seats without one would quietly be a room of price-takers wearing
+    another name -- and its delta would look like a result."""
+    teams = tuple(get_settings().team_names)
+    bots = make_bots(board, teams, seed=5,
+                     profiles=room_profiles("hard_punters", teams))
+    assert all(bots[t].punt is not None for t in teams)
+    assert all(bots[t].punt in get_settings().categories for t in teams)
+
+
+def test_an_unknown_room_is_refused():
+    with pytest.raises(ValueError, match="unknown room"):
+        room_profiles("no_such_room", ("A", "B"))
 
 
 # -- bot behaviour -------------------------------------------------------------

@@ -40,7 +40,8 @@ from ..league.positions import blocks_addition
 from ..league.state import DraftState, derive, validate_purchase
 from ..pricing.market import live_rate
 from ..settings import get_settings
-from .bots import Bot, bot_willingness
+from .bots import Bot
+from .profiles import DEFAULT_ROOM, room_profiles, willingness
 
 #: How many of the top remaining players a nomination is drawn from. Section 12's
 #: "noisy top-5". A HARNESS knob: it sets how much the nomination order can vary
@@ -105,19 +106,26 @@ def run_auction(
     seed: int,
     engine: Seat | None = None,
     engine_team: str | None = None,
+    room: str = DEFAULT_ROOM,
 ) -> AuctionResult:
     """Run one full auction and return the completed draft.
 
     With `engine=None` every seat is a bot -- that is the CONTROL arm. The bots are drawn
     from the same seed either way, so the fifteen seats the engine is not sitting in are
     bitwise identical between the two arms of a paired trial.
+
+    `room` names the mix of opponent archetypes (see `profiles.ROOMS`). It is assigned by
+    seat index and consumes no randomness, so the default room reproduces every result
+    taken before archetypes existed. It also means the CONTROL arm plays whatever seat 0's
+    archetype is, which is what keeps a room's delta readable as "engine minus the manager
+    it replaced" -- and what makes two rooms' deltas comparable only when seat 0 matches.
     """
     settings = get_settings()
     teams = tuple(settings.team_names)
     if engine_team is not None and engine_team not in teams:
         raise ValueError(f"engine_team {engine_team!r} is not one of {teams}")
 
-    bots = make_market(board, teams, seed)
+    bots = make_market(board, teams, seed, room=room)
     purchases: list[Purchase] = []
     lots: list[Lot] = []
 
@@ -159,7 +167,7 @@ def run_auction(
                 bids[team] = int(engine(board, state, team, index, price))
             else:
                 bids[team] = int(
-                    bot_willingness(bots[team], board, state, index, float(price[index]))
+                    willingness(bots[team], board, state, index, float(price[index]))
                 )
 
         if not bids:
@@ -201,7 +209,9 @@ def _positions_of(board):
     return lookup
 
 
-def make_market(board, teams: Sequence[str], seed: int) -> Mapping[str, Bot]:
+def make_market(
+    board, teams: Sequence[str], seed: int, room: str = DEFAULT_ROOM,
+) -> Mapping[str, Bot]:
     """Every seat's bot personality, including the one the engine may replace.
 
     Drawing a bot for the engine's seat too is what makes the control arm free: the same
@@ -209,7 +219,8 @@ def make_market(board, teams: Sequence[str], seed: int) -> Mapping[str, Bot]:
     """
     from .bots import make_bots
 
-    return make_bots(board, tuple(teams), seed)
+    teams = tuple(teams)
+    return make_bots(board, teams, seed, profiles=room_profiles(room, teams))
 
 
 def _next_nominator(

@@ -60,6 +60,7 @@ from backend.fbb.sim.gamelogs import (                          # noqa: E402
 from backend.fbb.sim.harness import (                           # noqa: E402
     SCORERS, as_dict, estimate, format_result, run_harness,
 )
+from backend.fbb.sim.profiles import DEFAULT_ROOM, ROOMS, room_profiles  # noqa: E402
 from backend.fbb.sim.resample import build_donors, describe     # noqa: E402
 from backend.fbb.sim.seats import POLICIES                      # noqa: E402
 
@@ -149,6 +150,10 @@ def main() -> int:
                         help="directory for the heartbeat file watch_harness.py reads")
     parser.add_argument("--label", default=None,
                         help="name for this run in the log and heartbeat filenames")
+    parser.add_argument("--room", default=DEFAULT_ROOM, choices=sorted(ROOMS),
+                        help="which mix of opponent archetypes to draft against "
+                             f"(default {DEFAULT_ROOM}, the price-taking market every "
+                             "earlier measurement was taken in)")
     parser.add_argument("--no-schedule-term", action="store_true",
                         help="ABLATION: run the engine and the parametric scorer with "
                              "S4's schedule-composition variance zeroed")
@@ -165,6 +170,15 @@ def main() -> int:
     print(f"league: {settings.teams} teams, ${settings.budget}, "
           f"{settings.roster_spots} spots, {len(settings.categories)} categories, "
           f"{settings.contributors} contributors, seat {team!r}")
+    # NAME THE ROOM, for invariant 14's reason. The delta depends on who the opponents
+    # are at least as much as on the league shape, and two rooms' numbers sitting in one
+    # table with no record of which is which is the failure that rule exists to prevent.
+    counts: dict[str, int] = {}
+    for profile in room_profiles(args.room, settings.team_names):
+        counts[profile] = counts.get(profile, 0) + 1
+    print(f"room:   {args.room} -- "
+          + ", ".join(f"{n}x {k}" for k, n in sorted(counts.items()))
+          + f"; the control seat plays {room_profiles(args.room, settings.team_names)[0]}")
     if args.no_schedule_term:
         print("ABLATION: S4's schedule-composition variance term is ZEROED, in the "
               "engine\n          and in the parametric scorer. Compare arms on the "
@@ -212,6 +226,7 @@ def main() -> int:
         team=team, first_seed=args.seed, log_path=log_path, progress=progress,
         jobs=args.jobs, season=(args.season if donors is not None else None),
         ablation=("schedule_term" if args.no_schedule_term else None),
+        room=args.room,
     )
     if heartbeat is not None:
         _finish_heartbeat(heartbeat)

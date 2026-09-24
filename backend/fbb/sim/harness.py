@@ -46,6 +46,7 @@ from scipy import stats
 from ..league.state import DraftState
 from ..settings import get_settings
 from .auction import AuctionResult, run_auction
+from .profiles import DEFAULT_ROOM
 from .resample import Donors, resample_scores
 from .scorer import (
     LeagueScores, category_profile, legal_lineups, parametric_scores, roster_names,
@@ -132,6 +133,11 @@ def estimate(values: Sequence[float]) -> Estimate:
 class HarnessResult:
     policy: str
     team: str
+
+    #: Which opponent room the trials were run in. Recorded for invariant 14's reason --
+    #: a summary must say what it was a summary OF -- and it is now load-bearing, because
+    #: the delta depends on the opponents at least as much as on the league shape.
+    room: str = DEFAULT_ROOM
     trials: list[Trial] = field(default_factory=list)
     seconds: float = 0.0
 
@@ -161,14 +167,24 @@ def run_trial(
     weeks: int = 2000,
     team: str | None = None,
     log: list[dict] | None = None,
+    room: str = DEFAULT_ROOM,
 ) -> Trial:
-    """One paired trial. `donors=None` runs the parametric scorer only."""
+    """One paired trial. `donors=None` runs the parametric scorer only.
+
+    BOTH ARMS SHARE THE ROOM, which is what keeps the delta a statement about the engine
+    rather than about the opponents. The control arm plays seat 0's archetype, so a room's
+    delta reads as "the engine minus the manager it replaced" -- and two rooms' deltas are
+    only comparable when seat 0 is the same archetype in both. `profiles.ROOMS` keeps it a
+    price-taker everywhere for exactly that reason.
+    """
     team = team or get_settings().my_team
     started = time.perf_counter()
 
     seat = EngineSeat(policy)
-    engine_arm = run_auction(board, seed=seed, engine=seat, engine_team=team)
-    control_arm = run_auction(board, seed=seed)
+    engine_arm = run_auction(
+        board, seed=seed, engine=seat, engine_team=team, room=room
+    )
+    control_arm = run_auction(board, seed=seed, room=room)
 
     engine_scores = _score(board, engine_arm.state, donors, weeks, seed)
     control_scores = _score(board, control_arm.state, donors, weeks, seed)
@@ -206,6 +222,7 @@ def run_harness(
     jobs: int = 1,
     season: str | None = None,
     ablation: str | None = None,
+    room: str = DEFAULT_ROOM,
 ) -> HarnessResult:
     """Run `n` paired trials on consecutive seeds, on one core or several.
 
@@ -221,7 +238,7 @@ def run_harness(
     `season` and `ablation` exist only to tell a worker how to rebuild.
     """
     team = team or get_settings().my_team
-    result = HarnessResult(policy=policy, team=team)
+    result = HarnessResult(policy=policy, team=team, room=room)
     records: list[dict] = []
     started = time.perf_counter()
     seeds = [first_seed + i for i in range(n)]
@@ -230,7 +247,7 @@ def run_harness(
         for i, seed in enumerate(seeds):
             trial = run_trial(
                 board, seed, policy=policy, donors=donors,
-                weeks=weeks, team=team, log=records,
+                weeks=weeks, team=team, log=records, room=room,
             )
             result.trials.append(trial)
             if progress is not None:
@@ -240,7 +257,7 @@ def run_harness(
         context = multiprocessing.get_context("spawn")
         with futures.ProcessPoolExecutor(
             max_workers=jobs, mp_context=context, initializer=_init_worker,
-            initargs=(policy, weeks, team, season, ablation),
+            initargs=(policy, weeks, team, season, ablation, room),
         ) as pool:
             pending = {pool.submit(_run_one, seed): seed for seed in seeds}
             for done, future in enumerate(futures.as_completed(pending), start=1):
@@ -264,7 +281,7 @@ def run_harness(
 _WORKER: dict = {}
 
 
-def _init_worker(policy, weeks, team, season, ablation) -> None:
+def _init_worker(policy, weeks, team, season, ablation, room=DEFAULT_ROOM) -> None:
     from ..pricing.board import static_board
     from .ablation import zero_schedule_term
     from .gamelogs import load_weekly_logs
@@ -274,7 +291,8 @@ def _init_worker(policy, weeks, team, season, ablation) -> None:
     if ablation == "schedule_term":
         zero_schedule_term(board)
     donors = build_donors(board, load_weekly_logs(season)) if season else None
-    _WORKER.update(board=board, donors=donors, policy=policy, weeks=weeks, team=team)
+    _WORKER.update(board=board, donors=donors, policy=policy, weeks=weeks, team=team,
+                   room=room)
 
 
 def _run_one(seed: int) -> tuple[Trial, dict]:
@@ -282,6 +300,7 @@ def _run_one(seed: int) -> tuple[Trial, dict]:
     trial = run_trial(
         _WORKER["board"], seed, policy=_WORKER["policy"], donors=_WORKER["donors"],
         weeks=_WORKER["weeks"], team=_WORKER["team"], log=records,
+        room=_WORKER["room"],
     )
     return trial, records[0]
 
@@ -404,6 +423,7 @@ def as_dict(result: HarnessResult, scorers: Sequence[str] = SCORERS) -> dict:
     return {
         "policy": result.policy,
         "team": result.team,
+        "room": result.room,
         "n": len(result.trials),
         "seconds": result.seconds,
         "league": {

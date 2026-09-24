@@ -70,6 +70,13 @@ PUNT_LEAN_DISCOUNT = 0.10
 MIN_TASTE = 0.05
 
 
+#: RNG stream for the punt a `hard_punter` is GIVEN when the ordinary lean did not draw
+#: one. Separate from the per-seat stream on purpose: drawing it inline would shift every
+#: subsequent draw for that seat and the default room would stop being bitwise
+#: reproducible, which is the one property the whole room comparison rests on.
+_FORCED_PUNT_STREAM = 0xBEE5
+
+
 @dataclass(frozen=True)
 class Bot:
     """One seat's persistent personality. Drawn once, at setup, from the trial seed."""
@@ -82,17 +89,28 @@ class Bot:
     #: (n_players,) multiplicative taste, centred on 1.0. Indexed by POOL INDEX.
     taste: np.ndarray
 
+    #: Which archetype in `profiles.PROFILES` decides what this seat does with the two
+    #: fields above. Defaults to the price-taking recipe this module documents, so a Bot
+    #: built without one behaves exactly as every Bot did before archetypes existed.
+    profile: str = "price_taker"
+
     def __repr__(self) -> str:  # keeps per-draft logs readable
-        return f"Bot({self.team!r}, punt={self.punt!r})"
+        return f"Bot({self.team!r}, {self.profile}, punt={self.punt!r})"
 
 
-def make_bots(board, teams: Sequence[str], seed: int) -> dict[str, Bot]:
+def make_bots(
+    board, teams: Sequence[str], seed: int, profiles: Sequence[str] | None = None,
+) -> dict[str, Bot]:
     """Draw every seat's personality from one seed.
 
     Each seat gets its own RNG stream, keyed on (seed, seat index), so seat 3's draws do
     not move when seat 2's do. That is what lets the engine arm and the control arm share
     a market: the fifteen bot seats are bitwise identical between the two runs, and only
     the seat under test differs.
+
+    `profiles` assigns archetypes by seat index and is never drawn, so passing None --
+    or a room of all price-takers -- reproduces every measurement taken before
+    `profiles.py` existed, bitwise.
     """
     settings = get_settings()
     n = len(board.pool.players)
@@ -105,7 +123,13 @@ def make_bots(board, teams: Sequence[str], seed: int) -> dict[str, Bot]:
             else None
         )
         taste = np.maximum(1.0 + rng.normal(0.0, PRICE_NOISE_SD, n), MIN_TASTE)
-        bots[team] = Bot(team=team, punt=punt, taste=taste)
+        profile = "price_taker" if profiles is None else profiles[seat]
+        if profile == "hard_punter" and punt is None:
+            # A punter with nothing to punt is a price-taker, which would quietly make
+            # a "room of punters" partly a room of something else. Give it one.
+            forced = np.random.default_rng([seed, seat, _FORCED_PUNT_STREAM])
+            punt = str(forced.choice(settings.categories))
+        bots[team] = Bot(team=team, punt=punt, taste=taste, profile=profile)
     return bots
 
 
