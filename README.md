@@ -33,8 +33,8 @@ the engine fields a **legal starting five in 41% of drafts against its control's
 and the harness does not score positional legality — so part of that +0.0158 is paid for
 in a currency your real league does collect. And the remaining failure mode is **price
 concentration**: the drafts where it buys three players in the sixties and fills with
-minimum bids finish 10.3/16, against 5.3/16 when it spreads the same $200 over five or
-six.
+minimum bids finish 10.3 of 16 on average, against 5.3 of 16 when it spreads the same $200
+over five or six — both measured at 16 × 7.
 
 > ↩️ **THE LEAGUE IS BACK TO NINE CATEGORIES as of 2026-09-22.** PF (fouls) and FGMI
 > (field goals missed) were added on 2026-09-18 and removed four days later. Nine
@@ -229,10 +229,10 @@ Once the pool imports cleanly, look at what it prices:
 
 This is a required step, not a convenience. Three of this system's worst bugs were
 invisible to unit tests and to reading the formulas, and obvious within thirty seconds of
-looking at an actual board. The script checks the reference shape — ~144 of ~430 players
-clear replacement (exactly the league roster-spot count), the top of the board is the
-consensus top-5 at roughly $75–115, the tail bottoms out at $1 — and then prints the
-board so you can judge the names yourself.
+looking at an actual board. The script checks the reference shape — about as many players
+clear replacement as the league rosters (142 against a target of 140 at 20 × 7), the top of
+the board is the consensus top-5 at roughly $69–139, the tail bottoms out at $1 — and then
+prints the board so you can judge the names yourself.
 
 It also prints each category's week-to-week noise as denominator inflation over a plain
 Z-score. If any category shows ~1.00 there, units have slipped somewhere and the
@@ -309,25 +309,39 @@ difference. **A `—` means no signal, not "worth nothing"** — use market pric
 players. The ⭐ (fits your build) and green tint (at least one auction increment of expected
 surplus) are separate signals and stay useful.
 
-Before the first pick, **84 of 145 rows render as `—`**, and where they sit matters more
-than the count: every player above $50 is priced, 9 of 33 are blank in the $25–50 band, and
-53 of 62 are blank below $12. So the blanks are concentrated exactly where a blank costs
-you nothing — pay market for a $2 player — and the expensive tier that actually decides a
-draft is fully priced, near market (Jokić $118 against a $140 market, SGA $118 against
-$117). ⚠️ This changed sharply under Phase 12's S3: at the old `contributors = 7` only 1 of
-145 was blank, but that board also called 139 of 145 players a bargain and valued the top
-nine at $890 against a $200 budget. **S5's harness run adjudicated this**, and the post-S3 board
-wins: the seat spends its whole budget and beats its own control, where the pre-S1 build
-could not spend $200 at all. The blanks do not starve it.
+Before the first pick, **51 of 142 rows render as `—`**, and where they sit matters more
+than the count: every player above $50 is priced (0 of 20 blank), 6 of 47 are blank in the
+$25–50 band, 13 of 35 in $12–25, and 32 of 40 below $12. So the blanks are concentrated
+exactly where a blank costs you nothing — pay market for a $2 player — and the expensive
+tier that actually decides a draft is fully priced and close to market: Jokić $132 against
+a $139 market, SGA $112 against $121, Wembanyama $100 against $117.
 
-**The board shows the whole pool — all 428 — and marks the 283 below replacement in red
+⚠️ **The middle of the board is compressed, though, and that is the live weakness.** The 26
+players spanning ranks 5 through 30 are priced inside **$14.19** of each other, against
+$51.76 at 16 × 7 — so the walk-away column separates the top tier well and the middle tier
+poorly. MODEL_BRIEF §20.20 measures why across four league shapes and §20.21 records that the
+punt-menu edit moved every one of these figures: the compression is a search artefact of
+`OPTION_POINTS`, the number of budget levels the completion generators run at, and it widens
+sharply when that ladder is refined. Treat close walk-aways in the middle as ties rather
+than as a ranking.
+
+⚠️ The blank rate moved once before, under Phase 12's S3: at the old `contributors = 7`
+only 1 of 145 was blank, but that board also called 139 of 145 players a bargain and valued
+the top nine at $890 against a $200 budget. **S5's harness run adjudicated that**, and the
+post-S3 board wins: the seat spends its whole budget and beats its own control, where the
+pre-S1 build could not spend $200 at all. The blanks do not starve it.
+
+**The board shows the whole pool — all 428 — and marks the 286 below replacement in red
 rather than hiding them.** It used to default to the rosterable tier, which was right for
 draft night and wrong the rest of the time in two ways: a hidden row is indistinguishable
 from a player who is not in the projections at all, and the `#` column then skipped
 numbers, because rank is over the whole pool while replacement is **per position**. Those
-missing ranks were almost all centres — the bar at C sits at −0.443 against −0.675 at SG,
-since the 46th-best centre is a far better player than the 46th-best shooting guard. The
-`VOR > 0` chip still filters to the 145 that clear replacement, one click away.
+missing ranks track whichever positions run DEEP at the searched rank, and at 20 × 7 the
+bars run SG −0.542, PF −0.773, SF −0.825, C −0.975, PG −1.118. A lower bar is easier to
+clear, so point guard and centre clear freely while the 46th-best shooting guard is a
+genuinely better player than the 46th-best point guard. Of the top 200 by baseline value the
+58 that do not clear have their bar set mostly by **SF** (27 of 58) and **PG** (15). The
+`VOR > 0` chip still filters to the 142 that clear replacement, one click away.
 
 A red row is still draftable. It means a freely available player at that position is worth
 as much, so he prices at the $1 floor and no walk-away curve is run for him — which is why
@@ -347,8 +361,9 @@ by `validate_purchase` with its own sentence, and the board marks the row `C FUL
 you get that far. Position *minimums* stay advice — a roster with no centre yet is
 mid-draft, not illegal. The case for the split is measured: with the cap advisory, a room
 of sixteen engines finished with teams holding five and six eligible centres, one team
-holding **zero**, and 7 of 16 rosters able to field a legal five; with it enforced, 13 of 16
-can, nobody is over the cap, and the starved team ends up with three.
+holding **zero**, and 7 of those 16 rosters able to field a legal five; with it enforced, 13
+of 16 can, nobody is over the cap, and the starved team ends up with three. (Measured at
+16 × 7, before the team count moved to 20.)
 
 The **Spread** column is how much the punt builds disagree about a player, with a mark
 beside it saying which kind of zero a zero is: `=` already in your projected roster, `·`

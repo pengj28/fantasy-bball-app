@@ -9,8 +9,9 @@ the board is internally consistent and still wrong.
 
 The known-good reference shape, from a sane pool:
 
-  * ~144 of ~430 players clear replacement -- exactly the league roster-spot count
-  * the top of the board is the consensus top-5 fantasy players, at roughly $75-115
+  * about as many players clear replacement as the league rosters -- 142 against a
+    target of 140 at 20x7, and the search re-runs on a settings edit
+  * the top of the board is the consensus top-5 fantasy players, at roughly $69-139
   * the tail bottoms out near $1
 
     python backend/scripts/check_board.py [path-to-saved-page]

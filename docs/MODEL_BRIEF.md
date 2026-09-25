@@ -23,7 +23,7 @@ is why.
 
 ## 0. The league, which is fixed and not up for redesign
 
-- 16 teams, $200 auction budget each, $1 minimum bid, **7 roster spots**.
+- 20 teams, $200 auction budget each, $1 minimum bid, **7 roster spots**.
 - **Head-to-Head, Most Categories.** You win a week by taking a majority of categories.
 - **9 categories:** FG%, FT%, 3PM, PTS, REB, AST, STL, BLK, TO. One is negated (TO — lower
   is better). Majority = `9 // 2 + 1` = **5 of 9**, derived from the active set at call
@@ -38,15 +38,27 @@ is why.
   counts against it) is **not a league rule** — see §20.10.
 - The category count must be **odd** — settings validation refuses an even set, because
   every complementarity invariant in the codebase assumes ties are impossible.
+- **2 IR slots**, which the model does not represent and which are not a settings field.
+  Availability already discounts a player's *production* for games missed; what an IR slot
+  changes is that the roster spot they occupy while out stops being fully consumed — §20.22.
 
-`categories` and `roster_spots` are runtime settings read at call time. The 9 → 11 → 9
-category round trip cost one settings edit. The 9 → 7 roster change cost one settings edit
-plus 24 test assertions that had written the old league size down as a literal; the model
-itself needed no change, and those tests now read the number from settings so it cannot
-happen a third time. **What the edit does not do is re-measure** — §20.13 lists every number
-in this brief that was taken at nine spots. The harness was the important one and it has now
-been re-run (§18): the engine's edge roughly halved, +0.1461 → +0.0790. Two later changes
-have moved it since, and the shipped figure is **+0.0879** (§20.8, §20.14).
+`categories`, `teams` and `roster_spots` are runtime settings read at call time. The
+9 → 11 → 9 category round trip cost one settings edit. The 9 → 7 roster change cost one
+settings edit plus 24 test assertions that had written the old league size down as a
+literal; the model itself needed no change, and those tests now read the number from
+settings so it cannot happen a third time. The **16 → 20 team change on 2026-09-24** cost one
+settings edit and nothing else. Roster spots did not move: this league has run seven since
+the 9 → 7 edit, and §20.15's sweep from 6 to 30 teams is why the team count alone was
+expected to be free.
+
+**What an edit does not do is re-measure**, and this is the single most important thing to
+know when reading the numbers below. §20.13 tracks it. Derived quantities — κ, replacement
+rank, the exchange rate, the feasibility cap — follow a settings edit on their own and are
+quoted here at the live 20 × 7 shape. Measured quantities do not, and every one keeps the
+league it was taken at. **The harness has never been run at 20 × 7.** Its two columns are
+**+0.0879** at 16 × 7 (§20.8, §20.14) and **+0.1380** at 20 × 8 (§20.20) — and 20 × 8 is a
+shape this league did not adopt, so neither figure is the live one. That gap is the largest
+single piece of missing evidence in this document.
 
 ---
 
@@ -62,9 +74,9 @@ Hashtag projections (saved HTML)
   → exchange rate $/win-unit → market_price                        [market.py]
                                       ──── static, cached, never moves ────
   → draft state (append-only log, fully re-derived)                [state.py]
-  → all 16 rosters imputed to 9 players                            [imputation.py]
+  → all 20 rosters imputed to 7 players                            [imputation.py]
   → Model B: marginal value = Δ P(win ≥5 of 9 | top-weighted)      [marginal.py, winprob.py]
-  → punt ensemble: 9 builds, viability-weighted, slope-normalised  [punt.py]
+  → punt ensemble: 7 builds, viability-weighted, slope-normalised  [punt.py]
   → fit delta (live blend − neutral blend)                         [live.py]
   → opponent bids (gen 2) → expected clearing price                [bids.py]
   → continuation frontier → WTP curve in price → zero crossing     [wtp.py]
@@ -75,9 +87,9 @@ Hashtag projections (saved HTML)
 Everything above the dashed line is draft-state-independent and cached on the projection
 file's mtime plus a settings version counter. Everything below recomputes on every pick.
 
-**Live board at pick 0, current pool (428 players):** replacement rank 47, 145 clear
-replacement, spendable budget $3,056, $13.62 per unit of VOR, feasibility cap $192, top
-price $108 (Jokic), $93 (Gilgeous-Alexander), $91 (Wembanyama).
+**Live board at pick 0, current pool (428 players):** replacement rank 46, 142 clear
+replacement, spendable budget $3,860, $17.82 per unit of VOR, feasibility cap $194, top
+price $139 (Jokic), $121 (Gilgeous-Alexander), $117 (Wembanyama).
 
 ---
 
@@ -183,7 +195,7 @@ G_c(player) = (weekly_mean_c − anchor_mean_c) / sqrt(σ_c² + κ · τ_c²)
 
 where `σ_c` is the *between-player* spread of weekly means and `τ_c` is the *within-player*
 week-to-week noise. With `τ = 0` this reduces exactly to a Z-score; the test suite asserts
-that identity. `κ = 2N/(2N−1)` with `N = contributors = 9`, so **κ = 18/17 ≈ 1.0588**, a
+that identity. `κ = 2N/(2N−1)` with `N = contributors = 7`, so **κ = 14/13 ≈ 1.0769**, a
 finite-team correction for the player contributing their own variance.
 
 **The anchors are bootstrapped.** Pass 1 scores everyone against the full pool to get a
@@ -242,9 +254,10 @@ change actually shows up in the model — see §20.11 and §20.12.
 
 Replacement level is **calibrated by search, per position**, not assumed. The rank at which
 a position's replacement level sits is found by requiring that the number of players
-clearing replacement league-wide equals `teams × roster_spots = 112`. Currently rank **37**,
-with 115 clearing. (At nine spots it was rank 47 with 145 clearing; the target is read from
-settings and the search re-runs, so this followed the roster change without a code edit.)
+clearing replacement league-wide equals `teams × roster_spots = 140`. Currently rank **46**,
+with 142 clearing. (At 16 × 7 it was rank 37 with 115 clearing, and at 16 × 9 rank 47 with
+145; the target is read from settings and the search re-runs, so this followed both the
+roster change and the team change without a code edit.)
 
 Reading `position_minimums` as demand puts replacement wildly off, which is why the search
 exists. A player is measured against the **lowest** replacement level among the positions
@@ -261,8 +274,8 @@ $/unit = spendable_budget / Σ(positive VOR)
 market_price = VOR × $/unit
 ```
 
-`spendable_budget = total_budget − (roster spots that must be filled at $1)` = $3,056 of
-$3,200 currently, giving **$13.62 per unit of VOR**.
+`spendable_budget = total_budget − (roster spots that must be filled at $1)` = $3,860 of
+$4,000 currently, giving **$17.82 per unit of VOR**.
 
 The **frozen** rate is computed once pre-draft and used forever by the imputation layer;
 using the live rate there would be circular. The **live** rate recomputes as players leave
@@ -288,7 +301,7 @@ picks in one operation, or the next derivation refuses the whole draft.
 
 ## 9. Imputation — the structural core of the live layer
 
-Every one of the 16 teams is projected to a **full 9-man roster** by filling empty slots
+Every one of the 20 teams is projected to a **full 7-man roster** by filling empty slots
 with real undrafted players priced at a sequential budget walk-down. A team that has spent
 big gets cheaper stand-ins, because that money is genuinely gone.
 
@@ -298,9 +311,9 @@ category reads ~0% and turnovers ~100%, and the whole board becomes noise. Imput
 sides is what makes pick-3 and pick-90 comparable.
 
 Stand-ins are **real undrafted players**, never synthetic archetypes, and never someone
-already bought. At $200 across 9 slots they cluster near $22.
+already bought. At $200 across 7 slots the pick-0 bodies run $1.77–$42.60, mean $28.09.
 
-**At pick 0 all 16 projected teams are bitwise identical**, which is the property that makes
+**At pick 0 all 20 projected teams are bitwise identical**, which is the property that makes
 the neutral baseline exact (§11).
 
 ---
@@ -406,7 +419,7 @@ always, and the standings drift instead of committing. The upside of punting exi
 slope, so a punt strategy's marginals live on a systematically smaller scale. Blending them
 raw drags the ensemble's level below the Balanced values every other team is priced with,
 personal fit sits under 1 for nearly every player, and you underbid the whole board — in
-simulation, a seat doing exactly this finished ~14/16 with $150 unspent. Each strategy's
+simulation, a seat doing exactly this finished ~14th of 16 with $150 unspent. Each strategy's
 marginals are therefore rescaled by `Balanced slope / strategy slope` before blending, which
 equalises what an average stat bump is worth across builds while preserving each build's
 relative player ordering. Normalisation factors are asserted to stay in a bounded band.
@@ -457,7 +470,7 @@ So the implemented object is a weighted mean **motivated** by the expansion, wit
 empirically motivated corrections: the viability composite, which exists because raw fit
 alone ranked an obviously-wrong build #1 on 2 of 4 hand-built rosters, and slope
 normalisation, which exists because blending raw punt marginals underbids the whole board
-(a seat doing exactly that finished ~14/16 with $150 unspent). Both are justified by what
+(a seat doing exactly that finished ~14th of 16 with $150 unspent). Both are justified by what
 they fix, not by the expansion. Either an explicitly transformed utility should be defined
 whose LSE *is* this expression, or the LSE should be demoted to what it actually is here —
 the reason a weighted mean rather than a max is the right *shape*. §19.1 is the measurement
@@ -527,12 +540,13 @@ price: the price at which the candidate stops being worth it to you.
 MAX BID = min(zero crossing, feasibility cap)
 ```
 
-The feasibility cap is what you can actually spend and still fill your roster ($192 at pick
+The feasibility cap is what you can actually spend and still fill your roster ($194 at pick
 0). The opponent ceiling is **not** applied here.
 
 **A collapsed curve is not a valuation of zero.** If the curve is already at or below zero
 at `P = $0`, the lookahead returned *no signal*. Those render **blank**, never "$0" — at
-pick 0 that is **48 of 145** curves. Phase 8 measured the cost of reading those as
+pick 0 that is **51 of 142** curves at 20 × 7, against 48 of 145 at nine spots; §20.20 and
+§20.21 are why it moved. Phase 8 measured the cost of reading those as
 valuations: a seat that does bids nothing on 57% of lots, leaves $56 of $200 unspent and
 loses by 0.038 of win rate at N=200. A genuinely *low* walk-away ($3 on a $40 player) is
 real signal and still prints, because that one means "trap for your build".
@@ -1390,6 +1404,44 @@ number about a league that no longer exists, and the real figure is roughly **ha
 §18 now carries the seven-spot column and the STALE banner is gone. The fix itself is
 delta-neutral on a paired interval of ±0.005; see §20.7.
 
+**EXTENDED 2026-09-25 — and the shape that went live is NOT the one §20.20 measured.**
+On 2026-09-24 `settings.json` went from 16 teams to **20 teams, roster spots unchanged at
+seven**. §20.20 had just measured 20 × **8** end to end as the expected shape. It is not the
+adopted one, so §20.20's headline column describes a league that does not exist, and the
+**20 × 7** columns inside its own two sweep tables are the live ones: 142 rows priced, 35.9%
+collapsed, $14.19 across ranks 5–30, 132/160 legal completed rosters. Those four cells were
+re-derived from the live pool on 2026-09-25 and reproduce exactly.
+
+**THE DESCRIPTIVE SECTIONS NOW READ AT 20 × 7.** §0, §1, §4, §6, §7, §9 and §15: κ = 14/13,
+replacement rank 46 with 142 clearing against a target of 140, spendable $3,860 of $4,000 at
+$17.82 per unit of VOR, feasibility cap $194, imputation to a full 7-man roster, stand-ins
+running $1.77–$42.60, and 51 of 142 pick-0 curves collapsed where §15 still said 48 of 145.
+Several of those were **nine**-spot numbers that had outlived two league changes — κ = 18/17
+and the $13.62 exchange rate were wrong before the team count ever moved.
+
+**THE AUDIT MATTERED MORE THAN THE EDIT.** A second-opinion review read the stale κ, the
+$3,056 budget and the $192 cap and asked whether they were *hardcoded values* rather than
+stale prose — the right question, and the expensive one to get wrong. They are not. Every one
+is derived from `get_settings()` at call time: κ in `settings.py`, the budget and rate in
+`market.py`, the cap from `DraftState`. `N_CONTRIBUTORS = 7` in `constants.py` is the only
+league-shaped literal left in the model layer and nothing reads it, which is why it is kept
+and labelled dead. The prose had drifted; the code had not. Checked before anything was
+edited, which is why this is a documentation commit and not a model commit. The reviewer also
+derived κ = 14/13 for seven contributors independently, and that is now the shipped value.
+
+**WHAT WAS DELIBERATELY NOT CHANGED, AND THIS IS THE RULE.** Nothing measured. §18's harness
+columns, the nine-vs-seven table above, §20.14's punt measurements and §20.20's 20 × 8 run all
+keep the league they were taken at. A derived quantity follows a settings edit; a measured
+one does not, and relabelling one to match the current league is how a brief starts lying.
+Two bare ranks in §12 and §13 went from "~14/16" to "~14th of 16" for 8e21cbc's reason.
+
+**AND THE GAP THIS OPENS IS THE REAL COST.** There is no harness number at 20 × 7. The
+shipped +0.0879 is 16 × 7 and the +0.1380 is 20 × 8. §20.15 swept `teams` 6–30 and found the
+board structurally invariant with replacement landing on `teams × roster_spots` every time,
+which is the reason to expect the team count to be close to free — but that sweep measured
+invariants, not win rate. A paired N=200 run at 20 × 7 is now the cheapest thing that would
+close it, and it should happen before draft night.
+
 **20.14 — The punt menu needs re-curating at seven spots.** `check_punt_menu.py` re-measured:
 
 | build | vs balanced field | sd | on menu |
@@ -1792,15 +1844,28 @@ established is that the model currently cannot, and that the assumption was neve
     heterogeneous market".
   * N=100 per room against §18's N=200, so the intervals are wider by about a third.
 
-**20.20 — The prospective league (20 teams, 8 spots, 2 IR) measured end to end: the model
-is invariant, the max-bid column is not, and the number the app puts on screen fell 29%
-when the menu changed without anyone measuring it.** The operator expects to run 20 teams
-× 8 roster spots, all eight active daily with voluntary benching, plus 2 IR slots. Budget
-assumed unchanged at $200. Nothing below was run against `backend/data/settings.json`;
+**20.20 — A prospective 20 × 8 league measured end to end: the model is invariant, the
+max-bid column is not, and the number the app puts on screen fell 29% when the menu changed
+without anyone measuring it.**
+
+> ⚠️ **THE LEAGUE DID NOT ADOPT THIS SHAPE.** On 2026-09-24 it went to **20 teams × 7
+> roster spots** — the team count moved and the roster did not. Everything below that is
+> labelled 20 × 8 therefore describes a hypothetical, including the headline collapse figure
+> of 55.3% and the $0.88 plateau. **The 20 × 7 cells in the two sweep tables are the live
+> ones** (142 rows, 35.9%, $14.19, 132/160 legal), and they were re-derived from the live
+> pool on 2026-09-25 and reproduce exactly. §20.13 records this. The entry is kept in full
+> because the eight-spot column is what isolates the roster-depth mechanism, and because the
+> two instrument defects it found are real at any shape.
+
+The measurement assumed 20 teams × 8 roster spots, all eight active daily with voluntary
+benching, plus 2 IR slots. Budget assumed unchanged at $200. Nothing below was run against `backend/data/settings.json`;
 every figure is taken through `FBB_SETTINGS_PATH` against a scratch config.
 
-*The live config was 16 × 7 throughout the measurements and was changed to 20 × 8 through
-the League Settings tab afterwards, on the same day.* Recorded because §20.15's resize
+*The live config was 16 × 7 throughout the measurements and was changed through the League
+Settings tab afterwards, on the same day.* ⚠️ **That edit set `roster_spots` to 8 and the
+league is 7** — the team count was the only thing that should have moved. Caught on
+2026-09-25 (§20.13); until it is corrected the app calibrates replacement to 140 rostered
+players' worth of demand as 160, which mis-scales every price on the board. Recorded because §20.15's resize
 hazard makes the ORDER matter: the draft log replayed to zero purchases at the time, so
 `derive()` is clean and nothing was at risk — but the same edit against a log holding picks
 on seats that survive is fine only because growing a league APPENDS seats. **Shrinking it
@@ -1998,8 +2063,8 @@ actually out, not what to do about it.** Note the offset, too: if every seat has
 slots, the ROOM will bid these players up as well, and `market_price` is a prediction about
 the room (§20.6) — so part of this correction arrives on its own.
 
-**Voluntary benching, by contrast, needs nothing.** Eight players against eight daily slots
-means `contributors = roster_spots = 8` is exact, and the option to sit someone is an option
+**Voluntary benching, by contrast, needs nothing.** Seven players against seven daily slots
+means `contributors = roster_spots = 7` is exact, and the option to sit someone is an option
 the manager may decline. It can only add value, so the model's number is a lower bound,
 which is the safe direction. §19.4's measurement — that the true cost of a daily cap was
 0.20% of roster VOR, 22× less than the naive reading — is the reason not to build machinery
@@ -2154,10 +2219,14 @@ and says what has already been tried so a reviewer does not spend their effort
 re-proposing it. It is a *summary* — where it and the sections above disagree, the sections
 above are the record.
 
-> Some prose in §4, §7 and §9 still carries nine-roster-spot literals (κ = 18/17, "$13.62
-> per unit of VOR", "full 9-man roster", stand-ins clustering "near $22"). The figures in
-> this packet were re-measured on 2026-09-24 and are the current ones. §20.13 is the entry
-> that tracks that staleness; those three are not yet fixed.
+> ⚠️ **The live league is 20 teams × 7 roster spots** as of 2026-09-24 — the team count
+> moved and the roster did not. This packet was written when 20 × 8 was expected, so every
+> 20 × 8 figure in it (55.3% collapse, the $0.88 plateau, Balanced falling to last) describes
+> a shape that was not adopted. Where a 20 × 7 column exists it is the live one. The
+> nine-roster-spot literals that used to sit in §4, §7 and §9 (κ = 18/17, "$13.62 per unit of
+> VOR", "full 9-man roster", "near $22") were corrected on 2026-09-25 and now read at
+> 20 × 7. §20.13 records what changed and what deliberately did not. Every *measured* figure
+> in this brief still carries the league it was taken at, and most of them are 16 × 7.
 
 ### 23.1 What the system is
 
@@ -2174,10 +2243,11 @@ effect depends on attempt volume rather than their own rate. Majority is 5 of 9,
 the live set at call time. An even category count is refused because every complementarity
 identity in the codebase assumes ties are impossible.
 
-Currently 16 teams × 7 roster spots, $200 budget, $1 minimum bid. **The operator expects to
-move to 20 teams × 8 roster spots plus 2 IR slots**, all eight active daily with voluntary
-benching. Both shapes are measured below. Every league parameter is a runtime setting read
-at call time, never captured at import.
+**Currently 20 teams × 7 roster spots**, $200 budget, $1 minimum bid, all seven active
+daily, plus 2 IR slots the model does not represent (§20.22). The team count moved from 16 on
+2026-09-24; the roster has been seven since well before that. A 20 × **8** shape was measured
+in §20.20 while it was expected and was **not** adopted, so its figures are hypothetical.
+Every league parameter is a runtime setting read at call time, never captured at import.
 
 ### 23.2 The pipeline, and the terms a reviewer needs
 
@@ -2192,7 +2262,7 @@ projections (saved HTML)  →  weekly mean/variance per player per category
 **G-score.** A Z-score that additionally discounts categories that swing week to week:
 `G_c = (mean_c − anchor_c) / sqrt(σ_c² + κ·τ_c²)`, where σ is *between-player* spread and τ
 is *within-player* week-to-week noise. With τ=0 it reduces exactly to a Z-score. κ =
-2N/(2N−1) for N contributing players — **1.0769 at 7 spots, 1.0667 at 8**. Anchors are
+2N/(2N−1) for N contributing players — **14/13 ≈ 1.0769 at the live 7 spots**. Anchors are
 bootstrapped off the top 200 rather than the full ~430 pool, because scoring everyone
 against their own mean drags the "average player" down and miscalibrates replacement badly.
 Percentage categories use a volume-weighted `p̄ = Σmakes/Σattempts`, which is forced by an
@@ -2202,13 +2272,14 @@ algebraic identity, not chosen.
 final value.
 
 **Replacement level** is *searched*, per position, by requiring that the number of players
-clearing it league-wide equals `teams × roster_spots`. Rank 37 at 16×7, rank 52 at 20×8.
+clearing it league-wide equals `teams × roster_spots`. **Rank 46 at the live 20×7**, against
+rank 37 at 16×7 and rank 52 at the unadopted 20×8.
 Reading the league's position minimums as demand instead puts it wildly off. **VOR** =
 baseline_value − replacement level at the player's best-eligible position.
 
 **market_price** = VOR × (spendable budget / Σ positive VOR). **This is a prediction about
 what the ROOM will pay, not what the player is worth to you** — the two are deliberately
-separate objects. $19.96 per unit of VOR at 16×7, $15.78 at 20×8.
+separate objects. **$17.82 per unit of VOR at the live 20×7**, against $19.96 at 16×7.
 
 **Imputation.** Every team, including the opponents, is projected to a *full* roster by
 filling empty slots with real undrafted players at a sequential budget walk-down. Without
