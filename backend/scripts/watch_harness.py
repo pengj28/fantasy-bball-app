@@ -121,7 +121,8 @@ def _render(runs: list[dict], expect: int) -> str:
             lines.append(
                 f"    {scorer:10s} delta {delta['mean']:+.4f}  "
                 f"CI [{delta['low']:+.4f}, {delta['high']:+.4f}]  {verdict}   "
-                f"rank {stats['rank_mean']:.1f}/16  won {100 * stats['win_fraction']:.0f}%"
+                f"rank {stats['rank_mean']:.1f}/{run.get('teams', '?')}  "
+                f"won {100 * stats['win_fraction']:.0f}%"
             )
         lines.append(
             f"    spend ${run['spend_mean']:.0f}   legal five "

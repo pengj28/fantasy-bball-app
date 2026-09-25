@@ -57,8 +57,13 @@ def main() -> int:
     rank = np.array([r["rank"][scorer] for r in rows])
     spent = np.array([r["spent"] for r in rows], dtype=float)
 
+    # Read off the log, never written down here: a run at any team count other than
+    # sixteen printed its rank against a literal 16 until 2026-09-24. Logs written
+    # before that do not carry the field, so fall back to the seats that appear in
+    # the purchase list rather than guessing.
+    seats = rows[0].get("teams") or len({p["team"] for p in rows[0]["purchases"]})
     print(f"{len(rows)} drafts, policy {rows[0]['policy']!r}, scored by {scorer}")
-    print(f"delta {delta.mean():+.4f}   rank {rank.mean():.1f}/16   "
+    print(f"delta {delta.mean():+.4f}   rank {rank.mean():.1f}/{seats}   "
           f"spend ${spent.mean():.0f}")
 
     _budget(spent, delta, rank)

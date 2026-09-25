@@ -608,6 +608,11 @@ rightmost column is the shipped engine.
 | spend | $200 (min $193) | $195 (min $152) | $198 (min $183) | $198 (min $182) | **$197 (min $142)** |
 | legal starting five | 41% (control 68%) | 89% (control 96%) | 84% (control 86%) | 81% (control 86%) | **76%** (control 86%) |
 
+**If the league moves to 20 teams × 8 spots, none of this column describes it.** §20.20
+re-measures it at **+0.1380 [+0.1141, +0.1619]**, rank 2.4/20, legal five 88% against a
+control of 89%. That is a re-measurement of a different league and is not differenceable
+against this one, for §20.13's reason.
+
 The last three columns are two A/Bs on the same 200 seeds, not re-measurements. The
 dollar-resolved price grid was **−0.0025, 95% CI [−0.0119, +0.0069]** (§20.8) and the
 seven-build menu was **+0.0114, 95% CI [+0.0023, +0.0206]** (§20.14) — the second is the
@@ -663,7 +668,10 @@ will not buy stars" finding must be read against that 1.41, not against the boar
   five in **76%** of drafts against the control's 86%. It has drifted down across two
   consecutive A/Bs — 84% → 81% → 76% — on paired differences that both straddle zero
   (§20.8, §20.18), so the trend is suggestive and not established. Both sides got worse when
-  the roster shrank, which is §20.12's 18.8% arriving in the harness. At nine spots the figures were 89%
+  the roster shrank, which is §20.12's 18.8% arriving in the harness. **And it reverses when
+  the roster grows: at eight spots the engine reads 88% against its control's 89%, and the
+  deficit is gone** (§20.20), so the gap is a function of how many flex slots sit behind the
+  five minimums rather than something the engine is doing wrong. At nine spots the figures were 89%
   against 96%, and the illegal rosters scored slightly *better* (+0.1560, n=22, against
   +0.1448, n=178), so a sliver of the delta is still paid in a currency the harness does not
   collect.
@@ -1163,6 +1171,12 @@ and the two halves turn out to have nothing in common: one is free and has no di
 the other is expensive and only ever points up. The old coupled sweep was their sum, which
 is why it came out non-monotone and could not attribute itself.
 
+> **Every collapse figure and every dollar in this entry was measured on the NINE-BUILD
+> menu, which §20.14 replaced the next day.** The tables are left exactly as they were
+> taken — they are the record the reasoning below was built on — but the shipped board now
+> reads 16.1% where these say 6.2%, and its median walk-away is $29.74 rather than $41.82.
+> **§20.21 is the isolation, and it inverts this entry's shipping decision.**
+
 **PRICE RESOLUTION IS FREE, AND THE SHIPPED NINE POINTS WERE BADLY WRONG PER ROW.** Held at
 nine generation levels and swept alone, at pick 0, sixteen teams, seven spots:
 
@@ -1278,6 +1292,11 @@ for a 2.6-point collapse improvement at the shipped shape, and shipping it in th
 window as the dollar-resolved price grid would make both unattributable — the rule §20.14
 was held to. The knob exists, it is named, and it is measured; raising it is a decision
 with a stopwatch attached, and the honest order is to A/B the free change first.
+
+*Superseded 2026-09-24 on the price, not the principle (§20.21).* "2.6 points of collapse"
+was a nine-build number. On the board that ships, 17 levels alone buy **7.2 points** and
+**$4.79 of median walk-away**, which is a different trade from the one declined here. The
+last sentence still stands and is now the live instruction: **A/B it rather than edit it.**
 
 
 **20.9 — EXPLAINED, and it was §20.7. A mid-draft state with 54% collapse and a $0 median
@@ -1517,6 +1536,10 @@ Re-swept 4 to 30 teams against the seeded frontier (§20.7), the split is clean:
 | replacement rank | 30 | 45 | 56 | 65 | 79 | 85 | 112 | 142 | 171 | 210 |
 | `teams × roster_spots` | 28 | 42 | 56 | 63 | 77 | 84 | 112 | 140 | 168 | 210 |
 | **WTP collapse at pick 0** | 20.0% | 24.4% | 17.9% | 12.3% | **43.0%** | 1.2% | 6.2% | **32.4%** | 6.4% | **40.5%** |
+
+*(The collapse row is a NINE-BUILD measurement — §20.21. Re-taken on the shipped menu the
+sixteen-team cell reads 16.1% and the twenty-team cell 35.9%. The replacement-rank and
+invariance rows are menu-independent and stand as measured.)*
 | **median walk-away** | $47.63 | $15.24 | $16.29 | $40.00 | $27.63 | $46.38 | $41.82 | $17.97 | $60.71 | $9.98 |
 | seconds to build | 1.5 | 1.6 | 2.1 | 2.4 | 2.8 | 3.2 | 4.5 | 5.9 | 7.3 | 9.7 |
 
@@ -1769,6 +1792,219 @@ established is that the model currently cannot, and that the assumption was neve
     heterogeneous market".
   * N=100 per room against §18's N=200, so the intervals are wider by about a third.
 
+**20.20 — The prospective league (20 teams, 8 spots, 2 IR) measured end to end: the model
+is invariant, the max-bid column is not, and the number the app puts on screen fell 29%
+when the menu changed without anyone measuring it.** The operator expects to run 20 teams
+× 8 roster spots, all eight active daily with voluntary benching, plus 2 IR slots. Budget
+assumed unchanged at $200. Nothing below was run against `backend/data/settings.json`;
+every figure is taken through `FBB_SETTINGS_PATH` against a scratch config.
+
+*The live config was 16 × 7 throughout the measurements and was changed to 20 × 8 through
+the League Settings tab afterwards, on the same day.* Recorded because §20.15's resize
+hazard makes the ORDER matter: the draft log replayed to zero purchases at the time, so
+`derive()` is clean and nothing was at risk — but the same edit against a log holding picks
+on seats that survive is fine only because growing a league APPENDS seats. **Shrinking it
+back would truncate from the end, and mid-draft that raises `DraftError` on every
+subsequent state read.**
+
+**WHAT IS INVARIANT, AND IT IS EVERYTHING STRUCTURAL.** Measured at 20 × 8:
+
+| | 16 × 7 (shipped) | 20 × 8 (prospective) |
+|---|---:|---:|
+| inflation at pick 0 | +0.000000 | +0.000000 |
+| all teams bitwise identical at pick 0 | yes | yes |
+| complementarity, worst ordered pair | 0.000e+00 (240 pairs) | 0.000e+00 (380 pairs) |
+| lots sold | 112 of 112 | 160 of 160 |
+| replacement clears at | 112 (target 112) | 161 (target 160) |
+| continuation gate (§11) | 0 of 32 inversions | **0 of 32 inversions** |
+| exchange rate | $19.96 / VOR | $15.78 / VOR |
+
+§20.15's claim that nothing in the model is fitted to league structure holds at the new
+shape. The static board is sane — Jokić $127 at the top, a $1 tail, and the allocation
+spends $3,843 of the $3,840 the room has. **One settings edit is genuinely all this costs.**
+
+**AND THE OUTCOME MEASURES GET BETTER, WHICH IS THE OPPOSITE OF §20.13.** N=100 paired,
+seeds 0-99, `price_takers`, resample scorer:
+
+| | 16 × 7 (shipped, N=200) | **20 × 8 (N=100)** |
+|---|---:|---:|
+| resample delta | +0.0879 | **+0.1380** |
+| 95% CI | [+0.0764, +0.0994] | **[+0.1141, +0.1619]** |
+| beat own control | 85% | **93%** |
+| mean rank | 2.7/16 | **2.4/20** |
+| dead last | 0 of 200 | **0 of 100** |
+| spend | $197 (min $142) | $197 (min $174) |
+| legal starting five | 76% (control 86%) | **88% (control 89%)** |
+| **control seat** | **0.5037** | **0.5145** |
+
+**This is a re-measurement and not an A/B** — two different leagues, so the columns are not
+differenceable and §20.13's discipline applies. The bottom row is what makes them readable
+side by side: the control is a price-taking bot in a symmetric room, so its score is pinned
+near 0.50 by construction at either shape, and it is. The yardstick did not move.
+
+The edge tracks ROSTER SPOTS, and now in both directions: +0.1461 at nine (§18), +0.0790 at
+seven, **+0.1380 at eight**. §20.13's explanation predicts exactly this — a deeper roster
+means a deeper pool, a field weaker relative to replacement, and more room for an advantage
+to compound — and it is worth more than a post-hoc story now that the mechanism has been
+run backwards as well as forwards.
+
+**The legality deficit was a seven-spot artefact too.** The engine trailed its control 76%
+to 86% at seven spots and §18 records that drift as an open worry; at eight it is 88%
+against 89% and the gap is gone. So is the spend tail §20.18 charged the menu edit for —
+the minimum goes $142 → $174. Both improve for the reason §20.10 and §20.12 name: five
+position minimums against **three** flex slots instead of two.
+
+| | 16 × 7 | 20 × 7 | 16 × 8 | **20 × 8** |
+|---|---:|---:|---:|---:|
+| legal completed rosters, 8 drafts | 104/128 (81.2%) | 132/160 (82.5%) | 108/128 (84.4%) | **146/160 (91.2%)** |
+
+The 16 × 7 cell reproduces §20.12's published table exactly, which is what makes the rest
+of the row trustworthy. §20.12's unsalvageable-roster rate falls 18.8% → 8.8%. The centre
+cap (§20.10) binds on zero completed rosters at any of the four shapes.
+
+**WHAT DEGRADES IS THE MAX-BID COLUMN, AND IT IS THE PRODUCT.** WTP collapse at pick 0,
+shipped seven-build menu:
+
+| | 16 × 7 | 16 × 8 | 20 × 7 | **20 × 8** |
+|---|---:|---:|---:|---:|
+| rows priced | 112 | 129 | 142 | 161 |
+| collapsed to $0 | 16.1% | 27.9% | 35.9% | **55.3%** |
+| distinct dollar answers, non-zero rows | 20 of 94 | 18 of 93 | 17 of 91 | **10 of 72** |
+| spread across ranks 5–30 | $51.76 | $24.33 | $14.19 | **$0.88** |
+
+The last row is the finding. At 20 × 8 the board prices **twenty-six consecutive players
+inside eighty-eight cents** — Giannis, Tatum, Anthony Davis, Haliburton, Josh Giddey and
+Desmond Bane all at $36.3–37.2, against market prices running $33 to $63. The column is a
+two-state object: 55% zeros and one plateau.
+
+**THE ZEROS ARE MOSTLY THE MODEL BEING RIGHT. THE PLATEAU IS NOT.** The buckets say 77.5%
+of the collapse is `inert` — players who cannot improve the projected roster at any price —
+and `check_dollar_value.py` says why in one number: at 20 × 8 the **median free marginal is
+−0.00257**, against +0.04399 at 16 × 7. Adding the median above-replacement player to your
+projected roster *for nothing* makes it worse. With 161 players clearing replacement and 8
+slots, that is arithmetic, not a defect.
+
+The plateau is a search artefact, and the proof is that the two respond to opposite knobs.
+Swept at 20 × 8, pick 0:
+
+| OPTION_POINTS | 9 | 17 | 33 | 65 |
+|---|---:|---:|---:|---:|
+| collapsed | 55.3% | 55.3% | 55.3% | 55.3% |
+| spread across ranks 5–30 | $0.88 | $4.21 | $12.57 | **$21.00** |
+| top of board | $111.18 | $111.18 | $130.05 | $130.05 |
+| board refresh | 7.8s | 10.2s | 29.6s | ~70s |
+
+**Exactly flat on the zeros, and a 24× spread on the dollars.** Option supply cannot move
+the collapse rate at this shape and is the whole story behind the flat top. The mechanism
+is visible in `V(b)` directly: at 20 × 8 with nine generation levels the continuation value
+is a staircase with $15–$20 plateaus ($200→$190, $160→$145, $105→$85, $75→$60), and a
+walk-away crossing is where a candidate's marginal equals `V(B) − V(B−P)`. Every candidate
+whose marginal lands inside one plateau crosses at the same price.
+
+The two shapes want the knob for different reasons, which is worth stating because it means
+one number will not serve both: at 20 × 8 it buys **price resolution at the top** and the
+zeros never move, while at the shipped 16 × 7 it buys **coverage** — collapse 16.1% → 8.9%
+and rows carrying a price 94 → 102 — on a board whose top already has structure. Reading
+"ranks 5–30 spread" as good-in-all-directions would be wrong: at 16 × 7 it FALLS (51.76 →
+37.17 → 24.99) because the mid-board rises to meet a top that was already separated.
+
+**NOT AN EDIT. THE A/B IS THE NEXT THING**, for §20.8's reason and §19.12's: a knob raised
+because a board looks better is a knob tuned on a reading, and the harness is the instrument
+that says whether a flat column costs anything. It may well not — a walk-away flat at $36
+in a room that overpays for stars still buys whatever comes cheap, so the scoreboard could
+be blind to a defect the operator sees every time they look at the screen. **That asymmetry
+is the reason to measure rather than assume, in either direction.**
+
+**TWO INSTRUMENT DEFECTS FOUND BY POINTING THE HARNESS AT TWENTY SEATS, both fixed here.**
+
+  * `format_result` printed `mean X/16` and counted dead last as `ranks == 16`. At twenty
+    teams that reports a real count for fourth-from-last and calls it last, and the true
+    answer is unrecoverable from the output. `diagnose_harness.py` and `watch_harness.py`
+    carried the same literal. This is the **third** time a league size written down as a
+    literal has outlived the league — 7439ce0 pulled 24 out of the test suite, f5d87b8
+    found `compare_harness.py` printing "the SAME NINE PLAYERS" at a seven-man roster.
+    The per-draft record now carries `teams` and `roster_spots` so a log can be read
+    without guessing what a rank was out of.
+  * **`sharks` stopped being adversarial when resized.** It was a sixteen-long literal
+    cycled by `i % len(room)`, so at twenty seats it dealt seat 16 the price-taker again:
+    §20.19's "fifteen seats bidding the live market price" became eighteen sharps and a
+    stray price-taker, with no assertion depending on the composition. It is now
+    structural — seat 0 price-takes, every other seat is a sharp, at any count — and
+    **bitwise unchanged at sixteen**, so §20.19's published numbers stand. `mixed` still
+    cycles and still drifts (four price-takers of sixteen, five of twenty, `sharp` held at
+    two so its share falls 12.5% → 10%); that is a limit of a proportional room rather
+    than a bug, and the summary now records the **realised composition** so it is visible
+    instead of assumed. Invariant 14 says both halves.
+
+**WHAT IS NOT RE-MEASURED, and it is the one thing that should be before draft day.** The
+punt menu was curated at sixteen teams and seven spots (§20.14). The category set is
+unchanged at nine, which §12 measures as the dominant term by far, so the prior is that the
+verdict holds — but §20.14's own standing instruction is to re-measure rather than assume
+across a rule change, and `check_punt_menu.py --rotations 20 --weeks 4000` is what that
+costs. **§20.21 is the reason this is not a formality**: the menu is the single input that
+moved the whole WTP layer without anyone noticing.
+
+**20.21 — The menu edit moved every WTP collapse figure in this brief, and §20.18 does not
+say so.** §20.14 dropped `Punt FG%` and `Punt AST`; §20.18 is the entry that records what
+that cost, and it lists a worse spend tail and five points of legality. It does not record
+this, which is larger and reaches further: **the blended objective prices every row on the
+board, so changing the menu changed the whole WTP layer.** Isolated at the shipped league,
+same instrument, same price grid of nine, only the menu differing:
+
+| option levels | 9-build menu (§20.8's table) | shipped 7-build menu |
+|---|---|---|
+| 9 | 6.2%, median $41.82, mean $45.88 | **16.1%, median $29.74, mean $32.88** |
+| 17 | 5.4%, $42.52, $46.97 | 8.9%, $34.53, $38.67 |
+| 33 | 3.6%, $42.52, $49.09 | 8.0%, $35.24, $42.14 |
+
+The nine-build column reproduces §20.8's published table row for row — 87, 98 and 103
+options included — which is what makes the right-hand column a measurement of the menu and
+not of drift. **The median walk-away the app puts on screen fell $41.82 → $29.74, a 29%
+cut, and collapse rose 6.2% → 16.1%.** Every appearance of 6.2% and 32.4% in §20.7, §20.8,
+§20.15 and §22.1 is a nine-build figure; under the shipped menu the same two cells read
+**16.1%** and **35.9%**. The tables are left as they were measured, with this entry named
+beside them, for the reason §20.1 is left unedited: they are the record the reasoning was
+built on.
+
+**AND IT INVERTS §20.8'S SHIPPING DECISION.** That entry declined to raise `OPTION_POINTS`
+because 33 levels bought "2.6 points of collapse" at the shipped shape — 6.2% → 3.6% — for
++270% on a refresh. On the board that actually ships, **17 levels alone buy 7.2 points**
+(16.1% → 8.9%) **and $4.79 of median walk-away**, and 33 buys 8.1 points and $5.50. The
+trade was evaluated against the one statistic that does not move at twenty teams and was
+priced on a board the very next commit replaced. This is not an argument that the knob
+should be raised; it is that the measurement §20.8 rested on no longer describes anything.
+**The A/B is the next thing, not the edit.**
+
+**20.22 — The league is about to add IR slots and the model has no concept of one.**
+`settings.py` says "IR is separate and ignored", which was true when no IR slot existed.
+Two of them change a real thing: `baseline_value = aggregate × gp/82` discounts a player's
+PRODUCTION for the games they miss, which stays correct, while the roster slot they occupy
+while out is priced as fully consumed, which stops being true. A player who can be stashed
+costs a slot for the games they play and an IR slot for the rest, so the model **underprices
+exactly the players whose availability haircut is largest.**
+
+Sized at 20 × 8: **30 players carry availability below 0.75 and a market price above $1,
+holding $549 of the room's $4,000 — 13.7%** — and 28 of them are inside the 160 the league
+rosters. The extremes are the archetype: Mark Williams at 10 projected games and $16, Jimmy
+Butler at 25 and $18.
+
+**NOT A MODEL CHANGE, AND THE REASON MATTERS.** Hashtag's GP column blends load management
+(Kawhi and LeBron both at 60) with genuine long-term absence (Williams at 10), and only the
+second is IR-eligible on any given day. The effect is real, its direction is known, and its
+size depends on a designation this pool does not carry. Guessing a multiplier here would be
+tuning a GUESS constant against a distinction the data cannot make, which §17 forbids.
+**The measurement to do first is whether the projection source can be made to say who is
+actually out, not what to do about it.** Note the offset, too: if every seat has two IR
+slots, the ROOM will bid these players up as well, and `market_price` is a prediction about
+the room (§20.6) — so part of this correction arrives on its own.
+
+**Voluntary benching, by contrast, needs nothing.** Eight players against eight daily slots
+means `contributors = roster_spots = 8` is exact, and the option to sit someone is an option
+the manager may decline. It can only add value, so the model's number is a lower bound,
+which is the safe direction. §19.4's measurement — that the true cost of a daily cap was
+0.20% of roster VOR, 22× less than the naive reading — is the reason not to build machinery
+for it.
+
 ---
 
 ## 21. Invariants a redesign must not break
@@ -1805,7 +2041,10 @@ pass.
     the second half costs when it is missing: the invariant held, and a caller that
     defaulted to the unfiltered superset walked straight past it.
 14. A harness summary **records the league it was measured in** — and, since §20.19, the
-    **opponent room** as well. `compare_harness.py` refuses to difference two runs that
+    **opponent room** as well, and since §20.20 the room's **realised composition** rather
+    than only its name. The name stopped being sufficient the moment `teams` became a
+    setting anyone edits: a room that cycles is a different mixture at a team count that is
+    not a multiple of its length. `compare_harness.py` refuses to difference two runs that
     faced different opponents, because its own control-seat safety check cannot catch it:
     both arms of a trial share the room, so the control differences to exactly 0.0000
     across two rooms and the check reads as a clean pass on a meaningless comparison.
@@ -1816,6 +2055,11 @@ pass.
 
 Ranked by what is at stake. "The current design is right" is an acceptable answer to each,
 and §19 should be read first — most of the obvious alternatives already have measurements.
+
+**To actually get one, paste §23** — it is a self-contained packet that defines its own terms
+and carries the "already rejected" list, so a reviewer with no repo access can answer without
+first being told what a G-score is. This section is the long form and stays the record; §23 is
+the compressed, ranked version of it.
 
 1. **The frontier still is not finding the maximum, and the baseline offset is no longer
    the reason.** §20.7 is fixed: seeding the option set with §9's imputation roster and its
@@ -1836,6 +2080,19 @@ and §19 should be read first — most of the obvious alternatives already have 
    "adding options can only raise the frontier" argument has a hole in it.
    Note that "just bid more" remains not free — the room already overpays for stars by
    1.41× early.
+
+   *Sharpened 2026-09-24 by §20.20, and the cell is now worse and better understood.* At
+   twenty teams and EIGHT spots collapse is **55.3%** and it is **exactly flat at 9, 17, 33
+   and 65** generation levels — option supply cannot move it at all, where at seven spots
+   it at least reached 26.1% by 65. But the bucket mix inverts: 77.5% of it is `inert`
+   against 5.9% at twenty-by-seven, and `check_dollar_value.py` gives the reason in one
+   number — the **median free marginal is −0.00257**, so the median above-replacement
+   player added for nothing makes the projected roster worse. That is not a search failure,
+   and it suggests the twenty-team question should be asked at seven spots specifically,
+   where the same collapse is 94% `slot-cost`. **What option supply does move is the
+   dollars**: the spread across ranks 5–30 goes $0.88 → $21.00 across the same sweep. The
+   zeros and the prices are two different problems wearing one statistic, which is the
+   same shape of mistake §20.8 found in `GRID_POINTS`.
 
 2. **The linear aggregate as the static seed (§20.2, §19.10).** It over-charges extreme
    single-category weakness, and completing a roster by it buys almost nothing over a
@@ -1886,3 +2143,262 @@ and §19 should be read first — most of the obvious alternatives already have 
 8. **Whether the board should sort by live personal value rather than static baseline**, and
    what the right scalar is for a row whose builds disagree (§13) — given that `max_s Δ` has
    already been measured and rejected (§19.1).
+
+---
+
+## 23. A self-contained packet for a second opinion
+
+**Everything from here to the end of the document is written to be pasted into a fresh
+reviewer with no access to this repo.** It defines its own terms, carries its own numbers,
+and says what has already been tried so a reviewer does not spend their effort
+re-proposing it. It is a *summary* — where it and the sections above disagree, the sections
+above are the record.
+
+> Some prose in §4, §7 and §9 still carries nine-roster-spot literals (κ = 18/17, "$13.62
+> per unit of VOR", "full 9-man roster", stand-ins clustering "near $22"). The figures in
+> this packet were re-measured on 2026-09-24 and are the current ones. §20.13 is the entry
+> that tracks that staleness; those three are not yet fixed.
+
+### 23.1 What the system is
+
+A single-user local tool for one **auction** fantasy basketball draft. It shows a board of
+players and, for each, a **suggested maximum bid** — the price above which you should walk
+away. There is no ML and no training loop: it is a projection source, a statistical value
+model, and a decision-theoretic pricing layer. The operator drafts against real humans; the
+tool has to be right on draft night, once.
+
+**The league.** Head-to-Head, Most Categories: each week you play one opponent and win by
+taking a majority of the scored categories. Nine categories — FG%, FT%, 3PM, PTS, REB, AST,
+STL, BLK, TO — with TO negated and two of them (FG%, FT%) being **ratios**, where a player's
+effect depends on attempt volume rather than their own rate. Majority is 5 of 9, derived from
+the live set at call time. An even category count is refused because every complementarity
+identity in the codebase assumes ties are impossible.
+
+Currently 16 teams × 7 roster spots, $200 budget, $1 minimum bid. **The operator expects to
+move to 20 teams × 8 roster spots plus 2 IR slots**, all eight active daily with voluntary
+benching. Both shapes are measured below. Every league parameter is a runtime setting read
+at call time, never captured at import.
+
+### 23.2 The pipeline, and the terms a reviewer needs
+
+```
+projections (saved HTML)  →  weekly mean/variance per player per category
+  →  G-scores  →  aggregate × availability = baseline_value
+  →  replacement level (searched)  →  VOR  →  market_price
+  →  [live] imputation → Model B marginal → punt ensemble → continuation frontier
+  →  willingness-to-pay curve → SUGGESTED MAX BID
+```
+
+**G-score.** A Z-score that additionally discounts categories that swing week to week:
+`G_c = (mean_c − anchor_c) / sqrt(σ_c² + κ·τ_c²)`, where σ is *between-player* spread and τ
+is *within-player* week-to-week noise. With τ=0 it reduces exactly to a Z-score. κ =
+2N/(2N−1) for N contributing players — **1.0769 at 7 spots, 1.0667 at 8**. Anchors are
+bootstrapped off the top 200 rather than the full ~430 pool, because scoring everyone
+against their own mean drags the "average player" down and miscalibrates replacement badly.
+Percentage categories use a volume-weighted `p̄ = Σmakes/Σattempts`, which is forced by an
+algebraic identity, not chosen.
+
+**baseline_value** = `Σ_c G_c × (games_played/82)`. The sum is a linearised sort key, not the
+final value.
+
+**Replacement level** is *searched*, per position, by requiring that the number of players
+clearing it league-wide equals `teams × roster_spots`. Rank 37 at 16×7, rank 52 at 20×8.
+Reading the league's position minimums as demand instead puts it wildly off. **VOR** =
+baseline_value − replacement level at the player's best-eligible position.
+
+**market_price** = VOR × (spendable budget / Σ positive VOR). **This is a prediction about
+what the ROOM will pay, not what the player is worth to you** — the two are deliberately
+separate objects. $19.96 per unit of VOR at 16×7, $15.78 at 20×8.
+
+**Imputation.** Every team, including the opponents, is projected to a *full* roster by
+filling empty slots with real undrafted players at a sequential budget walk-down. Without
+this, every team looks catastrophically incomplete early, every counting category reads ~0%,
+and the board is noise. At pick 0 all teams are bitwise identical, which is what makes the
+neutral baseline exact.
+
+**Model B — the objective.** Not a linear sum of category win probabilities, but
+`U(roster) = Σ_opp w_opp · P(win ≥ 5 of 9 against that opponent)`. Per-category probability
+from a normal approximation on the difference of weekly totals; the majority probability from
+a **Poisson-binomial DP** over the nine per-category probabilities (which assumes categories
+are independent — see 23.6). Opponents softmax-weighted by projected strength, because you
+play a league and not an average. `marginal(p) = U(roster+p) − U(roster)`. The majority
+threshold is what makes the objective **composition-sensitive**: winning five comfortably
+beats winning four hugely and losing five narrowly, and a linear sum cannot say that.
+
+**The punt ensemble.** A "punt build" concedes a category to win the rest. Seven builds are
+active (Balanced, Punt FT%, Punt 3PM, Punt TO, Punt PTS, Punt FT%+TO, Punt FG%+AST); each
+gets a **viability** score and a softmax **blend weight**, and every player is priced through
+the weighted mean across builds rather than through the single best build. Temperature anneals
+3.0 → 0.4 as the roster fills.
+
+**The continuation frontier.** `V(b)` = the objective of the best complete roster you could
+still afford on `b` remaining dollars, maximised over a generated set of completions. The
+**willingness-to-pay curve** is `wtp(P) = V(B − P) + marginal(candidate) − V(B)`, and the
+**suggested max bid (a.k.a. walk-away price)** is where that curve crosses zero. This is the
+product. `V` is monotone in budget by construction — a running maximum over a nested
+feasible set — so that guard passes necessarily and is a regression test, not evidence.
+
+### 23.3 The evidence: a self-play harness
+
+Nineteen (or fifteen) bot seats with persistent per-player tastes run a simulated auction.
+**Paired trials:** the same seed drives one draft with the engine in your seat and one with a
+bot there, and the difference is the measurement. Scored by an **independent resample
+scorer** that shares no variance model with the engine — real player-weeks drawn from real
+game logs, donor weeks rescaled so expected production *is* the projection. That is what
+stops the engine being graded by its own assumptions.
+
+| | 16 × 7 (shipped, N=200) | 20 × 8 (prospective, N=100) |
+|---|---:|---:|
+| engine − control, resample | **+0.0879** [+0.0764, +0.0994] | **+0.1380** [+0.1141, +0.1619] |
+| beat its own control | 85% | 93% |
+| mean rank | 2.7 / 16 | 2.4 / 20 |
+| dead last | 0 of 200 | 0 of 100 |
+| spend of $200 | $197 (min $142) | $197 (min $174) |
+| legal starting five | 76% (control 86%) | 88% (control 89%) |
+| **control seat score** | **0.5037** | **0.5145** |
+
+The control row is the check that makes the columns readable: a price-taking bot in a
+symmetric room is pinned near 0.50 by construction at either shape, and it is. **The two
+columns are different leagues and are NOT differenceable** — a raw delta is worth different
+amounts where the achievable spread differs.
+
+**The edge has been attacked and survived twice.** (1) In a room of opponents who bid the
+model's own prices with the "stars premium" removed — the strongest non-planning market that
+could be built — it reads +0.0844 [+0.0692, +0.0996] against +0.0854 in the price-taking
+room. So it is not collecting a star-mispricing spread. (2) The drafts that field a legal
+starting five now score *better* than the illegal ones, so it is not being bought in a
+currency the scorer ignores.
+
+**Known limits of the harness.** No simulated opponent **plans a budget** across the draft —
+they bid on the lot in front of them and never reserve for the slots behind it — and the
+continuation frontier is precisely a budget-allocation device, so the engine holds a
+structural advantage no room built so far removes. No opponent bids to deny a rival. SEM is
+~0.008 at N=200, so anything worth less than ~0.02 of win rate is invisible. Players are
+resampled independently, so a league-wide light-schedule week never happens.
+
+### 23.4 What the pending settings change does
+
+**Structurally invariant, exactly.** At 20 × 8: inflation at pick 0 `+0.000000`; all 20
+projected teams bitwise identical at pick 0; complementarity `P(A beats B) + P(B beats A) = 1`
+to `0.000e+00` across all 380 ordered pairs; the auction sells 160 of 160 lots; replacement
+clears at 161 against a target of 160; the frontier gate still returns 0 of 32 budget
+inversions. Nothing in the model is fitted to league structure, so this is what should have
+been expected — and it is now checked rather than asserted.
+
+**Two things get better.** The legality deficit (engine 76% vs control 86% at seven spots)
+closes to 88% vs 89%, and completed-roster legality across simulated drafts goes 81.2% →
+91.2%, because five position minimums now leave three flex slots instead of two. The
+underspend tail recovers, minimum $142 → $174.
+
+**One thing degrades, and it is the product.** The suggested-max-bid column at 20 × 8:
+
+| | 16 × 7 | 16 × 8 | 20 × 7 | **20 × 8** |
+|---|---:|---:|---:|---:|
+| rows priced | 112 | 129 | 142 | 161 |
+| collapsed to $0 | 16.1% | 27.9% | 35.9% | **55.3%** |
+| distinct dollar answers among non-zero rows | 20/94 | 18/93 | 17/91 | **10/72** |
+| spread across ranks 5–30 | $51.76 | $24.33 | $14.19 | **$0.88** |
+
+Twenty-six consecutive players are priced within **88 cents** — several genuine stars and
+several ordinary starters all at ~$36.5, against market prices from $33 to $63.
+
+**The zeros and the plateau are two different problems.** 77.5% of the zeros are players who
+cannot improve your projected roster at any price, and the reason is one number: at 20 × 8 the
+**median above-replacement player has a NEGATIVE free marginal** (−0.00257, against +0.04399
+at 16 × 7) — adding them for nothing makes your roster worse, because 161 players clear
+replacement and you have 8 slots. That is arithmetic. The **plateau** is a search artefact:
+sweeping the number of budget levels the completion generators run at (`OPTION_POINTS`) from
+9 to 65 leaves collapse at **exactly 55.3%** while the rank-5-to-30 spread goes **$0.88 →
+$21.00**. `V(b)` at nine levels is a staircase with $15–$20 flats, and every candidate whose
+marginal lands inside one flat crosses at the same price.
+
+**And the blend is not roster-size invariant.** Build weights at pick 0:
+
+| | 16 × 7 | 20 × 7 | **20 × 8** |
+|---|---:|---:|---:|
+| Punt FT% | 0.2105 | 0.2216 | 0.2024 |
+| Balanced | 0.1870 (2nd of 7) | 0.1742 (2nd) | **0.1057 (LAST of 7)** |
+
+It is the eighth roster spot, not the team count, that demotes Balanced from second to last.
+The punt menu's curation — which builds earn a seat at all — was measured at 16 × 7 and has
+**not** been re-measured at the new shape.
+
+### 23.5 Already measured and rejected — please do not re-propose these
+
+* **Price each player at their best punt build (`max_s Δ`).** Overstates by 322% on average
+  and is an upper bound on *every* candidate. The current weighted blend is much closer to
+  the decision-theoretic object (rank correlation 0.965 vs 0.863).
+* **Complete the roster by nearest price, or by `baseline_value`.** Both replaced by the
+  frontier; the nearest-price rule was the largest structural defect in the model's history.
+* **Isotonic regression / PAVA to force the WTP curve monotone.** Treating the symptom; the
+  frontier's running maximum makes it monotone by construction.
+* **Tuning the price grid to fix curve collapse.** The collapse rate is *structurally*
+  independent of price resolution (a curve collapses on the $0 sample, which exists at every
+  resolution).
+* **Tuning any of the GUESS-tier constants.** A sweep of every one produced confidence
+  intervals straddling zero. **Standing rule: nothing moves on an interval that straddles
+  zero**, and the FITTED constants have real data fits behind them.
+* **A hardcoded majority threshold**, a mean-of-percentages percentage anchor, `sqrt()`
+  durability, an opponent ceiling on the max bid, per-player opponent λ, and pricing
+  strategy dispersion as a premium — all measured and all rejected.
+* **Measuring a star's true break-even price in this harness.** Failed structurally three
+  times, not for want of samples: the simulated room overpays for stars by 1.41× early, so
+  the harness cannot answer it.
+
+### 23.6 Where a second opinion is actually wanted, ranked
+
+1. **The frontier does not find the maximum at large leagues, and option supply is only half
+   the story.** At 20 × 8 the collapse rate is flat at 9, 17, 33 *and* 65 generation levels
+   while the *dollars* move 24×. So the zeros and the prices are two failures wearing one
+   statistic. Is generate-then-maximise the wrong shape here, and is there a formulation
+   (knapsack-style, Lagrangian on the budget, anything that reasons about the slot rather
+   than enumerating rosters) that gets a smooth `V(b)` without paying 4× the wall clock?
+2. **Should the plateau be fixed at all, and how would we know?** Raising option supply is a
+   knob that exists and is measured. But a flat walk-away at $36 in a room that overpays for
+   stars still buys whatever comes cheap, so the harness may be structurally blind to a
+   defect the operator sees every time they look at the screen. **How should a
+   decision-support tool be graded when its scoreboard and its readability diverge?**
+3. **The linear aggregate `Σ G_c` over-charges extreme single-category weakness** (a player
+   who is elite at eight categories and catastrophic at one). Is there a **bounded**
+   aggregate that preserves the linearity result the design rests on, or is the punt ensemble
+   the right and only remedy?
+4. **The blend never reads the room.** The ensemble picks Balanced in 86% of drafts pooled
+   over seven opponent archetypes — and 92% in a room where every opponent is a hard punter.
+   It structurally cannot tilt against the field: at pick 0 every opponent projects
+   identically, and the viability components never read opponents' realised builds. The
+   opponent inference already exists for the bid model. Should it reach the blend, and what
+   stops it chasing noise off three real picks?
+5. **Is the engine's result too good?** +0.1380 at the prospective shape, never last in 100
+   drafts out of 20 seats. Both standing reasons to discount it have weakened (see 23.3). The
+   sharpest remaining one is that **no opponent plans a budget**. Is that enough to explain
+   an effect this size, and what is the cheapest opponent that would falsify it?
+6. **Category independence in the Poisson-binomial DP.** The two collinear categories are
+   gone and the estimated effect of modelling covariance sits at ±0.02–0.03, right at the
+   edge of what N=200 resolves. Worth a Gaussian copula, or is that chasing noise?
+7. **Two IR slots are about to exist and the model has no concept of one.** Availability
+   discounts a player's *production* for games missed, which stays correct, while the roster
+   slot they occupy while injured is priced as fully consumed, which stops being true. 30
+   players carry availability below 0.75 and above $1, holding 13.7% of the room's money. The
+   complication: the projection source's games-played column blends load management with
+   genuine long-term absence, and only the second is IR-eligible. **Is there a principled
+   correction here, or is the honest answer that the data cannot support one?**
+
+### 23.7 The rules this project holds itself to
+
+Offered so a recommendation can be shaped to be actionable rather than declined.
+
+1. **Nothing moves on a confidence interval that straddles zero.** A negative point estimate
+   is not a conviction.
+2. **A number carries the league and category set it was measured at.** Numbers do not
+   survive rule changes, and two runs under different rules are not differenceable.
+3. **One change per measurement window.** Two model changes at once is how a result becomes
+   unattributable.
+4. **Constants have provenance** — FITTED (a data fit behind it), STRUCTURAL, or GUESS — and
+   tuning a GUESS against a small sample has already been measured to be placebo.
+5. **Settings are read at call time**, never captured at import.
+6. **Soundness can justify a change that the scoreboard does not.** Two fixes have shipped on
+   delta-neutral intervals because a maximum losing to a point inside its own feasible set is
+   a defect whatever the win rate says. The converse also holds: a knob is not raised because
+   a board *looks* better.
+7. This is a solo personal project. Simplicity beats abstraction; an elegant redesign that
+   cannot be verified before draft night is worse than a known, measured flaw.

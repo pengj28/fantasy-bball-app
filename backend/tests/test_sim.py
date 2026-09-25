@@ -20,6 +20,8 @@ get a sign wrong.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -40,7 +42,7 @@ from backend.fbb.sim.bots import (
 from backend.fbb.sim.gamelogs import CATEGORY_COLUMNS, WeeklyLogs
 from backend.fbb.sim.profiles import ROOMS, room_profiles, willingness
 from backend.fbb.sim.harness import (
-    Estimate, HarnessResult, as_dict, estimate, run_trial,
+    Estimate, HarnessResult, as_dict, estimate, format_result, run_trial,
 )
 from backend.fbb.sim.resample import build_donors, resample_scores
 from backend.fbb.sim.scorer import lineups, parametric_scores
@@ -585,3 +587,78 @@ def test_a_summary_records_the_league_it_was_measured_in():
     # record the league it actually measured, not the one loaded at import.
     update_settings(categories=[*settings.categories, "pf", "fgmi"])
     assert as_dict(result)["league"]["categories_to_win"] == 6
+
+
+def test_the_report_counts_seats_at_the_live_team_count():
+    """`final rank: mean X/16` was a literal, and `dead last` tested `rank == 16`.
+
+    This is the third time a league size written down as a literal has outlived the
+    league: 7439ce0 pulled 24 of them out of the test suite when the roster went nine to
+    seven, and f5d87b8 found `compare_harness.py` printing "the SAME NINE PLAYERS" at a
+    league that rosters seven. This one is worse than a wrong caption, because at any
+    count but sixteen `(ranks == 16).sum()` reports a real number for an event that is
+    not dead last -- at twenty teams it counts fourth-from-last and calls it last, and
+    the honest answer (zero blowups, or several) is unrecoverable from the output.
+
+    Asserted at a team count that is NOT the default, since sixteen is exactly the value
+    that makes the bug invisible.
+    """
+    trial = SimpleNamespace(
+        engine={"resample": 0.6}, control={"resample": 0.5},
+        engine_rank={"resample": 20}, control_rank={"resample": 9},
+        engine_spent=190, control_spent=200, engine_legal=True, control_legal=True,
+        delta=lambda scorer: 0.1,
+    )
+    result = HarnessResult(policy="walk_away", team="Me", trials=(trial,), seconds=1.0)
+
+    update_settings(teams=20, team_names=["Me"] + [f"Team {i}" for i in range(2, 21)])
+    report = format_result(result, scorers=("resample",))
+    assert "mean 20.0/20" in report
+    assert "dead last 1x" in report
+
+    # ...and the same result read at sixteen seats calls rank 20 what it is: not last.
+    update_settings(teams=16, team_names=["Me"] + [f"Team {i}" for i in range(2, 17)])
+    assert "mean 20.0/16" in format_result(result, scorers=("resample",))
+    assert "dead last 0x" in format_result(result, scorers=("resample",))
+
+
+def test_the_adversarial_room_stays_adversarial_when_the_league_is_resized():
+    """`sharks` was a sixteen-long literal cycled by `i % len(room)`.
+
+    Section 20.19's headline is "fifteen seats bidding the live market price with no
+    stars premium", and seat 0 is a price-taker only so that the CONTROL arm plays the
+    same manager in every room. Cycled into a twenty-team league the literal handed seat
+    16 the price-taker back, quietly putting a second non-adversary in the adversarial
+    room -- and no assertion depended on the composition, so nothing would have said so.
+
+    Sixteen seats must be unchanged, because §20.19's published numbers were taken there.
+    """
+    at16 = room_profiles("sharks", tuple(f"T{i}" for i in range(16)))
+    assert at16 == ("price_taker",) + ("sharp",) * 15
+
+    at20 = room_profiles("sharks", tuple(f"T{i}" for i in range(20)))
+    assert at20.count("price_taker") == 1, at20
+    assert at20 == ("price_taker",) + ("sharp",) * 19
+
+
+def test_a_summary_records_what_the_room_actually_was_not_what_it_was_called():
+    """Invariant 14, second half. `mixed` cycles, so its NAME is not its composition.
+
+    At sixteen seats `mixed` is four price-takers of sixteen; at twenty it is five of
+    twenty and `sharp` holds at two, so the sharp share falls 12.5% -> 10%. That is a
+    limit of a proportional room rather than a bug, but a summary that records only the
+    name lets two genuinely different markets be differenced as though they matched --
+    and `compare_harness.py` compares the name.
+    """
+    result = HarnessResult(policy="walk_away", team="Me", trials=(), seconds=0.0,
+                           room="mixed")
+
+    update_settings(teams=16, team_names=["Me"] + [f"Team {i}" for i in range(2, 17)])
+    at16 = as_dict(result)["room_composition"]
+    update_settings(teams=20, team_names=["Me"] + [f"Team {i}" for i in range(2, 21)])
+    at20 = as_dict(result)["room_composition"]
+
+    assert sum(at16.values()) == 16 and sum(at20.values()) == 20
+    assert at16["price_taker"] == 4 and at20["price_taker"] == 5
+    assert at16["sharp"] == at20["sharp"] == 2
+    assert at16 != at20, "the drift this field exists to expose"

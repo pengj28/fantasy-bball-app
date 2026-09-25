@@ -258,7 +258,15 @@ PROFILES: Mapping[str, Profile] = {
 }
 
 #: Named room compositions. Seat `i` plays `room[i % len(room)]`, so a one-entry tuple is
-#: a uniform room of any size and the league can be resized without editing these.
+#: a uniform room of any size.
+#:
+#: RESIZING IS ONLY FREE FOR THE UNIFORM ROOMS AND THE STRUCTURAL ONES. A multi-entry
+#: room cycles, so at a team count that is not a multiple of its length the MIXTURE
+#: DRIFTS: `mixed` is four price-takers of sixteen at sixteen seats and five of twenty at
+#: twenty, while `sharp` stays at two and its share falls from 12.5% to 10%. That is not
+#: a bug so much as a limit, and it is recorded here rather than discovered later --
+#: the realised composition is printed by `run_harness.py` and stored in the summary, so
+#: a reader can see what was actually faced instead of trusting the room's name.
 #:
 #: SEAT 0 IS THE ENGINE'S SEAT, and it is the archetype the CONTROL arm plays. That makes
 #: the delta within a room "engine minus the manager it replaced", so a room's delta is
@@ -275,8 +283,14 @@ ROOMS: Mapping[str, tuple[str, ...]] = {
     "hoarders": ("hoarder",),
 
     # THE ADVERSARIAL ROOM. Seat 0 stays a price-taker so the control arm is the same
-    # manager as in every other room; the other fifteen are sharps.
-    "sharks": ("price_taker",) + ("sharp",) * 15,
+    # manager as in every other room; EVERY other seat is a sharp. Written as a
+    # structural room (below) rather than a sixteen-long literal, because the literal
+    # was one: cycled into a twenty-team league it handed seat 16 the price-taker again
+    # and quietly made the adversarial room two-sixteenths friendly. Section 20.19's
+    # headline is "fifteen seats bidding the live market price", and a room definition
+    # that stops meaning that when `teams` is edited is a stale literal of exactly the
+    # kind 7439ce0 and f5d87b8 already paid for.
+    "sharks": ("price_taker", "sharp"),
 
     # A room with several minds in it, weighted towards the archetypes a real league
     # actually contains. Four price-takers, three value hunters, three punters, two
@@ -289,6 +303,12 @@ ROOMS: Mapping[str, tuple[str, ...]] = {
     ),
 }
 
+#: Rooms whose composition is STRUCTURAL rather than a literal seat list: seat 0 plays
+#: the first archetype and every other seat plays the second, at any team count. Listed
+#: separately because cycling is the right rule for a proportional mixture and the wrong
+#: one for "one of these and the rest of those".
+STRUCTURAL_ROOMS: frozenset[str] = frozenset({"sharks"})
+
 DEFAULT_ROOM = "price_takers"
 
 
@@ -297,6 +317,9 @@ def room_profiles(room: str, teams: Sequence[str]) -> tuple[str, ...]:
     if room not in ROOMS:
         raise ValueError(f"unknown room {room!r}; expected one of {sorted(ROOMS)}")
     names = ROOMS[room]
+    if room in STRUCTURAL_ROOMS:
+        first, rest = names
+        return (first,) + (rest,) * (len(teams) - 1)
     return tuple(names[i % len(names)] for i in range(len(teams)))
 
 

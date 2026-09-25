@@ -46,7 +46,7 @@ from scipy import stats
 from ..league.state import DraftState
 from ..settings import get_settings
 from .auction import AuctionResult, run_auction
-from .profiles import DEFAULT_ROOM
+from .profiles import DEFAULT_ROOM, room_profiles
 from .resample import Donors, resample_scores
 from .scorer import (
     LeagueScores, category_profile, legal_lineups, parametric_scores, roster_names,
@@ -327,9 +327,14 @@ def _draft_record(
     lots"; and every purchase is kept so a bad draft can be replayed by hand.
     """
     state = arm.state
+    settings = get_settings()
     return {
         "seed": trial.seed,
         "policy": trial.policy,
+        # The league this draft was played in. Recorded rather than assumed, so a
+        # reader of the log never has to guess what "rank 3" was out of.
+        "teams": settings.teams,
+        "roster_spots": settings.roster_spots,
         "delta": {s: trial.delta(s) for s in trial.engine},
         "engine": dict(trial.engine),
         "control": dict(trial.control),
@@ -367,6 +372,12 @@ def format_result(result: HarnessResult, scorers: Sequence[str] = SCORERS) -> st
         f"N={len(result.trials)} paired trials, {result.seconds:.0f}s",
         "",
     ]
+    # The league size is read at CALL time, not written down. This line printed a
+    # hardcoded "/16" and counted `ranks == 16` as dead last until 2026-09-24, which
+    # at any other team count reports a real number for a meaningless event -- the
+    # same stale-literal failure 7439ce0 pulled out of 24 tests and f5d87b8 out of
+    # compare_harness.py.
+    seats = get_settings().teams
     for scorer in scorers:
         if not result.trials or scorer not in result.trials[0].engine:
             continue
@@ -381,9 +392,9 @@ def format_result(result: HarnessResult, scorers: Sequence[str] = SCORERS) -> st
             f"    DELTA    {delta}",
             f"    engine beat its own control in "
             f"{result.win_fraction(scorer) * 100:.0f}% of trials",
-            f"    final rank: mean {ranks.mean():.1f}/16, "
+            f"    final rank: mean {ranks.mean():.1f}/{seats}, "
             f"best {ranks.min()}, worst {ranks.max()}, "
-            f"dead last {int((ranks == 16).sum())}x",
+            f"dead last {int((ranks == seats).sum())}x",
             "",
         ]
 
@@ -400,6 +411,14 @@ def format_result(result: HarnessResult, scorers: Sequence[str] = SCORERS) -> st
         f"control {control_legal.mean() * 100:.0f}%",
     ]
     return "\n".join(lines)
+
+
+def _composition(room: str) -> dict[str, int]:
+    """How many seats each archetype actually played, at the live team count."""
+    counts: dict[str, int] = {}
+    for profile in room_profiles(room, get_settings().team_names):
+        counts[profile] = counts.get(profile, 0) + 1
+    return dict(sorted(counts.items()))
 
 
 def as_dict(result: HarnessResult, scorers: Sequence[str] = SCORERS) -> dict:
@@ -424,6 +443,12 @@ def as_dict(result: HarnessResult, scorers: Sequence[str] = SCORERS) -> dict:
         "policy": result.policy,
         "team": result.team,
         "room": result.room,
+        # THE REALISED COMPOSITION, not just the room's name. `mixed` cycles, so the
+        # same name is a different mixture at a team count that is not a multiple of
+        # its length -- four price-takers of sixteen, five of twenty. Invariant 14 is
+        # "record the room you measured in", and the name alone stopped being that
+        # the moment `teams` became a setting anyone edits.
+        "room_composition": _composition(result.room),
         "n": len(result.trials),
         "seconds": result.seconds,
         "league": {
