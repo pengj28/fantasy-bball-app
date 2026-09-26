@@ -1,40 +1,55 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  SETTING_KEYS, settingsChanges, settingsFormValues, settingsSignature,
+} from '../settings.js'
 
 // League settings. Every field here is read at call time on the backend, so an edit
 // invalidates the static board, the replacement levels and the neutral Model-B pass
 // without anyone having to remember to bust a cache -- and the whole screen re-derives
 // from the snapshot the save returns.
+//
+// The diffing lives in `../settings.js` rather than here, because it is the part that had
+// a bug worth a regression test and JSX cannot be imported by `node --test`.
 
-const FIELDS = [
-  ['teams', 'Teams'],
-  ['budget', 'Budget per team'],
-  ['roster_spots', 'Roster spots'],
-  ['contributors', 'Contributing players'],
-  ['min_bid', 'Minimum bid'],
-]
+const LABELS = {
+  teams: 'Teams',
+  budget: 'Budget per team',
+  roster_spots: 'Roster spots',
+  contributors: 'Contributing players',
+  min_bid: 'Minimum bid',
+}
 
 export default function Settings({ league, onSave, onClose, busy, error }) {
-  const [values, setValues] = useState(() =>
-    Object.fromEntries(FIELDS.map(([key]) => [key, String(league[key])])))
+  const [values, setValues] = useState(() => settingsFormValues(league))
   const [myTeam, setMyTeam] = useState(league.my_team)
+
+  // WHAT THE FORM WAS POPULATED FROM, and what `save` diffs against -- deliberately not
+  // the live `league` prop. See `../settings.js` for the bug that distinction guards and
+  // MODEL_BRIEF section 20.24 for how it was found.
+  const baseline = useRef(league)
+  const settingsKey = settingsSignature(league)
+
+  // Resync when a setting genuinely changes underneath us, keyed on VALUES rather than on
+  // `league`'s identity -- it is a fresh object on every snapshot poll.
+  useEffect(() => {
+    setValues(settingsFormValues(league))
+    setMyTeam(league.my_team)
+    baseline.current = league
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsKey])
 
   function save(event) {
     event.preventDefault()
-    const changes = { my_team: myTeam }
-    FIELDS.forEach(([key]) => {
-      const parsed = parseInt(values[key], 10)
-      if (Number.isFinite(parsed) && parsed !== league[key]) changes[key] = parsed
-    })
-    onSave(changes)
+    onSave(settingsChanges(baseline.current, values, myTeam))
   }
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={save}>
         <h2>League settings</h2>
-        {FIELDS.map(([key, label]) => (
+        {SETTING_KEYS.map((key) => (
           <label key={key}>
-            <span>{label}</span>
+            <span>{LABELS[key]}</span>
             <input
               type="number"
               value={values[key]}

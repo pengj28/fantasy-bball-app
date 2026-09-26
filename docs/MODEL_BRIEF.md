@@ -2155,12 +2155,38 @@ the modal is open is not merely missed, it is actively **resurrected as a delibe
 This is the same class of defect as the three literal-outlives-the-league bugs (7439ce0,
 f5d87b8, 8e21cbc) with the direction reversed: instead of code remembering a league the
 operator left, the UI reimposes a league the operator already changed. It is worse than those
-because it is silent and because it writes to the live config. NOT FIXED HERE, because the
-app was running against a live config at the time and a hot reload mid-session is the
-operator's call. The fix is to resync `values` when `league` changes, or to capture the
-baseline at mount and diff against *that* rather than against a moving prop. **Until it is
-fixed, verify `settings.json` after any Settings save**, and note that the harness is immune
-by accident rather than by design — it caches settings per worker at startup.
+because it is silent and because it writes the live config.
+
+**IT HAPPENED TWICE, and the second one is the one that proves the mechanism.** The first
+clobber put `roster_spots` back to 8 outright. The second was PARTIAL: the form held
+`roster_spots` "8" and `contributors` "7", and since contributors matched the live league it
+was not sent while roster_spots was — producing **8 spots with 7 contributors**, which
+`validate()` accepts (contributors <= roster_spots) and which is not a league that exists.
+Nothing errored and the board priced 160 rostered players against a real 140. A partial
+write from a stale form is strictly worse than a wholesale one, because the result is a shape
+nobody ever chose.
+
+**FIXED 2026-09-25.** The diff now runs against the BASELINE the form was populated from,
+held in a ref, rather than against the live prop — so a field the operator never touched is
+never sent, whatever happened elsewhere. The form also resyncs when a setting genuinely
+changes underneath it, keyed on the *values* rather than on `league`'s object identity:
+`league` arrives inside the snapshot and is a fresh object on every poll, so keying the
+resync on identity would have reset the form under the operator's fingers several times a
+minute — a worse bug than the one being fixed, and the reason the obvious one-line
+`useEffect` is wrong here.
+
+The diffing moved to `frontend/src/settings.js` so it could be tested at all: the frontend
+suite is bare `node --test`, which cannot import JSX. `settings.test.mjs` pins both
+corruptions, and the regression test **executes the old diff-against-live-league path and
+asserts that it does resurrect `{roster_spots: 8, contributors: 8}`** — so it is verified
+both ways in one assertion and cannot rot into a test that passes for the wrong reason. 20
+frontend tests pass.
+
+Two notes worth keeping. The harness was immune to all of this **by accident rather than by
+design**: it caches settings per worker at startup, which is why §20.23's run survived a
+clobber forty seconds into it. And the audit that proved the run clean was only possible
+because the per-draft record carries `teams` and `roster_spots`; that field has now paid for
+itself twice.
 
 ---
 
