@@ -67,7 +67,8 @@ class Trial:
     engine: Mapping[str, float]
     control: Mapping[str, float]
 
-    #: scorer -> 1-is-best finish among the sixteen teams.
+    #: scorer -> 1-is-best finish among the league's teams. The per-draft record carries
+    #: `teams`, so a rank is never read without knowing what it was out of.
     engine_rank: Mapping[str, int]
     control_rank: Mapping[str, int]
 

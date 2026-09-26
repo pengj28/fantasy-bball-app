@@ -22,7 +22,7 @@ LANDMINE 5 -- PUNT MARGINALS DEFLATE THE BLEND'S SCALE. Conceding categories fla
 smaller scale than Balanced ones. Blending them raw drags the ensemble's LEVEL below the
 Balanced values that every other team is priced with, personal fit then sits under 1 for
 nearly every player, and you underbid the entire board -- in simulation the engine seat
-finished ~14/16 with $150 unspent doing exactly this. Each strategy's marginals are
+finished ~14th of 16 with $150 unspent doing exactly this. Each strategy's marginals are
 therefore rescaled by (Balanced slope / strategy slope) before blending, which equalises
 what an average stat bump is worth across strategies while preserving each strategy's
 relative player ordering.
@@ -500,7 +500,8 @@ def _opponent_contestedness(
 ) -> float:
     """How weak the TOP teams are in the categories this build contests.
 
-    Each category's projected team mean is z-scored across all 16 teams, so PTS and BLK
+    Each category's projected team mean is z-scored across every team in the league, so
+    PTS and BLK
     compare like-for-like rather than PTS dominating on raw magnitude. The result is
     NEGATED: a high score means the top teams are weak where you intend to fight, which
     is an opportunity.

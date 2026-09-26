@@ -48,7 +48,8 @@ def snapshot(
     The memo key is the draft's CONTENT, not its version counter. A version number is
     only unique within one log: two different drafts sit at version 0, and a test suite
     or a re-imported log can hand this function two genuinely different states carrying
-    the same counter. Hashing the purchases costs a pass over at most 144 tuples, which
+    the same counter. Hashing the purchases costs a pass over at most `teams *
+    roster_spots` tuples, which
     is nothing against the ~290 ms rebuild it guards, and it removes that whole class of
     aliasing rather than documenting it.
 

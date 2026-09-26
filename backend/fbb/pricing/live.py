@@ -9,7 +9,8 @@ WHAT IS EXPENSIVE AND WHAT IS NOT. Fit delta and the punt ensemble are single ve
 passes over the whole undrafted pool, so they are computed for every row. The
 willingness-to-pay frontier builds ~9 objective-greedy completions and evaluates the
 whole candidate grid in one batch, but remains the expensive half. It is therefore run
-only over the ROSTERABLE tier (VOR > 0, ~145 of ~430), which is also the board's default
+only over the ROSTERABLE tier (VOR > 0, 142 of 428 at the live 20x7), which is also the
+board's default
 view. Rows below replacement report `max_bid = None`, which is honest -- their walk-away
 price was not computed.
 

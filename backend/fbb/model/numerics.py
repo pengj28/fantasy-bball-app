@@ -3,7 +3,8 @@
 `safe_zscore` exists because of a real bug, not out of caution.
 
 At the start of a draft every team is the same fully-imputed roster, so every projected
-team statistic is BITWISE IDENTICAL across all 16 teams. The spread is therefore zero and
+team statistic is BITWISE IDENTICAL across every team in the league. The spread is
+therefore zero and
 every z-score should be zero. But `values.std(axis=0)` on a 2-D array does not return
 exactly zero on identical data -- NumPy reduces along a strided axis with a different
 (blocked) accumulation than the contiguous 1-D path, and the internal mean is not bitwise

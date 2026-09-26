@@ -1,7 +1,8 @@
 """Draft state, derived by replay, plus the rules a purchase must satisfy.
 
 FULL RE-DERIVATION ON EVERY MUTATION. Section 9.1 is explicit: do not build
-incremental-update machinery. Sixteen teams times nine spots is 144 purchases; folding
+incremental-update machinery. A whole draft is `teams * roster_spots` purchases -- 140 at
+the live 20x7; folding
 that list is free next to the valuation pass that follows it, and incremental updates
 are exactly where event-sourced systems grow bugs that only appear after an edit to an
 old event.

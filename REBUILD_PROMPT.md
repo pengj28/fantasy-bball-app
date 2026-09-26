@@ -37,14 +37,43 @@ daily lineup optimization, nomination strategy advice, and injury/bench-rotation
 |---|---|
 | Format | H2H **Each Category**; weekly matchup vs one opponent; **win = take ≥5 of 9 categories** |
 | Categories (9) | FG%, FT%, 3PM, PTS, REB, AST, STL, BLK, TO (**TO: lower is better**) |
-| Teams | 16 |
-| Budget | $200/team ($3,200 total), minimum bid $1 |
-| Roster | 9 spots: 5 starters + 2 reserves (**7 active/day, all contribute**) + 2 bench (do not contribute). IR separate, ignored |
+| Teams | 20 |
+| Budget | $200/team ($4,000 total), minimum bid $1 |
+| Roster | **7 spots, all active every day, all contribute.** No bench, so there is no lineup decision to model. 2 IR slots exist and are NOT modelled |
 | Lineups | Daily |
-| Position rules | ≥1 of each main position (PG, SG, SF, PF, C); **max 3 C** |
+| Position rules | ≥1 of each main position (PG, SG, SF, PF, C); **max 3 C**. Five minimums against seven spots leaves **two** flex slots |
 
 Make teams/budget/roster-spots runtime-mutable settings (read at call time, never copied at
 import time), but ship these as defaults.
+
+> **AMENDMENT, 2026-09-25 — the league is 20 x 7, and the table above now says so.**
+> This spec was written for 16 teams x 9 spots. Both numbers have moved since, in two
+> separate edits, and the table is restored to the live league rather than left as an
+> archaeology exercise — the same treatment the category amendment below gets.
+>
+> **Roster: 9 → 7.** The two bench slots and the 7-active/day cap are both gone; seven
+> spots open daily and seven players fill them, so `contributors = roster_spots = 7` is
+> exact rather than measured. The old 9-spot rule made the daily cap a real modelling
+> question and it was measured rather than guessed: the true cost of the cap was 0.20% of
+> roster VOR, about 22x less than the naive "the bottom two sit all week" reading. See
+> MODEL_BRIEF §5 and §19.4. Any `9-man roster` or `full 9-man` phrasing later in this
+> document is describing the old shape.
+>
+> **Teams: 16 → 20, on 2026-09-24.** One settings edit and nothing else. Sweeping `teams`
+> from 6 to 30 found the board structurally invariant with replacement landing on
+> `teams x roster_spots` at every count (MODEL_BRIEF §20.15), which is why this is a
+> configuration change rather than a modelling one.
+>
+> **Two derived numbers a re-implementer will want to check against.** At 20 x 7 on the
+> current pool: `κ = 2N/(2N-1) = 14/13 ≈ 1.0769`, replacement searches to rank 46 with 142
+> players clearing against a target of 140, spendable budget $3,860 of $4,000 at $17.82 per
+> unit of VOR, and the feasibility cap at pick 0 is $194. **Every one of those is derived
+> from settings at call time** — none is a constant, and a rebuild that hardcodes any of
+> them has reintroduced landmine 8. The `$3,200 total` and `κ = 18/17` figures that used to
+> appear in this spec were exactly that mistake surviving a rule change.
+>
+> The `11-category` framing in §1 and the `P(≥6)` threshold in the blocks below are a
+> SEPARATE stale shape; see the category amendment immediately following.
 
 > **AMENDMENT, 2026-09-22 — REVERTED. The league is back to nine categories.** PF and
 > FGMI were scored for four days and are gone; the threshold is `≥5 of 9` again and the
@@ -682,8 +711,8 @@ creates, and at least one triple:
    build and finish the draft accordingly, what is my end-state win probability?"
 2. **Remaining supply (weight 0.15)** — total positive build-relevant G-score still on the board
    among undrafted, rosterable-tier (VOR > 0) players, summed over contested categories only.
-3. **Opponent contestedness (weight 0.15)** — z-score each category's projected team μ across all
-   16 teams (so PTS and BLK compare like-for-like), flip sign for TO, take the **top-weighted**
+3. **Opponent contestedness (weight 0.15)** — z-score each category's projected team μ across
+   every team in the league (so PTS and BLK compare like-for-like), flip sign for TO, take the **top-weighted**
    average over contested categories, and **negate**: high score = the top teams are weak there =
    good opportunity.
 

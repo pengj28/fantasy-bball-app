@@ -391,7 +391,7 @@ recorded against the wrong team.
 Nothing here re-implements a rule. Every edit replays the whole log and re-checks the
 resulting state, so a correction that would put a team over budget or past its roster spots
 comes back refused with the backend's own sentence — moving a player onto a full team says
-"Team 2 has 10 players, more than the 9 roster spots available", and that is what lands on
+"Team 2 has 8 players, more than the 7 roster spots available", and that is what lands on
 screen.
 
 ## After the draft

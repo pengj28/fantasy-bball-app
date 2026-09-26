@@ -53,7 +53,7 @@ from .winprob import (
 
 @dataclass(frozen=True)
 class ProjectedTeam:
-    """One team's completed 9-man roster, real picks plus stand-ins."""
+    """One team's completed roster -- `roster_spots` bodies, real picks plus stand-ins."""
 
     name: str
 

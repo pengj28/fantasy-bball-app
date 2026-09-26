@@ -141,7 +141,8 @@ class EngineSeat:
 def priced_tier(board, state: DraftState, index: int) -> tuple[int, ...]:
     """The undrafted rosterable tier, with the nominated player guaranteed present.
 
-    `live.py` runs the opponent model over exactly this set -- VOR > 0, about 145 of 430
+    `live.py` runs the opponent model over exactly this set -- VOR > 0, 142 of 428 at the
+    live 20x7
     before the first pick. Sub-replacement players are floored at the minimum bid rather
     than valued, so including one cannot move lambda: `bid_exchange_rate` only pools rows
     priced above the floor. Adding the nominated player back in is therefore free, and it

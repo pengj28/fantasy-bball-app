@@ -111,8 +111,16 @@ def main(argv: list[str]) -> int:
 
     top_price = priced.max()
     print(f"\n  top price ${top_price:.0f}, tail ${priced.min():.0f}")
-    if not 75 <= top_price <= 115:
-        print(f"{WARN}  reference shape puts the most expensive player at $75-115")
+    # A FRACTION OF ONE TEAM'S BUDGET, not a dollar range. The old literal was $75-115,
+    # measured at 16x9, and it started warning on a healthy board the moment the league
+    # changed shape -- the top price tracks league size (~$108 at 16x9, $148 at 16x7,
+    # $139 at 20x7, $127 at 20x8, all sane). The band still catches what this guard is
+    # for: a board whose top player is priced like a bench body, or one valuing the top
+    # of the pool at several budgets' worth.
+    lo, hi = 0.25 * settings.budget, 0.90 * settings.budget
+    if not lo <= top_price <= hi:
+        print(f"{WARN}  expected the most expensive player between ${lo:.0f} and "
+              f"${hi:.0f} (25-90% of a ${settings.budget} budget)")
         problems += 1
     if priced.min() > settings.min_bid:
         print(f"{WARN}  nothing prices at the ${settings.min_bid} minimum -- "

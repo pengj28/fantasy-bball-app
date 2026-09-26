@@ -161,7 +161,7 @@ def preview(body: PurchaseBody, team: str | None = None) -> dict:
 # pool pipeline three times per refresh. These are post-draft tools on their own tab,
 # and folding them into the snapshot would put code that nobody needs during the auction
 # on the critical path of the one request that has to work on the night. They also cost
-# a fraction of a snapshot: the projection is a loop over sixteen teams and the
+# a fraction of a snapshot: the projection is a loop over the league's teams and the
 # contributions matrix is already cached, so there is no pipeline here to run twice.
 
 

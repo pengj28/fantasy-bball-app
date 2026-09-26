@@ -55,10 +55,10 @@ expected to be free.
 know when reading the numbers below. §20.13 tracks it. Derived quantities — κ, replacement
 rank, the exchange rate, the feasibility cap — follow a settings edit on their own and are
 quoted here at the live 20 × 7 shape. Measured quantities do not, and every one keeps the
-league it was taken at. **The harness has never been run at 20 × 7.** Its two columns are
-**+0.0879** at 16 × 7 (§20.8, §20.14) and **+0.1380** at 20 × 8 (§20.20) — and 20 × 8 is a
-shape this league did not adopt, so neither figure is the live one. That gap is the largest
-single piece of missing evidence in this document.
+league it was taken at. **The harness has now been run at the live 20 × 7**: N=200 paired,
+seeds 0–199, **+0.1238 resample, 95% CI [+0.1093, +0.1383]** (§20.23). The other two columns
+are +0.0879 at 16 × 7 (§20.8, §20.14) and +0.1380 at the unadopted 20 × 8 (§20.20); none of
+the three is differenceable against another.
 
 ---
 
@@ -622,10 +622,14 @@ rightmost column is the shipped engine.
 | spend | $200 (min $193) | $195 (min $152) | $198 (min $183) | $198 (min $182) | **$197 (min $142)** |
 | legal starting five | 41% (control 68%) | 89% (control 96%) | 84% (control 86%) | 81% (control 86%) | **76%** (control 86%) |
 
-**If the league moves to 20 teams × 8 spots, none of this column describes it.** §20.20
-re-measures it at **+0.1380 [+0.1141, +0.1619]**, rank 2.4/20, legal five 88% against a
-control of 89%. That is a re-measurement of a different league and is not differenceable
-against this one, for §20.13's reason.
+⚠️ **THE LEAGUE IS NO LONGER 16 × 7, SO THIS TABLE IS NOT THE LIVE COLUMN.** On 2026-09-24
+the team count went to 20 and the roster stayed at seven. §20.23 re-measures the shipped
+engine at the live **20 × 7**: **+0.1238 resample, 95% CI [+0.1093, +0.1383]**, rank 2.77/20,
+beat its own control in 90% of drafts, legal five 76% against a control of 83%. The table
+above is kept in full because the two A/Bs in it are on one set of 200 seeds at one league
+shape, which is the only way they are readable — but quote §20.23 for what the board does
+now. §20.20's +0.1380 is a third shape (20 × 8) that was measured while it was expected and
+never adopted. **None of the three is differenceable against another**, for §20.13's reason.
 
 The last three columns are two A/Bs on the same 200 seeds, not re-measurements. The
 dollar-resolved price grid was **−0.0025, 95% CI [−0.0119, +0.0069]** (§20.8) and the
@@ -1435,12 +1439,12 @@ keep the league they were taken at. A derived quantity follows a settings edit; 
 one does not, and relabelling one to match the current league is how a brief starts lying.
 Two bare ranks in §12 and §13 went from "~14/16" to "~14th of 16" for 8e21cbc's reason.
 
-**AND THE GAP THIS OPENS IS THE REAL COST.** There is no harness number at 20 × 7. The
-shipped +0.0879 is 16 × 7 and the +0.1380 is 20 × 8. §20.15 swept `teams` 6–30 and found the
-board structurally invariant with replacement landing on `teams × roster_spots` every time,
-which is the reason to expect the team count to be close to free — but that sweep measured
-invariants, not win rate. A paired N=200 run at 20 × 7 is now the cheapest thing that would
-close it, and it should happen before draft night.
+**AND THE GAP THIS OPENED IS NOW CLOSED (§20.23).** There was no harness number at 20 × 7 —
+the shipped +0.0879 was 16 × 7 and the +0.1380 was the unadopted 20 × 8. §20.15's sweep of
+`teams` 6–30 found the board structurally invariant with replacement landing on
+`teams × roster_spots` every time, which was the reason to expect the team count to be close
+to free, but it measured invariants rather than win rate. The paired N=200 run has now been
+done: **+0.1238, 95% CI [+0.1093, +0.1383]**.
 
 **20.14 — The punt menu needs re-curating at seven spots.** `check_punt_menu.py` re-measured:
 
@@ -2070,6 +2074,94 @@ which is the safe direction. §19.4's measurement — that the true cost of a da
 0.20% of roster VOR, 22× less than the naive reading — is the reason not to build machinery
 for it.
 
+**20.23 — The live 20 × 7 league, measured end to end: the engine holds up, the legality
+deficit does not close, and it finished dead last once.** §20.13 opened this as the largest
+missing piece of evidence in the brief — the shipped number was 16 × 7 and the only 20-team
+number was the unadopted 20 × 8. Run 2026-09-25 against the live config: N=200 paired,
+seeds 0–199, `price_takers`, policy `walk_away`, 3419s on ten workers.
+
+| | 16 × 7 (was shipped) | **20 × 7 (LIVE)** | 20 × 8 (never adopted) |
+|---|---:|---:|---:|
+| resample delta | +0.0879 | **+0.1238** | +0.1380 |
+| 95% CI | [+0.0764, +0.0994] | **[+0.1093, +0.1383]** | [+0.1141, +0.1619] |
+| SEM | 0.0058 | **0.0073** | 0.0120 |
+| parametric delta | +0.0991 | **+0.1358** | +0.1649 |
+| engine / control | 0.5916 / 0.5037 | **0.6266 / 0.5028** | — / 0.5145 |
+| beat own control | 85% | **90%** | 93% |
+| mean rank | 2.7/16 | **2.77/20** | 2.4/20 |
+| dead last | 0 of 200 | **1 of 200** (seed 25) | 0 of 100 |
+| spend | $197 (min $142) | **$197 (min $164)** | $197 (min $174) |
+| legal starting five | 76% (control 86%) | **76% (control 83%)** | 88% (control 89%) |
+| N | 200 | **200** | 100 |
+
+**THE CONTROL IS 0.5028 AND THAT IS WHAT MAKES THE COLUMN READABLE.** A price-taking bot in
+a symmetric twenty-seat room is pinned near 0.50 by construction, and it is, so the yardstick
+did not move when the league did. The delta was negative in 19 of 200 trials and the engine
+took a top-three finish in 160 of 200.
+
+**THE RUN IS VERIFIED CLEAN, AND IT NEEDED TO BE (§20.24).** A League Settings save clobbered
+`roster_spots` back to 8 about forty seconds after this run started. It did not contaminate
+it: `_init_worker` calls `static_board()` first and a cold board build reaches
+`get_settings()` in 0.87s, so all ten workers had cached 20 × 7 well before the write, and
+nothing in the harness re-reads settings. Checked rather than argued — all 200 per-draft
+records carry `(teams 20, roster_spots 7)`, all 200 engine rosters hold exactly seven
+players, and seeds 0–199 appear exactly once each. That audit is only possible because
+8e21cbc put `teams` and `roster_spots` into the per-draft record.
+
+**WHAT THE THREE COLUMNS SAY TOGETHER.** The edge rises with both team count and roster
+depth: +0.0879 at 16 × 7, +0.1238 at 20 × 7, +0.1380 at 20 × 8. §20.13's mechanism predicts
+the roster-depth direction and §20.15's invariance sweep predicts the team-count one should be
+nearly free in structure — it is free in structure and *not* free in win rate, which is worth
+saying plainly: more opponents means more chances for a budget-planning engine to out-place a
+room that does not plan one, and §18's standing limitation is that no bot plans a budget.
+**None of the three columns is differenceable against another.**
+
+**TWO THINGS GOT WORSE AND BOTH ARE RECORDED RATHER THAN NETTED OFF.**
+
+§20.12's LEGALITY DEFICIT IS LIVE AND IT IS A SEVEN-SPOT ARTEFACT, now confirmed at a second
+team count. The engine fields a legal starting five in 76% of drafts against a control's 83%.
+§20.20 read 88% against 89% and concluded the deficit had closed on its own; it had not — the
+**eighth roster spot** closed it, by leaving three flex slots behind the five position
+minimums instead of two, and the team count does nothing for it. At the adopted shape there
+are still two flex slots and the deficit is the same 76% it was at 16 × 7. §20.12 stays open
+and this is now its second independent measurement.
+
+IT FINISHED DEAD LAST ONCE, on seed 25, where every previous run recorded zero. One draft in
+200 from a twenty-seat room is not a pathology and the interval is nowhere near zero, but it
+is the first time this has happened and burying it would be exactly the selective reading
+§19.12 exists to prevent. The seed is named so it can be replayed from
+`out/drafts_20x7.jsonl`.
+
+The underspend tail is *better* than the shipped 16 × 7 column — minimum $164 against $142,
+14 drafts under $180 — so §20.18's charge against the menu edit is softer at this shape.
+
+**THE REST OF THE BATTERY PASSES AT 20 × 7**, re-run the same day: inflation at pick 0
+`+0.000000000`, all 20 projected teams bitwise identical, fit delta exactly 0 over 428 rows,
+complementarity `0.000e+00` across all 380 ordered pairs and per category, every pick-0
+matchup exactly 0.5, replacement clearing at 142 against a target of 140 (rank 46), the WTP
+frontier non-increasing across all 142 curves × 195 price samples, the price grid exactly
+whole dollars, and `check_continuation.py` still 0 of 32 inversions while the three retired
+completion rules invert 14, 15 and 10 — so that gate is discriminating, not passing
+vacuously. `check_board.py` reports PASS.
+
+**20.24 — The League Settings form silently reverts changes made outside it.** Found by
+being bitten: `roster_spots` was corrected to 7, and a later save from the open Settings modal
+put it back to 8 with nothing said. `frontend/src/components/Settings.jsx` initialises its
+`values` state from the `league` prop in a `useState` initialiser, which runs **once at
+mount** and is never resynced. `save()` then diffs that stale state against the *current*
+`league` prop and sends every field that differs — so a setting changed anywhere else while
+the modal is open is not merely missed, it is actively **resurrected as a deliberate edit**.
+
+This is the same class of defect as the three literal-outlives-the-league bugs (7439ce0,
+f5d87b8, 8e21cbc) with the direction reversed: instead of code remembering a league the
+operator left, the UI reimposes a league the operator already changed. It is worse than those
+because it is silent and because it writes to the live config. NOT FIXED HERE, because the
+app was running against a live config at the time and a hot reload mid-session is the
+operator's call. The fix is to resync `values` when `league` changes, or to capture the
+baseline at mount and diff against *that* rather than against a moving prop. **Until it is
+fixed, verify `settings.json` after any Settings save**, and note that the harness is immune
+by accident rather than by design — it caches settings per worker at startup.
+
 ---
 
 ## 21. Invariants a redesign must not break
@@ -2318,20 +2410,29 @@ scorer** that shares no variance model with the engine — real player-weeks dra
 game logs, donor weeks rescaled so expected production *is* the projection. That is what
 stops the engine being graded by its own assumptions.
 
-| | 16 × 7 (shipped, N=200) | 20 × 8 (prospective, N=100) |
-|---|---:|---:|
-| engine − control, resample | **+0.0879** [+0.0764, +0.0994] | **+0.1380** [+0.1141, +0.1619] |
-| beat its own control | 85% | 93% |
-| mean rank | 2.7 / 16 | 2.4 / 20 |
-| dead last | 0 of 200 | 0 of 100 |
-| spend of $200 | $197 (min $142) | $197 (min $174) |
-| legal starting five | 76% (control 86%) | 88% (control 89%) |
-| **control seat score** | **0.5037** | **0.5145** |
+| | **20 × 7 (LIVE, N=200)** | 16 × 7 (was shipped, N=200) | 20 × 8 (never adopted, N=100) |
+|---|---:|---:|---:|
+| engine − control, resample | **+0.1238** [+0.1093, +0.1383] | +0.0879 [+0.0764, +0.0994] | +0.1380 [+0.1141, +0.1619] |
+| beat its own control | **90%** | 85% | 93% |
+| mean rank | **2.77 / 20** | 2.7 / 16 | 2.4 / 20 |
+| dead last | **1 of 200** | 0 of 200 | 0 of 100 |
+| spend of $200 | **$197 (min $164)** | $197 (min $142) | $197 (min $174) |
+| legal starting five | **76% (control 83%)** | 76% (control 86%) | 88% (control 89%) |
+| **control seat score** | **0.5028** | **0.5037** | **0.5145** |
 
 The control row is the check that makes the columns readable: a price-taking bot in a
-symmetric room is pinned near 0.50 by construction at either shape, and it is. **The two
+symmetric room is pinned near 0.50 by construction at every shape, and it is. **The three
 columns are different leagues and are NOT differenceable** — a raw delta is worth different
-amounts where the achievable spread differs.
+amounts where the achievable spread differs. The middle column is where almost every *other*
+number in this packet was measured; the left column is the league the tool will actually be
+used in, and 20 × 8 was measured while it was expected and then not adopted.
+
+Two things to be suspicious of in the live column rather than take on trust. It **finished
+dead last once** where every earlier run recorded zero — one draft in 200 from twenty seats,
+but the first occurrence. And the **legality deficit did not close**: 76% against a control's
+83%, which §20.20 had read as fixed at 20 × 8 (88% vs 89%). That turned out to be the eighth
+roster spot leaving three flex slots behind the five position minimums, not anything the team
+count did, so at the adopted seven-spot shape the deficit is exactly where it was.
 
 **The edge has been attacked and survived twice.** (1) In a room of opponents who bid the
 model's own prices with the "stars premium" removed — the strongest non-planning market that

@@ -6,7 +6,8 @@ highest wins, and the winner pays second-highest + $1.
 
 NOTHING HERE TOUCHES THE REAL DRAFT. State is a plain list of `Purchase` records folded
 through `derive()`, never a `DraftLog` -- the log's whole job is durability, and a
-harness that fsynced 144 lines per trial would be both slow and one stray default path
+harness that fsynced one line per lot per trial would be both slow and one stray default
+path
 away from writing into a live draft. Every purchase still goes through the real
 `validate_purchase`, so the harness cannot produce a draft state the app could not.
 
