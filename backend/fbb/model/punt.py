@@ -125,9 +125,46 @@ class Strategy:
 #: of player spread surviving weekly noise (0.612), so it is near a coin flip for
 #: everyone and giving it up costs the least of any category.
 #:
-#: NOT ADDED: `Punt REB`, which topped the table at BOTH nine and eleven categories. That
-#: makes it a property of this pool's rebounding depth, not a finding about any rule
+#: ADDED 2026-09-28: `Punt REB`. It was kept off for
+#: a year on the argument that it topped the table at BOTH nine and eleven categories, so
+#: it was a property of this pool's rebounding depth rather than a finding about any rule
 #: change, and a menu entry would dress up a pool artefact as a strategy.
+#:
+#: That argument is now the weaker one, for two reasons. A second-opinion review pointed
+#: out that pool-specificity is not disqualifying for a helper built for THIS pool and
+#: THIS draft -- the tool does not have to generalise, it has to be right once. And at the
+#: live 20x7 shape it clears the menu's own bar rather than merely scoring well:
+#: **+0.0935, 95% CI [+0.0600, +0.1270], sd 0.0746** -- second of eleven builds, the only
+#: non-menu build whose interval sits entirely above zero AND whose mean exceeds its own
+#: sd. Five of the seven shipped builds score below it.
+#:
+#: THE A/B SAYS IT COSTS NOTHING, which is the only question the harness can answer here.
+#: N=200 paired at 20x7, same seeds, same room, only the menu differing: **+0.0003, 95% CI
+#: [-0.0087, +0.0093]**, control seat +0.0000 bitwise. Legality +2.5pp [-4.1, +9.1], rank
+#: -0.185 [-0.71, +0.34], spend +$0.48 [-0.66, +1.62] -- every axis straddles zero. It
+#: changed which seven players were bought in **174 of 200 drafts** and changed the result
+#: in none of them. At SEM 0.0046 an effect would have to be ~0.02 to surface at all, so
+#: read the straddle as "below the instrument's resolution", not as "no effect".
+#:
+#: SO MEMBERSHIP IS DECIDED BY THE TABLE, NOT THE A/B, and that is the same order the
+#: 2026-09-23 removals used: the standalone intervals convicted `Punt FG%` and `Punt AST`
+#: and the A/B arrived afterwards as confirmation. On the table's own rule this build earns
+#: a slot and five shipped builds do not, and the only argument ever offered against it was
+#: the pool-artefact one, which is an argument rather than a measurement.
+#:
+#: READ THE SD BEFORE TRUSTING THE MEAN, AND THIS IS THE STANDING WORRY. At 0.0746 it is
+#: the second most draft-position dependent build measured, passing the sd rule by a ratio
+#: of 1.25 where `Punt FT%` passes by 3.5. "Large but fragile" is exactly the shape that
+#: rule exists to be suspicious of, and there is a MECHANISM behind the worry rather than
+#: just a number: the viability score reads roster fit, remaining supply and
+#: contestedness, and NOTHING about draft position -- so the blend cannot discount a build
+#: whose value is seat-dependent, and the operator drafts from exactly one seat. Section
+#: 20.14 also measured that CONCENTRATING the menu was worth +0.0114, so adding a build
+#: spends softmax mass and a good build is not automatically a good menu entry.
+#:
+#: REVERTING IS ONE LINE. If the seat turns out to be one where rebounding is deep, or if
+#: a later measurement convicts it, delete the entry below and the assertion in
+#: `test_punt.py` that pins it.
 #:
 #: REMOVED 2026-09-23, and this is the record of it because the entries are gone from the
 #: tuple below: `Punt FG%` and `Punt AST`. `check_punt_menu.py --rotations 16 --weeks 4000`
@@ -137,11 +174,36 @@ class Strategy:
 #: BELOW ZERO. They are not marginal entries, they are builds that lose to Balanced
 #: robustly across every draft position, and a menu is finite softmax mass.
 #:
+#: RE-MEASURED AT 20x7 ON 2026-09-28, and the two removals did NOT age the same way.
+#: `--rotations 20 --weeks 4000`, every seat in the twenty-team league sampled exactly
+#: once:
+#:
+#:   * `Punt AST` **-0.0207, 95% CI [-0.0374, -0.0040]** -- still entirely below zero, at
+#:     a second league shape. The removal is confirmed rather than inherited.
+#:   * `Punt FG%` **+0.0180, 95% CI [+0.0027, +0.0334]** -- the sign FLIPPED. At 16x7 it
+#:     was convicted; at 20x7 it beats the Balanced field. It stays off the menu anyway,
+#:     because it fails the menu's own sd rule (0.0180 against sd 0.0341) and "earns a
+#:     slot" is a higher bar than "beats the field" -- but the reason it is off has
+#:     changed from convicted to unproven, and that distinction is the entry.
+#:
+#: This also answers something the review asked for without needing the experiment it
+#: proposed. The 2026-09-23 A/B measured the two removals TOGETHER and therefore
+#: established only that removing both helped; the review asked for a 2x2 to attribute it.
+#: The standalone numbers now disagree in SIGN for one of the two at the live shape, so the
+#: two removals were never equivalent and a 2x2 at 16x7 would have been answering a
+#: question about a league that no longer exists.
+#:
 #: Three other entries fail the menu's own sd rule at that precision -- `Punt PTS`
 #: (+0.0169), `Punt TO` (+0.0087), `Punt FG%+AST` (-0.0015) -- and all three keep their
 #: places, because an interval straddling zero is not a conviction and section 19.12's
 #: rule cuts both ways. Only the two the evidence convicts were dropped, so the A/B has
 #: one thing in it.
+#:
+#: AT 20x7 NO SHIPPED BUILD IS CONVICTED, which is why this round removes nothing. Every
+#: entry on the menu has an interval entirely above zero: `Punt FT%` +0.1065, `Punt TO`
+#: +0.0861, `Punt FT%+TO` +0.0574, `Punt 3PM` +0.0416, `Punt PTS` +0.0324, `Punt FG%+AST`
+#: +0.0149. The weakest two fail the sd rule and keep their places for the reason above.
+#: `Punt BLK` (+0.0283) and `Punt STL` (-0.0417) both straddle zero and stay off.
 #:
 #: THE MEASUREMENT IS NINE-CATEGORY. Punting is roughly seven times stronger at eleven
 #: (see above), so these two are retired on evidence about the league as it is scored
@@ -153,6 +215,11 @@ STRATEGIES: tuple[Strategy, ...] = (
     Strategy("Punt FT%", ("ft_pct",)),
     Strategy("Punt 3PM", ("fg3m",)),
     Strategy("Punt TO", ("tov",)),
+    # Added 2026-09-28. Second of eleven at the live 20x7 shape and the only non-menu
+    # build clearing both the CI and the sd rule. The A/B is delta-neutral, so this is not
+    # a win-rate improvement -- see the block above for why the table decides it anyway,
+    # and for the sd worry that would take it back out.
+    Strategy("Punt REB", ("reb",)),
     # Coherent at nine, incoherent at eleven, and the difference is measured rather than
     # assumed. With FGMI scored, conceding PTS surrenders a whole category for almost
     # nothing -- FGMI already cancels ~93% of the points signal, and the build fell out

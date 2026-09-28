@@ -15,21 +15,21 @@ and for the same reason.
 `model/punt.py`'s menu is a named tuning knob, and this is the instrument behind it.
 
 THE METHOD: ONE PUNT SEAT IN AN OTHERWISE BALANCED ROOM, per build, per draft position.
-Sixteen seats snake-draft the real pool; fifteen of them rank players by the ordinary
-balanced value and one ranks by the build under test -- summed G-score over the categories
+Every seat in the league snake-drafts the real pool; all but one rank players by the
+ordinary balanced value and one ranks by the build under test -- summed G-score over the categories
 that build contests, times availability. Every seat obeys the league's position maximums,
 so rosters are DISJOINT and the comparison carries a real opportunity cost: a build that
 wants the same players as everyone else cannot have them. The finished league is scored by
 `sim/resample.py`, which draws real joint weekly outcomes from donor game logs instead of
 trusting the engine's own variance model, so a build cannot score well merely by being
 what the engine already believes. The reported number is the punt seat's win rate minus
-the mean of the fifteen balanced seats IN THE SAME LEAGUE, which differences out the draft
+the mean of the balanced seats IN THE SAME LEAGUE, which differences out the draft
 and the pool.
 
 THE ISOLATION IS THE POINT, and a first cut of this script got it wrong in a way worth
 recording. Seating every build at once and comparing them to each other answers "which
 build wins a room full of punters", which is not the question the menu asks. It also
-flatters punting enormously -- in a room where fifteen seats have conceded something,
+flatters punting enormously -- in a room where every other seat has conceded something,
 contesting everything wins nothing decisively, and Balanced finished LAST at +0.000 while
 a single punt read +0.145. Against a balanced room the same build is worth a fraction of
 that. A menu tuned on the first number would commit the seat to a build on the strength of
@@ -44,7 +44,8 @@ would hide exactly the effect being measured. The harness is where budgets are t
 DRAFT POSITION IS ROTATED, not fixed. First pick in a snake is worth real value, so each
 build is measured at several seats and averaged; with one rotation the table mostly ranks
 draft slots. `--rotations` is the knob and the default is FOUR, evenly spaced through the
-snake -- seats 0, 4, 8 and 12 in a sixteen-team league. (An earlier version of this
+snake -- seats 0, 4, 8 and 12 in a sixteen-team league, and `teams // rotations` apart at
+any size. PASS `--rotations <teams>` to sample every seat exactly once. (An earlier version of this
 paragraph claimed the default was the number of builds. It never was; the code has always
 read `args.rotations or 4`, and the claim is corrected here rather than quietly deleted
 because a menu was curated against it.)
@@ -218,7 +219,7 @@ def main(argv: list[str]) -> int:
             board, donors, build, seats, rotations, args.weeks, args.seed
         )
         # sem uses the n-1 denominator because these rotations are a SAMPLE of draft
-        # positions, not the population -- at --rotations 16 in a sixteen-seat league
+        # positions, not the population -- at --rotations == teams in any league
         # they happen to be the population, and the difference is then a conservative
         # rounding rather than a wrong number.
         sem = (
@@ -245,8 +246,8 @@ def main(argv: list[str]) -> int:
     print(f"best build   : {best:+.4f}")
     print(f"spread       : {best - worst:.4f}")
     print(
-        "\nEach row is one punt seat against fifteen balanced ones, differenced inside\n"
-        "its own league. Phase 10 measured the best single punt at +0.010 (nine\n"
+        f"\nEach row is one punt seat against {seats - 1} balanced ones, differenced\n"
+        "inside its own league. Phase 10 measured the best single punt at +0.010 (nine\n"
         "categories) and +0.072 (eleven) by a different construction, so read the\n"
         "ORDERING and the magnitude CLASS rather than equality with those numbers.\n"
         "\nA build only earns a menu slot if it beats the field by more than its own sd\n"

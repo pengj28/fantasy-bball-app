@@ -76,7 +76,7 @@ Hashtag projections (saved HTML)
   → draft state (append-only log, fully re-derived)                [state.py]
   → all 20 rosters imputed to 7 players                            [imputation.py]
   → Model B: marginal value = Δ P(win ≥5 of 9 | top-weighted)      [marginal.py, winprob.py]
-  → punt ensemble: 7 builds, viability-weighted, slope-normalised  [punt.py]
+  → punt ensemble: 8 builds, viability-weighted, slope-normalised  [punt.py]
   → fit delta (live blend − neutral blend)                         [live.py]
   → opponent bids (gen 2) → expected clearing price                [bids.py]
   → continuation frontier → WTP curve in price → zero crossing     [wtp.py]
@@ -379,16 +379,24 @@ A "punt strategy" is a **subset of the categories you are contesting**. It reuse
 with the punted categories excluded — one `excluded_categories` argument, not a second
 engine.
 
-### The active menu (7 builds, filtered at call time)
+### The active menu (8 builds, filtered at call time)
 
 ```
-Balanced, Punt FT%, Punt 3PM, Punt TO, Punt PTS, Punt FT%+TO, Punt FG%+AST
+Balanced, Punt FT%, Punt 3PM, Punt TO, Punt REB, Punt PTS, Punt FT%+TO, Punt FG%+AST
 ```
 
 `Punt FG%` and `Punt AST` were removed on 2026-09-23 — 95% intervals entirely below zero
-at nine categories and seven spots, §20.14. The three other entries that fail the menu's sd
-rule keep their places, because their intervals straddle zero and §19.12's rule cuts both
-ways.
+at nine categories and seven spots, §20.14. The entries that fail the menu's sd rule keep
+their places, because their intervals straddle zero and §19.12's rule cuts both ways.
+
+**Re-measured and re-curated at the live 20 × 7 on 2026-09-28 (§20.25).** Nothing shipped was
+convicted, so nothing was removed. `Punt REB` was ADDED: second of eleven builds at
++0.0935 [+0.0600, +0.1270], the only non-menu build clearing both the CI and the sd rule,
+against five shipped builds that score below it. Its paired A/B is delta-neutral
+(+0.0003 [−0.0087, +0.0093]) so this is not a win-rate improvement — the table decides
+membership and the A/B confirms it costs nothing. Also there: `Punt AST`'s removal is
+confirmed at a second shape while **`Punt FG%`'s flipped sign** and is now off on the sd rule
+rather than on conviction.
 
 The menu in code is a **superset** carrying eleven-category entries (Punt PF, Punt FGMI,
 Punt FG%+FGMI, Punt TO+PF) that are inert while those categories are unscored.
@@ -2188,6 +2196,89 @@ clobber forty seconds into it. And the audit that proved the run clean was only 
 because the per-draft record carries `teams` and `roster_spots`; that field has now paid for
 itself twice.
 
+**20.25 — The punt menu re-measured and re-curated at 20 × 7: nothing is convicted, one
+build is added, and one of the 2026-09-23 removals does not survive the league change.**
+§20.13 and §20.14 both said the menu had to be re-measured before draft night because it was
+curated at 16 × 7. `check_punt_menu.py --rotations 20 --weeks 4000` — every seat in the
+twenty-team league sampled exactly once, one punt seat against nineteen balanced ones,
+differenced inside its own league and scored by the resample scorer.
+
+| build | vs balanced field | sd | sem | 95% CI | > sd | CI > 0 | on menu |
+|---|---:|---:|---:|---|:---:|:---:|:---:|
+| Punt FT% | **+0.1065** | 0.0300 | 0.0069 | [+0.0930, +0.1200] | yes | yes | yes |
+| **Punt REB** | **+0.0935** | 0.0746 | 0.0171 | [+0.0600, +0.1270] | **yes** | **yes** | **ADDED** |
+| Punt TO | +0.0861 | 0.0335 | 0.0077 | [+0.0711, +0.1012] | yes | yes | yes |
+| Punt FT%+TO | +0.0574 | 0.0379 | 0.0087 | [+0.0404, +0.0744] | yes | yes | yes |
+| Punt 3PM | +0.0416 | 0.0388 | 0.0089 | [+0.0242, +0.0590] | yes | yes | yes |
+| Punt PTS | +0.0324 | 0.0390 | 0.0089 | [+0.0148, +0.0499] | no | yes | yes |
+| Punt BLK | +0.0283 | 0.0671 | 0.0154 | [−0.0018, +0.0585] | no | no | — |
+| Punt FG% | +0.0180 | 0.0341 | 0.0078 | [+0.0027, +0.0334] | no | yes | — |
+| Punt FG%+AST | +0.0149 | 0.0265 | 0.0061 | [+0.0030, +0.0269] | no | yes | yes |
+| Punt AST | −0.0207 | 0.0371 | 0.0085 | [−0.0374, −0.0040] | no | no | — |
+| Punt STL | −0.0417 | 0.1068 | 0.0245 | [−0.0898, +0.0063] | no | no | — |
+
+**NOTHING SHIPPED IS CONVICTED, so this round removes nothing.** Every menu entry has an
+interval entirely above zero. `Punt PTS` and `Punt FG%+AST` fail the menu's own sd rule and
+keep their places, because failing the sd rule was never the bar for REMOVAL — conviction
+needs an interval entirely below zero, and §19.12's rule cuts both ways.
+
+**`Punt AST`'s REMOVAL IS CONFIRMED AT A SECOND SHAPE** (−0.0207, entirely below zero at
+both 16 × 7 and 20 × 7). **`Punt FG%`'s IS NOT: it flipped sign**, from −0.0183
+[−0.0335, −0.0030] at 16 × 7 to **+0.0180 [+0.0027, +0.0334]** at 20 × 7. It stays off
+because it fails the sd rule, but the reason has changed from *convicted* to *unproven*, and
+those are different entries in a brief that claims to record why things are where they are.
+
+That also settles something a review asked for without running the experiment it proposed.
+The 2026-09-23 A/B measured the two removals TOGETHER, so it established only that removing
+both helped; the review asked for a 2 × 2 to attribute it. The standalone numbers now
+disagree in SIGN for one of the two at the live shape — so the removals were never
+equivalent, and a 2 × 2 at 16 × 7 would have been answering a question about a league that
+no longer exists.
+
+**THE ADDITION, AND WHY THE A/B DID NOT DECIDE IT.** `Punt REB` was kept off for a year on
+the argument that it topped the table at nine AND eleven categories, making it a property of
+this pool's rebounding depth rather than a finding about any rule change. A review pointed
+out that pool-specificity is not disqualifying for a helper built for one pool and one draft.
+At 20 × 7 it is second of eleven and the only non-menu build clearing both bars, while five
+shipped builds score below it.
+
+The paired A/B, N=200 on the same seeds, same room, only the menu differing:
+
+| | 7 builds | 8 builds | B − A, paired |
+|---|---:|---:|---|
+| resample delta | +0.1238 | +0.1241 | **+0.0003 [−0.0087, +0.0093]** |
+| control seat | 0.5028 | 0.5028 | **+0.0000 bitwise** |
+| legal starting five | 76.0% | 78.5% | +2.5pp [−4.1, +9.1] |
+| resample rank | 2.77/20 | 2.60/20 | −0.185 [−0.71, +0.34] |
+| dead last | 1 of 200 | 0 of 200 | — |
+| spend | $197 | $197 | +$0.48 [−0.66, +1.62] |
+
+**Every axis straddles zero**, and it changed which seven players were bought in **174 of 200
+drafts** while changing the result in none. At SEM 0.0046 an effect needs to be ~0.02 to
+surface, so that is the instrument's resolution rather than a finding of no effect — §18's
+standing note that anything under ~0.02 is invisible applies directly.
+
+So membership is decided by the table and the A/B is confirmation that it costs nothing,
+which is the same order the 2026-09-23 removals used. Keeping `Punt REB` out would mean
+carrying `Punt FG%+AST` at +0.0149 and `Punt PTS` at +0.0324 while excluding a build at
++0.0935, on the strength of an argument nobody measured.
+
+**THE STANDING WORRY IS THE SD, AND IT HAS A MECHANISM.** At 0.0746 this is the second most
+draft-position dependent build measured; it clears the sd rule by a ratio of 1.25 where
+`Punt FT%` clears by 3.5. The reason that matters here rather than in the abstract: the
+viability score reads roster fit, remaining supply and contestedness and **nothing about
+draft position**, so the blend cannot discount a build whose value is seat-dependent — and
+the operator drafts from exactly one seat. Reverting is deleting one entry in `punt.py` and
+one assertion in `test_punt.py`.
+
+**THE INSTRUMENT ALSO NEEDED FIXING, and it is the same defect as everything else this
+week**: it printed "one punt seat against **fifteen** balanced ones" in a twenty-team league,
+and its docstring framed the whole method in sixteen-team terms without saying that
+`--rotations <teams>` is what samples every seat once. Both now derive from `seats`. Worth
+one more note on method: `--rotations 1` puts the punt seat at **seat 0, first pick in the
+snake**, which made all eleven builds read positive (+0.2301 down to +0.0158) on a probe run.
+The docstring warns that one rotation mostly ranks draft slots and it is right.
+
 ---
 
 ## 21. Invariants a redesign must not break
@@ -2414,8 +2505,9 @@ play a league and not an average. `marginal(p) = U(roster+p) − U(roster)`. The
 threshold is what makes the objective **composition-sensitive**: winning five comfortably
 beats winning four hugely and losing five narrowly, and a linear sum cannot say that.
 
-**The punt ensemble.** A "punt build" concedes a category to win the rest. Seven builds are
-active (Balanced, Punt FT%, Punt 3PM, Punt TO, Punt PTS, Punt FT%+TO, Punt FG%+AST); each
+**The punt ensemble.** A "punt build" concedes a category to win the rest. Eight builds are
+active (Balanced, Punt FT%, Punt 3PM, Punt TO, Punt REB, Punt PTS, Punt FT%+TO, Punt
+FG%+AST — re-curated at 20 × 7, §20.25); each
 gets a **viability** score and a softmax **blend weight**, and every player is priced through
 the weighted mean across builds rather than through the single best build. Temperature anneals
 3.0 → 0.4 as the roster fills.

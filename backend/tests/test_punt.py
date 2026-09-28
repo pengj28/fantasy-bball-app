@@ -491,15 +491,26 @@ def test_the_menu_drops_builds_that_concede_an_unscored_category():
 
     assert all(set(s.punts) <= set(nine) for s in menu)
     assert {s.name for s in menu if s.punts} == {
-        "Punt FT%", "Punt 3PM", "Punt TO", "Punt PTS",
+        "Punt FT%", "Punt 3PM", "Punt TO", "Punt REB", "Punt PTS",
         "Punt FT%+TO", "Punt FG%+AST",
     }
     # `Punt FG%` and `Punt AST` were dropped 2026-09-23 on 95% intervals lying entirely
     # below zero (section 20.14). The single punts are gone; the DOUBLE that concedes both
     # stays, because its own interval straddles zero and that is not a conviction.
+    #
+    # Re-measured at 20x7 on 2026-09-28: `Punt AST` is still convicted, -0.0207 CI
+    # [-0.0374, -0.0040], but `Punt FG%` FLIPPED SIGN to +0.0180 CI [+0.0027, +0.0334].
+    # It stays out because it fails the menu's sd rule, not because it is convicted -- so
+    # this assertion is pinning a live curation decision, not a permanent fact about the
+    # build. See `punt.py` for the record.
     assert "Punt FG%" not in {s.name for s in menu}
     assert "Punt AST" not in {s.name for s in menu}
     assert "Punt FG%+AST" in {s.name for s in menu}
+    # `Punt REB` added 2026-09-28 and PROVISIONAL: +0.0935 CI [+0.0600, +0.1270] at 20x7,
+    # second of eleven and the only non-menu build clearing both the CI and the sd rule.
+    # It comes back out if the paired harness A/B does not support it, so this line is
+    # expected to change in whichever direction that measurement points.
+    assert "Punt REB" in {s.name for s in menu}
     # No two builds concede the same set -- the duplicate-Balanced failure, generalised.
     punt_sets = [frozenset(s.punts) for s in menu]
     assert len(punt_sets) == len(set(punt_sets))
