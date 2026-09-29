@@ -11,6 +11,10 @@ requirements for free:
   * audit         -- a steppable draft history
   * backup        -- export/import the log as one button
 
+IT OUTLIVED THE DRAFT. With the auction concluded the same log is the season's roster
+ledger, and an injured-reserve move is recorded as an ordinary `edit` carrying `ir` --
+see `DraftEvent` for why that is a field rather than an event kind of its own.
+
 An EDIT UPDATES A PURCHASE IN PLACE, so draft order is preserved: the log is ordered by
 when things were typed, but a purchase keeps the position it was first recorded at.
 `event_id` identifies the PURCHASE, not the line -- a record creates it, and later edits
@@ -56,6 +60,16 @@ class DraftEvent:
 
     On an `edit`, the None fields mean "leave this alone" -- an edit that only corrects
     a price carries only a price.
+
+    `ir` IS A FIELD ON AN EDIT, NOT AN EVENT KIND OF ITS OWN, and that is the whole reason
+    injured reserve needed no new machinery. Moving a player to IR and back is an amendment
+    to a roster entry, exactly like correcting a price or moving a lot to the team that
+    actually won it -- so it inherits `Draft.edit`'s full re-derive-and-check, the undo
+    stack, the audit trail and export/import for free. A new kind would have had to
+    reimplement each of those.
+
+    Note `False` is a real value here, not an absence: `to_dict` writes `ir: false`,
+    because "take this player off IR" has to survive a reload.
     """
 
     kind: str
@@ -63,11 +77,12 @@ class DraftEvent:
     person_id: int | None = None
     team: str | None = None
     price: int | None = None
+    ir: bool | None = None
     ts: str | None = None
 
     def to_dict(self) -> dict:
         out: dict = {"kind": self.kind, "event_id": self.event_id}
-        for field in ("person_id", "team", "price", "ts"):
+        for field in ("person_id", "team", "price", "ir", "ts"):
             value = getattr(self, field)
             if value is not None:
                 out[field] = value
@@ -80,7 +95,9 @@ class DraftEvent:
             raise DraftLogError(f"unknown event kind {kind!r}; expected one of {KINDS}")
         if "event_id" not in raw:
             raise DraftLogError(f"event is missing event_id: {raw}")
-        unknown = set(raw) - {"kind", "event_id", "person_id", "team", "price", "ts"}
+        unknown = set(raw) - {
+            "kind", "event_id", "person_id", "team", "price", "ir", "ts",
+        }
         if unknown:
             # Same rule as settings and overrides: a silently ignored field is the worst
             # possible failure mode on draft day.
@@ -91,6 +108,7 @@ class DraftEvent:
             person_id=raw.get("person_id"),
             team=raw.get("team"),
             price=raw.get("price"),
+            ir=None if raw.get("ir") is None else bool(raw["ir"]),
             ts=raw.get("ts"),
         )
 
@@ -103,6 +121,9 @@ class Purchase:
     person_id: int
     team: str
     price: int
+
+    #: On injured reserve. Still owned and still paid for; contributes nothing.
+    ir: bool = False
 
 
 def replay(events: Iterable[DraftEvent]) -> tuple[Purchase, ...]:
@@ -136,6 +157,7 @@ def replay(events: Iterable[DraftEvent]) -> tuple[Purchase, ...]:
                 else current.person_id,
                 team=event.team if event.team is not None else current.team,
                 price=int(event.price) if event.price is not None else current.price,
+                ir=bool(event.ir) if event.ir is not None else current.ir,
             )
         elif event.kind == DELETE:
             if event.event_id not in live:
@@ -213,14 +235,17 @@ class DraftLog:
             ))
 
     def edit(self, event_id: int, *, person_id: int | None = None,
-             team: str | None = None, price: int | None = None) -> DraftEvent:
-        if person_id is None and team is None and price is None:
-            raise DraftLogError("edit must change at least one of player, team or price")
+             team: str | None = None, price: int | None = None,
+             ir: bool | None = None) -> DraftEvent:
+        if person_id is None and team is None and price is None and ir is None:
+            raise DraftLogError(
+                "edit must change at least one of player, team, price or IR status"
+            )
         with self._lock:
             self._require_live(event_id)
             return self.append(DraftEvent(
                 kind=EDIT, event_id=event_id,
-                person_id=person_id, team=team, price=price,
+                person_id=person_id, team=team, price=price, ir=ir,
             ))
 
     def delete(self, event_id: int) -> DraftEvent:

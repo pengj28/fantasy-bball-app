@@ -56,11 +56,34 @@ def test_unknown_field_raises_rather_than_being_ignored():
         update_settings(teemz=16)
 
 
-def test_position_constraints_are_editable():
-    update_settings(position_maximums={"C": 2}, position_minimums={"PG": 2, "C": 1})
-    s = get_settings()
-    assert s.position_maximums["C"] == 2
-    assert s.position_minimums["PG"] == 2
+def test_position_minimums_are_editable():
+    """The minimums are the only position setting left; the maximums were retired."""
+    update_settings(position_minimums={"PG": 2, "C": 1})
+    assert get_settings().position_minimums["PG"] == 2
+
+
+def test_a_retired_settings_field_on_disk_is_dropped_rather_than_rejected():
+    """`position_maximums` sat in the live config when it was removed.
+
+    The strict unknown-field check is there to catch TYPOS, and rejecting the whole file
+    over a key this codebase itself wrote would have booted a default 16-team league over
+    a real 20-team one, behind a single printed WARNING. So a retired field loads as a
+    no-op -- and `to_dict` never writes it back, so the next save cleans the file up.
+    """
+    loaded = LeagueSettings.from_dict({"teams": 4, "position_maximums": {"C": 3}})
+    assert loaded.teams == 4
+    assert "position_maximums" not in loaded.to_dict()
+
+    with pytest.raises(ValueError, match="unknown settings field"):
+        LeagueSettings.from_dict({"position_maximumz": {"C": 3}})
+
+
+def test_ir_slots_default_to_two_and_are_editable():
+    assert get_settings().ir_slots == 2
+    update_settings(ir_slots=1)
+    assert get_settings().ir_slots == 1
+    with pytest.raises(ValueError, match="ir_slots must be >= 0"):
+        update_settings(ir_slots=-1)
 
 
 def test_contributors_cannot_exceed_roster_spots():

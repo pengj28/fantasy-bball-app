@@ -3,6 +3,13 @@
 EVERY TEAM IS PROJECTED TO A FULL ROSTER, INCLUDING YOURS. This is the fix for landmines
 1 and 2, and it is the single most important structural decision in the live layer.
 
+"FULL" MEANS FULL OF ACTIVE BODIES. A player on injured reserve is owned -- nobody else can
+be imputed onto him -- but he is not on the roster being completed, so the active slot he
+vacated is unfilled and draws a stand-in exactly like a slot nobody ever bought. That is
+the right model of the real move: you IR somebody and pick a body up. It also means a
+completed draft stops reading all-real the moment anyone is hurt, which the league board
+reports per row as its real/imputed split rather than hiding.
+
   * Landmine 2 -- marginal value against an EMPTY SLOT is the wrong counterfactual. With
     actual-picks-only rosters, one pick into the draft every marginal value came out
     around 1e-5 and fit delta was uniformly negative junk. The alternative to buying
@@ -552,8 +559,12 @@ def price_matched_projection(
     pool = pool if pool is not None else available_pool(board, state)
     teams: dict[str, ProjectedTeam] = {}
     for name, roster in state.teams.items():
+        # `active`, not `purchases`: a player on IR contributes to nothing, so he is not
+        # part of the roster being completed. The slot he vacated IS unfilled, and gets a
+        # stand-in from the undrafted pool like any other vacancy -- which is what
+        # actually happens in-season when you IR someone and stream a replacement.
         real = tuple(
-            index_by_id[p.person_id] for p in roster.purchases
+            index_by_id[p.person_id] for p in roster.active
             if p.person_id in index_by_id
         )
         teams[name] = project_team(
@@ -635,6 +646,22 @@ def _objective_impute_slots(
     The 1.15 affordability tolerance remains the frozen search heuristic, but it is
     clipped by the actual feasible spend after reserving minimum bids. That second cap
     is what makes every returned completion genuinely reusable at any larger budget.
+
+    A SLOT WITH NO MONEY BEHIND IT IS STILL FILLED, at the minimum bid. This used to
+    `break` instead, and the branch was unreachable: `check_state` guarantees
+    `budget_remaining >= min_bid * unfilled` for every legal draft, so the money for each
+    open slot is always still there. Measured rather than assumed -- instrumenting the
+    branch across all 43 states of a full six-team auction fired it zero times.
+
+    IR IS THE FIRST THING THAT REACHES IT, because IR is the first way a team can hold an
+    open ACTIVE slot with no obligation to buy anyone for it: the body who vacated it was
+    already paid for. A team that spent its whole budget and then put somebody on IR hit
+    the old `break` and imputed nobody, so it silently played a man short -- the opposite
+    of what the vacancy means. What actually fills it is the waiver wire, which is exactly
+    what a minimum bid buys, so the ceiling floors at `min_bid` rather than bailing.
+
+    The monotonicity guarantee is untouched: the completion still carries its real cost,
+    so a larger budget still nests the feasible set.
     """
     taken = set(real)
     chosen: list[int] = []
@@ -646,9 +673,12 @@ def _objective_impute_slots(
         reserved = min_bid * (slots_left - 1)
         max_affordable = budget_left - reserved
         if max_affordable < min_bid:
-            break
-        target = max(float(min_bid), max_affordable / slots_left)
-        ceiling = min(max_affordable, target * END_STATE_AFFORDABILITY_TOLERANCE)
+            # Out of money, but the slot is open and somebody plays it. See the docstring:
+            # pre-IR this was unreachable, and post-IR it is the waiver wire.
+            ceiling = float(min_bid)
+        else:
+            target = max(float(min_bid), max_affordable / slots_left)
+            ceiling = min(max_affordable, target * END_STATE_AFFORDABILITY_TOLERANCE)
 
         roster = (*real, *chosen)
         guidance = slot_guidance(

@@ -1345,8 +1345,34 @@ C, PF/C, PF/C, PG, SG, SF matches all five minimums and is perfectly legal, but 
 players eligible at centre. At nine spots with four flex slots that was a corner case. At
 seven, with two, it is a live one. Measured across eight simulated drafts, **zero** of the
 illegal rosters were illegal because of the cap — every one failed the minimums matching —
-so the cap is currently costing legality rather than protecting it. Unresolved: it is a
-real strategic guard, and removing it needs a measurement rather than an argument.
+so the cap is currently costing legality rather than protecting it. ~~Unresolved: it is a
+real strategic guard, and removing it needs a measurement rather than an argument.~~
+
+**RESOLVED 2026-09-29 by removal, and the resolution is a decision rather than a
+measurement — which this entry should be read as recording, not as claiming.** The draft
+concluded and the tool became a season-long H2H model, at which point the cap guards
+nothing: it existed to stop a *drafting* seat hoarding bigs, and there is no drafting seat
+any more. `position_maximums` is gone from settings, `validate_purchase` no longer takes a
+position resolver at all, and with it went `positions_at_maximum`, `blocks_addition`, the
+per-row `blocked_by` field, the `over_center_cap` lights and the auction's who-may-bid
+filter. The minimums are untouched and remain advice.
+
+**It moved one measured number, and only through the imputation.** The cap also fed
+`slot_guidance.exclude`, which barred a team already holding three centres from imputing
+any more. `test_fit_delta_steers_away_from_what_you_already_have` was reading that: its
+"stockpile blockers" arm is three centres, so under the cap it completed all-guard against
+a control arm free to take a big, and the rebounding gap the test attributed to roster
+composition was substantially the gap between a completion *forbidden* to add a big and one
+allowed to. Same board, same arms, across the change:
+
+| | blk | reb | ast | pts |
+|---|---:|---:|---:|---:|
+| with cap | −0.356 | −0.308 | +0.405 | −0.088 |
+| without | −0.265 | **+0.001** | +0.849 | +0.619 |
+
+`blk` and `ast` survive and strengthen; `reb` is dropped from the test rather than
+re-thresholded, because +0.001 is not a weaker claim than −0.308, it is no claim. This is
+the same class of entry as §20.11.
 
 **20.11 — Positional forcing now competes with category composition in the fit delta.**
 With five minimums against seven spots, a roster three deep at one position has every
@@ -2278,6 +2304,46 @@ and its docstring framed the whole method in sixteen-team terms without saying t
 one more note on method: `--rotations 1` puts the punt seat at **seat 0, first pick in the
 snake**, which made all eleven builds read positive (+0.2301 down to +0.0158) on a probe run.
 The docstring warns that one rotation mostly ranks draft slots and it is right.
+
+**20.26 — IR exists as ROSTER STATE now; what §20.22 deferred is still deferred, and the
+two must not be confused.** §20.22 is about *valuation*: a player who can be stashed
+consumes an active slot only for the games they play, so the model underprices exactly the
+players whose availability haircut is largest, and it was deferred because Hashtag's GP
+column blends load management with genuine long-term absence and the pool does not carry the
+designation that separates them. **None of that changed.** That entry stays open, and it is
+a draft-day pricing question in a tool whose draft is over.
+
+What was built on 2026-09-29 is the other half, and it is a bookkeeping change rather than a
+modelling one: a player can be *put* on IR, and while he is there he contributes to nothing
+— no lineup, no category total, no matchup probability, no trade analysis. `TeamState` gained
+an `active`/`injured` split and every caller doing CONTRIBUTION arithmetic reads `active`
+while every caller doing OWNERSHIP arithmetic keeps reading `purchases`. IR rides the
+existing `edit` event carrying an `ir` field, so undo, edit-any, the audit trail and
+export/import all cover it without new machinery.
+
+**Three pieces of arithmetic, because they look like one number and are three.** `spent`
+counts every purchase (parking a man on IR refunds nothing). `unfilled` counts open ACTIVE
+spots, which an IR move *increases*. `unbought` counts spots nobody has ever been paid for,
+which an IR move does **not** increase — and the budget commitment in `check_state` counts
+that one. Getting this wrong is not subtle: reserving a minimum bid against the slot an IR'd
+player vacates makes the move fail with *"has spent $200 and still needs 1 player at the $1
+minimum"*, and at the live 20 × 7 that is **18 of 20 teams**, with no way to undo it.
+
+**One latent bug was reachable only once IR existed, and it was measured rather than
+reasoned about.** `_objective_impute_slots` used to `break` when a slot had no money behind
+it, imputing nobody. That branch was *unreachable* for every legal draft, because
+`check_state` guarantees `budget_remaining >= min_bid * unfilled` — instrumenting it across
+all 43 states of a full six-team auction fired it **zero** times. IR is the first thing that
+reaches it, because IR is the first way to hold an open active slot with no obligation to
+buy anyone for it. Left alone, a fully-spent team that IR'd somebody would have silently
+played a man short — the opposite of what the vacancy means. The ceiling now floors at
+`min_bid`, which is the waiver wire, and being unreachable before means the fix cannot
+disturb any pre-IR behaviour.
+
+Measured on the live league: IRing Karl-Anthony Towns ($81) costs −0.1148 `vs_field` and
+drops the seat from rank 18 to 20; IRing Jimmy Butler III ($2) **gains** +0.1459 and lifts it
+to rank 8, because the best free agent is projected better than Butler is. That second number
+is a real signal rather than an artefact, and it is the kind of thing the tab is now for.
 
 ---
 

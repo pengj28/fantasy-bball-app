@@ -320,31 +320,23 @@ weight-weighted SD of their per-build marginals. A caveat on the value, never pr
           </thead>
           <tbody>
             {visible.map((row) => {
-              // `blocked_by` is the backend's answer, not a rule re-implemented here:
-              // the positions this player would push past your league maximum. The row
-              // stops being clickable because `validate_purchase` would refuse the
-              // purchase anyway, and a click that silently fails is worse than one that
-              // cannot happen.
-              const blocked = row.blocked_by && row.blocked_by.length > 0
+              // EVERY ROW IS CLICKABLE. There used to be a `blocked_by` field here -- the
+              // positions a player would push past your league maximum -- and rows carrying
+              // one were unclickable because `validate_purchase` would have refused the
+              // purchase anyway. That cap is gone, so no position rule can refuse a pick
+              // and the backend no longer sends the field.
+              //
               // Below replacement: draftable, but worth the $1 floor by construction,
               // and the reason no walk-away is computed for the row.
               const below = row.vor <= 0
-              const blockedHint = blocked
-                ? `Your roster is already at the league maximum at ${row.blocked_by.join(', ')}`
-                  + ` and this player is eligible there. Drafting him would leave a roster`
-                  + ` the league does not allow, so the pick is refused.`
-                : undefined
               return (
               <tr
                 key={row.person_id}
                 // Clicking a row stages that player into the entry slot (section 9.5).
-                onClick={() => (blocked ? undefined : onStage(row))}
-                title={blockedHint}
-                aria-disabled={blocked || undefined}
+                onClick={() => onStage(row)}
                 className={[
                   row.bargain ? 'bargain' : '',
                   row.person_id === stagedId ? 'staged-row' : '',
-                  blocked ? 'blocked-row' : '',
                   below ? 'below-replacement' : '',
                 ].join(' ')}
               >
@@ -372,11 +364,6 @@ weight-weighted SD of their per-build marginals. A caveat on the value, never pr
                       mid-auction ("the Denver centre") and the fastest way to catch a
                       name collision between two players who share a surname. */}
                   {row.team && <span className="nba-team">{row.team}</span>}
-                  {blocked && (
-                    <span className="blocked-mark" title={blockedHint}>
-                      {row.blocked_by.join('/')} full
-                    </span>
-                  )}
                   {row.strategies.length > 0 && (
                     <span className="chips" title="Builds that value this player above Balanced">
                       {/* ONE CHIP, and at nine categories that is now a display

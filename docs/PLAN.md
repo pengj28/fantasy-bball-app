@@ -247,14 +247,16 @@ That is positional scarcity working, not an ordering bug.
 - [x] Purchase validation: valid team, price ≥ $1, not already drafted, roster not full,
       sufficient budget (with the $1-per-other-unfilled-slot reserve)
 - [x] **Position MINIMUMS deliberately not enforced** — surfaced as gaps, never a refusal
-- [x] **Position MAXIMUMS enforced** (revised 2026-09-20) — `validate_purchase` refuses a
-      pick that would break `position_maximums`, because unlike a gap it is not a shape a
-      later pick can fix. The all-engine simulation made the case: with the cap advisory,
-      seats finished with five and six eligible centres and 9 of 16 rosters could not
-      field a legal five. The auction enforces it by deciding **who may bid**, and a lot
-      no seat may legally take goes undrafted rather than crashing the run.
+- [x] ~~**Position MAXIMUMS enforced** (revised 2026-09-20)~~ — **REVERTED 2026-09-29.**
+      `validate_purchase` used to refuse a pick that would break `position_maximums`, on the
+      grounds that unlike a gap it is not a shape a later pick can fix; the all-engine
+      simulation made that case at 16 × 7. It was removed when the draft concluded: the cap
+      was a guard against a *drafting* seat hoarding bigs, there is no drafting seat any
+      more, and MODEL_BRIEF §20.10 had already measured it as costing legality rather than
+      protecting it. `validate_purchase` now takes no position information at all, and the
+      auction's who-may-bid filter is gone with it. **No position rule refuses anything.**
 - [x] Position coverage as **bipartite matching** (Kuhn's, exact)
-- [x] Max-3-C as a count of C-**eligible** rostered players
+- [x] ~~Max-3-C as a count of C-**eligible** rostered players~~ — removed with the cap above
 - [x] Cheap sequential heuristic (`slot_guidance`) for steering imputation
 - [x] **What-if preview** (§9.3) — landed here rather than in Phase 6, because it is just
       an overlaid `DraftState` and every consumer already reads one
@@ -271,9 +273,10 @@ it; edits and deletes name the same id to act on it. That is what makes "an edit
 in place" work, and ids are never reused, so a retired id stays retired.
 
 **Bug caught by its own test:** `slot_guidance` could emit `require=('C',)` and
-`exclude=('C',)` together, so `accepts` rejected every candidate. A required position now
-outranks the centre cap — an illegal-by-count roster is recoverable, an uncoverable one
-is not.
+`exclude=('C',)` together, so `accepts` rejected every candidate. A required position then
+outranked the centre cap — an illegal-by-count roster is recoverable, an uncoverable one
+is not. *(2026-09-29: moot. `exclude` went with the maximums, so the contradiction is gone
+by construction rather than by tie-break.)*
 
 ## Phase 3 — Live layer, Model B ✅
 
@@ -1185,10 +1188,12 @@ outcomes, 16 league-average opponents):
 
 Two independent reasons, and the second is the interesting one:
 
-1. **It is illegal.** The optimiser wants 7 centres for that build and `position_maximums`
-   caps centre-**eligible** players at 3. Note the cap counts eligibility, not exclusive-C,
-   so a PF/C counts against it — a big-heavy build has to run through uncapped PF-only
-   players, not centres.
+1. **It was illegal.** The optimiser wants 7 centres for that build and `position_maximums`
+   capped centre-**eligible** players at 3. Note the cap counted eligibility, not
+   exclusive-C, so a PF/C counted against it — a big-heavy build had to run through uncapped
+   PF-only players, not centres. *(2026-09-29: the cap is gone, so reason 1 no longer
+   applies and this build is merely legal-and-bad. Reason 2 below is untouched and is the
+   one that was always interesting.)*
 
 2. **The build fights itself on PF.** You concede 3PM, FT% and AST specifically in order
    to load up on bigs — and then still have to contest **PF**, which is the one category

@@ -470,8 +470,10 @@ def _end_state_roster(
 
     drafted = {index_by_id[pid] for pid in state.drafted_ids if pid in index_by_id}
     roster_state = state.team(team)
+    # `active`: an IR'd body cannot help a build, and the slot he leaves open is one this
+    # end-state fill has to cover -- `roster_state.unfilled` already counts it.
     real = tuple(
-        index_by_id[p.person_id] for p in roster_state.purchases
+        index_by_id[p.person_id] for p in roster_state.active
         if p.person_id in index_by_id
     )
 
@@ -690,7 +692,7 @@ def infer_opponent_strategy(
     """
     index_by_id = board.scored.index_by_id()
     real = [
-        index_by_id[p.person_id] for p in state.team(team).purchases
+        index_by_id[p.person_id] for p in state.team(team).active
         if p.person_id in index_by_id
     ]
     if len(real) < MIN_PICKS_FOR_INFERENCE:

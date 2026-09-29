@@ -103,11 +103,6 @@ def main(argv: list[str]) -> int:
         flag = " <-- thin" if depth[pos] < want else ""
         print(f"        {pos:3s} {depth[pos]:4d} eligible   (league needs >= {want}){flag}")
 
-    cap = settings.position_maximums.get("C")
-    if cap:
-        print(f"        centers available {depth['C']}, league can roster at most "
-              f"{cap * settings.teams}")
-
     # -- identity ------------------------------------------------------------
     resolver = IdentityResolver()
     rookies, variants = [], []

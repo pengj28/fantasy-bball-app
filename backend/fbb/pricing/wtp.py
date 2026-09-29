@@ -204,7 +204,7 @@ def willingness_to_pay(
     pool = available_pool(board, state)
     index_by_id = board.scored.index_by_id()
     real = tuple(
-        index_by_id[p.person_id] for p in me.purchases if p.person_id in index_by_id
+        index_by_id[p.person_id] for p in me.active if p.person_id in index_by_id
     )
 
     objective = completion_objective(

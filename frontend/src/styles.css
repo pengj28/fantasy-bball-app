@@ -207,6 +207,9 @@ aside { display: flex; flex-direction: column; gap: 12px; }
   border-bottom: 1px solid #1f2430;
 }
 .roster li span:first-child, .history li .grow { flex: 1; }
+/* Same strike as the Rosters tab's IR block, so the two pages agree on what an injured
+   player looks like without this strip needing its own IR section. */
+.roster li.on-ir span:first-child { text-decoration: line-through; opacity: 0.6; }
 .edit-row { display: flex; gap: 5px; align-items: center; width: 100%; }
 .edit-row input { width: 56px; }
 
@@ -442,26 +445,6 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   opacity: 0.9;
 }
 
-/* A row the league maximums refuse. Dimmed rather than hidden: you still want to see
-   that the player exists and what he is worth, you just cannot have him. */
-.board tbody tr.blocked-row {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-.board tbody tr.blocked-row:hover {
-  background: transparent;
-}
-.blocked-mark {
-  margin-left: 0.4rem;
-  padding: 0 0.3rem;
-  border-radius: 3px;
-  font-size: 0.7rem;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--bad);
-  border: 1px solid currentColor;
-}
-
 /* The real NBA team, beside the name and deliberately quiet: it is context for
    recognising a player, never a number you read. */
 .nba-team {
@@ -580,6 +563,50 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   max-width: 5.5rem;
 }
 
+/* -- injured reserve --------------------------------------------------------
+   Set off from the active list rather than mixed into it with a badge. An IR'd player
+   contributes to nothing, so "is this man playing this week" has to be answerable by
+   where he sits and not by spotting a mark on a row -- this page is scanned, not read. */
+.ir-block {
+  margin-top: 0.4rem;
+  padding-top: 0.3rem;
+  border-top: 1px dashed var(--line);
+}
+.ir-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 0.1rem;
+}
+/* Struck through, because that is what has happened to his stat line. */
+.roster-picks li.on-ir .grow {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+.roster-picks li.ir-empty {
+  font-size: 0.7rem;
+  font-style: italic;
+  opacity: 0.45;
+}
+.ir-button {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0 0.25rem;
+  font: inherit;
+  font-size: 0.66rem;
+  letter-spacing: 0.03em;
+  color: var(--dim);
+  cursor: pointer;
+}
+.ir-button:hover:not(:disabled) { color: var(--bad); border-color: var(--bad); }
+.ir-button.on { color: var(--money); border-color: var(--money); }
+.ir-button.on:hover:not(:disabled) { color: var(--good); border-color: var(--good); }
+.ir-button:disabled { opacity: 0.3; cursor: not-allowed; }
+
 /* Below replacement: draftable, but a freely available player at the same position is
    worth as much, so the row prices at the $1 floor and no walk-away is computed.
    
@@ -614,5 +641,4 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   min-width: 0;
 }
 .board td.name .nba-team,
-.board td.name .chips,
-.board td.name .blocked-mark { flex: none; }
+.board td.name .chips { flex: none; }

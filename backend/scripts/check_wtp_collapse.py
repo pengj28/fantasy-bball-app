@@ -91,7 +91,10 @@ def baseline_gap(board, state, team, live, *, blended):
 
     index_by_id = board.scored.index_by_id()
     real = tuple(
-        index_by_id[p.person_id] for p in me.purchases if p.person_id in index_by_id
+        # `active`, like every other lineup builder: an IR'd body contributes nothing.
+        # No simulated draft ever has one, so this is consistency rather than a fix --
+        # but these scripts can be pointed at the live log, which now does.
+        index_by_id[p.person_id] for p in me.active if p.person_id in index_by_id
     )
     imputed = float(objective.score(
         layout.totals(live.projection.teams[team].lineup)[None, :]

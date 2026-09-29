@@ -39,13 +39,21 @@ export default function TeamPanel({ me, history, onEdit, onDelete, busy }) {
             Uncovered: {me.uncovered_positions.join(', ')}
           </div>
         )}
-        {me.over_center_cap && (
-          <div className="gaps warn">Over the centre cap ({me.centers})</div>
+        {/* The "over the centre cap" line that used to sit here is gone with the cap
+            itself -- there is no maximum left to be over. */}
+        {me.ir_used > 0 && (
+          <div className="gaps">
+            {me.ir_used} on IR — not counted in any matchup number
+          </div>
         )}
 
+        {/* IR'd players stay in the list, struck through. Hiding them would make a roster
+            look short for no visible reason; the strike says why. Toggling IR is the
+            Rosters tab's job, not this strip's -- mid-auction you do not want another
+            clickable thing next to the price. */}
         <ul className="roster">
           {me.roster.map((player) => (
-            <li key={player.event_id}>
+            <li key={player.event_id} className={player.ir ? 'on-ir' : ''}>
               <span>{player.name}</span>
               <span className="dim">{player.positions.join('/')}</span>
               <span className="money">${player.price}</span>

@@ -355,15 +355,16 @@ they were dollar players is the exact misreading the blank exists to prevent. Ea
 also carries its player's **NBA team** beside the name, which is how a room actually refers
 to people mid-auction.
 
-**A row you cannot legally draft is greyed out and cannot be staged.** Position *maximums*
-are enforced rather than advised: with `C: 3`, a fourth centre-eligible player is refused
-by `validate_purchase` with its own sentence, and the board marks the row `C FULL` before
-you get that far. Position *minimums* stay advice — a roster with no centre yet is
-mid-draft, not illegal. The case for the split is measured: with the cap advisory, a room
-of sixteen engines finished with teams holding five and six eligible centres, one team
-holding **zero**, and 7 of those 16 rosters able to field a legal five; with it enforced, 13
-of 16 can, nobody is over the cap, and the starved team ends up with three. (Measured at
-16 × 7, before the team count moved to 20.)
+**Every row is draftable.** No position rule refuses a purchase. There used to be one:
+`position_maximums = {"C": 3}` made a fourth centre-eligible player a refusal, and the
+board greyed the row out and marked it `C FULL`. That cap was **this project's own
+GUESS-tier guard against hoarding bigs, never a league rule** — the league requires one
+eligible body at each main position and nothing more — and it was strictly *stricter* than
+legality: a roster of C, C, PF/C, PF/C, PG, SG, SF matches all five minimums, the league
+would happily field it, and the cap refused it. It was retired when the draft concluded and
+the tool became a season-long H2H model. Position *minimums* are unchanged and were always
+advice: a roster with no centre yet is mid-draft, not illegal, so the gaps show up as a
+`needs PG, SF` light and never as a refusal.
 
 The **Spread** column is how much the punt builds disagree about a player, with a mark
 beside it saying which kind of zero a zero is: `=` already in your projected roster, `·`
@@ -387,12 +388,36 @@ recorded against the wrong team.
 - **Click a price to correct it**, on any team's pick.
 - **Move a pick to the team that actually won it** with the dropdown beside it.
 - **Delete any pick**, or undo the last one.
+- **Park an injured player on IR**, two slots per team, with the `IR` button on his row.
+  He moves into the card's **injured reserve** block, struck through, and an `activate`
+  button brings him back. Empty slots are always drawn, so "how many have I got left" is
+  something you can see rather than count.
+
+**An IR'd player contributes to nothing.** He is still owned — nobody else can buy him —
+and still paid for, but he holds no active roster spot and appears in no lineup, no
+category total, no matchup probability and no trade analysis. The spot he vacates is
+**open**, and the season model fills it from the undrafted pool exactly as it fills any
+other vacancy, which is what actually happens in-season: you IR somebody and stream a
+replacement. So the League board stops reading all-real the moment anyone is hurt, and its
+per-row real/imputed split says by how much.
+
+Two pieces of arithmetic are worth stating because they look like one number and are two.
+The money for an injured man is **already spent**, so the slot he leaves carries no new
+commitment — otherwise an IR move would fail with *"has spent $200 and still needs 1 player
+at the $1 minimum"* on every team that used its budget properly, which at the live 20 × 7
+is 18 of 20 teams. And IR slots sit **outside** `roster_spots`, so seven active plus two on
+IR is legal at seven spots.
+
+Mechanically it is not a new operation at all: IR is an `edit` carrying `ir`, posted to the
+same endpoint as a price correction, so it inherits edit-any's full replay-and-recheck, the
+undo stack, the audit trail and export/import without a line of new machinery. The
+two-slot cap is enforced in `check_state` like every other roster rule.
 
 Nothing here re-implements a rule. Every edit replays the whole log and re-checks the
 resulting state, so a correction that would put a team over budget or past its roster spots
 comes back refused with the backend's own sentence — moving a player onto a full team says
-"Team 2 has 8 players, more than the 7 roster spots available", and that is what lands on
-screen.
+"Team 2 has 8 active players, more than the 7 roster spots available", and that is what
+lands on screen. A third player into two IR slots is refused the same way.
 
 ## After the draft
 

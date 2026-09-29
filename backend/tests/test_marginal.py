@@ -12,7 +12,6 @@ import numpy as np
 import pytest
 
 from backend.fbb.league.events import DraftLog, Purchase
-from backend.fbb.league.positions import blocks_addition
 from backend.fbb.league.state import Draft, DraftError, derive
 from backend.fbb.model.imputation import (
     Projection, available_pool, completion_objective, completion_options,
@@ -146,40 +145,61 @@ def test_fit_delta_steers_away_from_what_you_already_have(board, tmp_path):
        So the three assertions that survive are the ones kept. This is a real modelling
        consequence of the roster change rather than a test artefact -- see MODEL_BRIEF
        section 20.11 -- and the test says so rather than quietly asserting less.
+
+    4. A FOURTH CONFOUND WENT AWAY WITH THE POSITION MAXIMUMS, AND TOOK `reb` WITH IT.
+
+       Removing the `C: 3` cap does not change either arm's three real picks -- both are
+       chosen on blocks, price and budget, and the screen never bound. What it changes is
+       who each arm IMPUTES into its four remaining slots, and that is where the `reb`
+       assertion was really coming from.
+
+       The heavy arm is three centres, so under the cap `slot_guidance` excluded centres
+       from every one of its remaining slots: it completed all-guard (Wallace, Thompson,
+       Hart, Murray-Boyles) against a light arm free to take Derik Queen (PF/C). The
+       rebounding gap the test read as "I stockpiled bigs, so I want boards less" was
+       substantially the gap between a completion forbidden to add a big and one allowed
+       to. With the cap gone the heavy arm's greedy completion takes Queen as well -- the
+       same player -- and the gap closes.
+
+       Measured across the change, same board, same arms:
+
+                       blk       reb       ast       pts
+           with cap   -0.356    -0.308    +0.405    -0.088
+           without    -0.265    +0.001    +0.849    +0.619
+
+       `blk` and `ast` survive and in fact strengthen, so the thing the test is named
+       after still holds. `reb` is dropped rather than re-thresholded: at +0.001 it is not
+       a weaker version of the old claim, it is no claim at all, and pinning it near zero
+       would assert the coincidence rather than the mechanism. This is the same kind of
+       entry as point 3 -- a real modelling consequence of a roster-rule change, recorded
+       with its numbers instead of quietly asserting less.
     """
     sc = board.scored
     blk = sc.category_index("blk")
     g, price = sc.gscores, board.market_price
 
-    heavy, held, spent = [], [], 0
+    heavy, spent = [], 0
     for i in np.argsort(-g[:, blk]):
         if len(heavy) == 3:
             break
-        positions = sc.players[i].positions
-        if blocks_addition(held, positions):
-            continue                       # the centre cap is a refusal, here too
         cost = int(round(price[i]))
         if spent + cost > get_settings().budget:
             continue
         heavy.append(int(i))
-        held.append(positions)
         spent += cost
     assert len(heavy) == 3, "could not assemble the stockpiled roster"
     prices = [int(round(price[i])) for i in heavy]
 
-    light, held_light, used = [], [], set(heavy)
+    light, used = [], set(heavy)
     for target in prices:
         band = [
             i for i in range(len(sc.players))
-            if i not in used
-            and abs(price[i] - target) <= 0.20 * target
-            and not blocks_addition(held_light, sc.players[i].positions)
+            if i not in used and abs(price[i] - target) <= 0.20 * target
         ]
         assert band, f"no price-matched control near ${target}"
         pick = min(band, key=lambda i: g[i, blk])
         light.append(pick)
         used.add(pick)
-        held_light.append(sc.players[pick].positions)
 
     assert g[heavy, blk].mean() > g[light, blk].mean() + 1.0, "arms are not differentiated"
 
@@ -201,10 +221,9 @@ def test_fit_delta_steers_away_from_what_you_already_have(board, tmp_path):
     def corr(category):
         return float(np.corrcoef(swing, g[shared, sc.category_index(category)])[0, 1])
 
-    # What I now have, I want less of -- blocks, and rebounds with them, since the
-    # players who supply one supply the other.
+    # What I now have, I want less of. Blocks only: `reb` went to zero when the position
+    # maximums were removed, because both arms now impute the same big. See point 4.
     assert corr("blk") < -0.2
-    assert corr("reb") < 0
     # And what those three picks did NOT give me, I want more of. Assists only: `pts`
     # is confounded by positional forcing at seven spots. See point 3 above.
     assert corr("ast") > 0.2
@@ -279,7 +298,6 @@ def test_imputation_steers_toward_legal_position_coverage(board):
     state = coverage([board.scored.players[i].positions
                       for i in projection.teams["Me"].roster])
     assert state.satisfied, f"uncovered: {state.uncovered}"
-    assert not state.over_center_cap
 
 
 def test_completion_optimises_the_threshold_objective_not_price_similarity(board):

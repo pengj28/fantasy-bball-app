@@ -68,7 +68,6 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from backend.fbb.league.events import Purchase  # noqa: E402
-from backend.fbb.league.positions import blocks_addition  # noqa: E402
 from backend.fbb.league.state import derive  # noqa: E402
 from backend.fbb.model.punt import BALANCED, Strategy, active_menu  # noqa: E402
 from backend.fbb.pricing.board import static_board  # noqa: E402
@@ -126,7 +125,6 @@ def snake_draft(board, build, punt_seat, seats):
     names = list(settings.team_names[:seats])
     balanced_value = build_values(board, BALANCED)
     punt_value = build_values(board, build)
-    positions = [p.positions for p in board.scored.players]
 
     taken = np.zeros(len(board.scored.players), dtype=bool)
     rosters: dict[str, list[int]] = {n: [] for n in names}
@@ -137,14 +135,14 @@ def snake_draft(board, build, punt_seat, seats):
             name = names[seat]
             want = (punt_value if seat == punt_seat else balanced_value).copy()
             want[taken] = -np.inf
-            held = [positions[i] for i in rosters[name]]
             for index in np.argsort(-want):
                 if not np.isfinite(want[index]):
                     break
-                # The position maximums are a REFUSAL in the live engine, so a build that
-                # only looks good by hoarding five centres must not look good here either.
-                if blocks_addition(held, positions[index]):
-                    continue
+                # NO POSITION SCREEN. This used to skip candidates the `C: 3` maximum
+                # would have refused, so that a build could not look good here by hoarding
+                # centres the live engine would not let it buy. That cap is gone from the
+                # engine, so screening here would make this harness stricter than the
+                # thing it is measuring.
                 rosters[name].append(int(index))
                 taken[index] = True
                 break

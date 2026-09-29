@@ -37,7 +37,6 @@ from typing import Callable, Mapping, Sequence
 import numpy as np
 
 from ..league.events import Purchase
-from ..league.positions import blocks_addition
 from ..league.state import DraftState, derive, validate_purchase
 from ..pricing.market import live_rate
 from ..settings import get_settings
@@ -132,7 +131,6 @@ def run_auction(
 
     total_lots = settings.total_roster_spots
     rotation = int(np.random.default_rng([seed, _ROTATION_STREAM]).integers(len(teams)))
-    positions_of = _positions_of(board)
     passed: set[int] = set()
 
     # A lot nobody may legally take is passed over rather than sold, so the loop needs
@@ -155,15 +153,10 @@ def run_auction(
         for team in teams:
             if state.team(team).is_full:
                 continue
-            # THE POSITION CAP DECIDES WHO MAY BID, not who may win. A seat at its
-            # centre limit is not in the market for a centre, exactly as it is not in
-            # the market for a player it cannot afford, and letting it bid and then
-            # rejecting the purchase would crash a draft mid-run.
-            if blocks_addition(
-                [positions_of(p.person_id) for p in state.team(team).purchases],
-                positions_of(person_id),
-            ):
-                continue
+            # NO POSITION FILTER ANY MORE. This used to drop seats at their centre cap out
+            # of the market, because letting one bid on a player `validate_purchase` would
+            # then refuse crashed the draft mid-run. With the maximums gone there is no
+            # such refusal left, so affordability and roster space are the only gates.
             if engine is not None and team == engine_team:
                 bids[team] = int(engine(board, state, team, index, price))
             else:
@@ -172,14 +165,15 @@ def run_auction(
                 )
 
         if not bids:
-            # Every seat with room is capped out at a position this player is eligible
-            # at. He goes undrafted, which is a real outcome and not an error.
+            # Every seat is full. He goes undrafted, which is a real outcome and not an
+            # error -- and it is now reachable only at the very end of a draft, since the
+            # position cap that used to empty this dict mid-run is gone.
             passed.add(index)
             continue
 
         winner, paid = _settle(state, bids, nominator, seed, number)
 
-        validate_purchase(state, person_id, winner, paid, positions_of=positions_of)
+        validate_purchase(state, person_id, winner, paid)
         purchases.append(Purchase(
             event_id=number + 1, person_id=person_id, team=winner, price=paid,
         ))
@@ -197,17 +191,6 @@ def run_auction(
         engine_team=engine_team,
         engine_log=tuple(getattr(engine, "log", ()) or ()),
     )
-
-
-def _positions_of(board):
-    """person_id -> eligible positions, closed over this board's pool."""
-    by_id = board.pool.by_id()
-
-    def lookup(person_id: int) -> Sequence[str]:
-        player = by_id.get(person_id)
-        return player.positions if player else ()
-
-    return lookup
 
 
 def make_market(

@@ -68,7 +68,10 @@ def frontier_curve(board, state, team, objective, budgets):
     layout = objective.layout
     index_by_id = board.scored.index_by_id()
     real = tuple(
-        index_by_id[p.person_id] for p in me.purchases if p.person_id in index_by_id
+        # `active`, like every other lineup builder: an IR'd body contributes nothing.
+        # No simulated draft ever has one, so this is consistency rather than a fix --
+        # but these scripts can be pointed at the live log, which now does.
+        index_by_id[p.person_id] for p in me.active if p.person_id in index_by_id
     )
     options = completion_options(
         board, real=real, unfilled=me.unfilled, budgets=np.asarray(budgets, dtype=float),

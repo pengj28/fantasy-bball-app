@@ -14,6 +14,15 @@ through verbatim as 400s and the frontend just displays the string.
 WHAT IS DELIBERATELY NOT ENFORCED HERE. Position eligibility is advice, never a refusal
 (section 9.1) -- the real auction lets you buy whoever you want and sort the lineup out
 later. Gaps are surfaced in the snapshot's `uncovered_positions`; they never block a POST.
+That now holds for position MAXIMUMS too: the `C: 3` cap that used to refuse a purchase is
+gone, and with it the per-row `blocked_by` field and the resolver this module passed down
+to `validate_purchase`.
+
+INJURED RESERVE HAS NO ENDPOINT OF ITS OWN, and that is deliberate rather than lazy.
+Parking a player on IR is an amendment to a roster entry, so it rides `POST /api/edit` as
+`{event_id, ir}` and inherits edit-any's full replay-and-recheck, the undo stack and the
+export/import path. A dedicated route would have had to reimplement each of those to say
+the same thing.
 """
 from __future__ import annotations
 
@@ -58,10 +67,18 @@ class PurchaseBody(BaseModel):
 
 
 class EditBody(BaseModel):
+    """An amendment to one roster entry. Every field is optional; None means "leave it".
+
+    `ir` is how a player is moved to injured reserve (`true`) and activated again
+    (`false`). `None` leaves their current status alone, which is what makes a plain price
+    correction on an IR'd player keep him there.
+    """
+
     event_id: int
     person_id: int | None = None
     team: str | None = None
     price: int | None = None
+    ir: bool | None = None
 
 
 class SettingsBody(BaseModel):
@@ -147,8 +164,7 @@ def preview(body: PurchaseBody, team: str | None = None) -> dict:
     willingness-to-pay curve: type a price, see what it costs you.
     """
     state = _guard(
-        lambda: _draft().preview(body.person_id, body.team, body.price,
-                                 positions_of=_positions_of())
+        lambda: _draft().preview(body.person_id, body.team, body.price)
     )
     # Never cached: an overlaid state carries the REAL log's version, so a memo entry
     # would serve this hypothetical board to the next genuine read.
@@ -198,28 +214,13 @@ def analyse_trade(body: TradeBody, team: str | None = None) -> dict:
 
 # -- mutations -----------------------------------------------------------------
 
-def _positions_of():
-    """person_id -> eligible positions, for the roster rules that need the pool.
-
-    Built per request from the cached pool, so a settings change or a re-import is
-    picked up like every other call-time read in this app.
-    """
-    by_id = static_board().pool.by_id()
-
-    def lookup(person_id: int):
-        player = by_id.get(person_id)
-        return player.positions if player else ()
-
-    return lookup
-
 
 @app.post("/api/purchase")
 def record_purchase(body: PurchaseBody, team: str | None = None) -> dict:
     draft = _draft()
     return _guard(
         lambda: _view(
-            draft.record(body.person_id, body.team, body.price,
-                         positions_of=_positions_of()),
+            draft.record(body.person_id, body.team, body.price),
             team=team,
         )
     )
@@ -254,16 +255,17 @@ def undo(team: str | None = None) -> dict:
 
 @app.post("/api/edit")
 def edit(body: EditBody, team: str | None = None) -> dict:
-    """Amend ANY past purchase, not just the last one.
+    """Amend ANY past purchase, not just the last one -- including its IR status.
 
     Without this the only way to fix a mis-typed price three picks back is to undo the
-    three good entries after it, mid-auction, while the room keeps bidding.
+    three good entries after it, mid-auction, while the room keeps bidding. Post-draft it
+    is also the injured-reserve toggle; see `EditBody`.
     """
     draft = _draft()
     return _guard(lambda: _view(
         draft.edit(
             body.event_id,
-            person_id=body.person_id, team=body.team, price=body.price,
+            person_id=body.person_id, team=body.team, price=body.price, ir=body.ir,
         ),
         team=team,
     ))

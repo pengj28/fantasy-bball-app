@@ -99,6 +99,19 @@ CATEGORY_LABELS: Mapping[str, str] = {
 }
 
 
+#: Settings fields that USED to exist and must not brick a config file still carrying
+#: them. `from_dict` drops these instead of raising, and `to_dict` never writes them back,
+#: so the next save cleans the file up on its own.
+#:
+#: This is a deliberate hole in the "reject unknown fields" rule and it earns its keep
+#: exactly once per retirement: `position_maximums` sat in the live
+#: `backend/data/settings.json` when it was removed, and without this the loader would
+#: have rejected the whole file, printed one WARNING, and silently booted a 16-team
+#: default league over a real 20-team one. The strict check is there to catch TYPOS; a
+#: field this codebase itself wrote is not a typo.
+RETIRED_FIELDS: frozenset[str] = frozenset({"position_maximums"})
+
+
 def _default_team_names(n: int) -> tuple[str, ...]:
     return ("Me",) + tuple(f"Team {i}" for i in range(2, n + 1))
 
@@ -115,9 +128,21 @@ class LeagueSettings:
     budget: int = 200
     min_bid: int = 1
 
-    #: Total roster spots per team. The league now runs SEVEN, all of them active every
-    #: day, with no bench and no reserves; IR is separate and ignored.
+    #: ACTIVE roster spots per team. The league runs SEVEN, all of them active every day,
+    #: with no bench and no reserves. IR slots sit OUTSIDE this count -- see `ir_slots`.
     roster_spots: int = 7
+
+    #: Injured-reserve slots per team, outside `roster_spots`. The league gives each team
+    #: TWO, and a body parked in one is owned, paid for, and contributes nothing.
+    #:
+    #: OUTSIDE the active count is the whole point, and it is what makes IR a roster move
+    #: rather than a bookkeeping flag: a team holding seven players with one on IR has six
+    #: active bodies and ONE OPEN ACTIVE SLOT, which the season model fills from the
+    #: undrafted pool exactly as it fills any other vacancy. That is what actually happens
+    #: -- you IR someone and stream a replacement -- and it is why the league board's
+    #: real/imputed split per row matters again after the draft: post-draft it reads
+    #: all-real until somebody gets hurt.
+    ir_slots: int = 2
 
     #: Players that actually contribute to a weekly total.
     #:
@@ -149,19 +174,6 @@ class LeagueSettings:
     position_minimums: Mapping[str, int] = field(
         default_factory=lambda: {"PG": 1, "SG": 1, "SF": 1, "PF": 1, "C": 1}
     )
-
-    #: Maximum rostered players eligible at a position. NOT a league rule -- the league
-    #: only requires one of each main position, and `coverage` checks that exactly, by
-    #: matching. This is a GUESS-tier guard against hoarding bigs who cannot play
-    #: anywhere else.
-    #:
-    #: It is STRICTER than legality and that bites harder at seven spots than it did at
-    #: nine. A roster of C, C, PF/C, PF/C, PG, SG, SF matches all five minimums and is
-    #: perfectly legal, but counts four players eligible at centre and this cap refuses
-    #: it. With only two flex slots left after the five minimums, that is a live case
-    #: rather than a corner one. Revisit it against `check_lineup.py`-style measurement
-    #: rather than intuition; see MODEL_BRIEF section 20.10.
-    position_maximums: Mapping[str, int] = field(default_factory=lambda: {"C": 3})
 
     team_names: tuple[str, ...] = field(default_factory=lambda: _default_team_names(16))
 
@@ -219,6 +231,8 @@ class LeagueSettings:
             raise ValueError(f"teams must be >= 2, got {self.teams}")
         if self.roster_spots < 1:
             raise ValueError(f"roster_spots must be >= 1, got {self.roster_spots}")
+        if self.ir_slots < 0:
+            raise ValueError(f"ir_slots must be >= 0, got {self.ir_slots}")
         if self.contributors < 1:
             raise ValueError(f"contributors must be >= 1, got {self.contributors}")
         if self.contributors > self.roster_spots:
@@ -253,7 +267,7 @@ class LeagueSettings:
                 f"{len(self.categories)} categories is an even count, which makes a "
                 f"drawn matchup possible; this model assumes an odd category set"
             )
-        for pos in (*self.position_minimums, *self.position_maximums):
+        for pos in self.position_minimums:
             if pos not in MAIN_POSITIONS:
                 raise ValueError(f"unknown position {pos!r}; expected {MAIN_POSITIONS}")
         if sum(self.position_minimums.values()) > self.roster_spots:
@@ -268,10 +282,10 @@ class LeagueSettings:
             "budget": self.budget,
             "min_bid": self.min_bid,
             "roster_spots": self.roster_spots,
+            "ir_slots": self.ir_slots,
             "contributors": self.contributors,
             "categories": list(self.categories),
             "position_minimums": dict(self.position_minimums),
-            "position_maximums": dict(self.position_maximums),
             "team_names": list(self.team_names),
             "my_team": self.my_team,
         }
@@ -279,11 +293,11 @@ class LeagueSettings:
     @classmethod
     def from_dict(cls, raw: Mapping) -> "LeagueSettings":
         known = {f for f in cls.__dataclass_fields__}
-        unknown = set(raw) - known
+        unknown = set(raw) - known - set(RETIRED_FIELDS)
         if unknown:
             # A typo that silently does nothing is the worst failure mode on draft day.
             raise ValueError(f"unknown settings field(s): {sorted(unknown)}")
-        kwargs = dict(raw)
+        kwargs = {k: v for k, v in raw.items() if k not in RETIRED_FIELDS}
         for key in ("categories", "team_names"):
             if key in kwargs:
                 kwargs[key] = tuple(kwargs[key])

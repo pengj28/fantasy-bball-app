@@ -1,5 +1,13 @@
 """Position coverage, as a matching problem rather than a count.
 
+NOTHING HERE REFUSES ANYTHING. Every function in this module is advice. The position
+MAXIMUMS that used to be enforced -- a `C: 3` cap that blocked a purchase outright -- were
+removed once the draft concluded and the tool became a season-long H2H model: they were a
+GUESS-tier anti-hoarding guard this project invented, never a league rule, and they were
+strictly stricter than legality (a roster of C, C, PF/C, PF/C, PG, SG, SF matches all five
+minimums, is perfectly legal, and that cap refused it). What is left is the real league
+rule -- one eligible body at each main position -- and it is surfaced, never imposed.
+
 COVERAGE IS BIPARTITE MATCHING, NOT COUNTING (section 10). "At least one of each main
 position" is true if and only if a valid assignment of DISTINCT roster players to the
 five position slots exists. The naive check -- "does at least one eligible player exist
@@ -12,10 +20,14 @@ EXACT verdict rather than an approximation. The same matching, run partially, an
 "which positions do I still need" -- the unmatched slots are exactly the gaps.
 
 Two different jobs, two different tools, and section 10 is explicit about the split:
-use the exact matching wherever a verdict is shown or relied on (coverage lights, roster
-advice), and the cheap sequential heuristic at the bottom of this file inside imputation
-search, where running an exact match per candidate per slot is needless overhead for an
-exercise that converges to a legal roster in practice.
+use the exact matching wherever a verdict is shown (coverage lights, roster advice), and
+the cheap sequential heuristic at the bottom of this file inside imputation search, where
+running an exact match per candidate per slot is needless overhead for an exercise that
+converges to a covered roster in practice.
+
+COVERAGE IS COMPUTED OVER ACTIVE PLAYERS ONLY. A player on IR cannot fill a slot, so
+callers pass `TeamState.active` rather than `TeamState.purchases`; this module takes the
+roster it is given and does not know the difference.
 """
 from __future__ import annotations
 
@@ -74,26 +86,21 @@ class Coverage:
     #: Every position minimum met.
     satisfied: bool
 
-    #: Players ELIGIBLE at centre, and the configured cap. Section 10 counts eligibility
-    #: rather than assignment: this project does not track daily lineups, so the cap
-    #: stands in for "don't hoard bigs who can't play anywhere else".
-    centers: int
-    center_cap: int
-
-    @property
-    def over_center_cap(self) -> bool:
-        return self.centers > self.center_cap
-
     @property
     def legal(self) -> bool:
-        return self.satisfied and not self.over_center_cap
+        """The same claim as `satisfied`, kept as its own name for the payload.
+
+        It used to be a STRICTER claim -- minimums met AND under the centre cap -- and the
+        cap is gone, so the two now coincide. The name survives because "legal" is what the
+        snapshot field and `sim/scorer.py` are asking about, and renaming a column to say
+        `satisfied` would not make either read better.
+        """
+        return self.satisfied
 
 
 def coverage(roster: Sequence[Sequence[str]]) -> Coverage:
     """Exact position coverage for a roster, given as each player's eligible positions."""
-    settings = get_settings()
-    minimums = settings.position_minimums
-    maximums = settings.position_maximums
+    minimums = get_settings().position_minimums
 
     slots: list[str] = []
     for pos in MAIN_POSITIONS:
@@ -113,14 +120,11 @@ def coverage(roster: Sequence[Sequence[str]]) -> Coverage:
     assignment = {slot: player for player, slot in matched_player.items()}
     uncovered = tuple(slots[s] for s in range(len(slots)) if s not in assignment)
 
-    centers = sum(1 for positions in eligible if "C" in positions)
     return Coverage(
         slots=tuple(slots),
         assignment=assignment,
         uncovered=uncovered,
         satisfied=not uncovered,
-        centers=centers,
-        center_cap=int(maximums.get("C", len(roster))),
     )
 
 
@@ -146,41 +150,6 @@ def _augment(
             matched_player[player] = slot
             return True
     return False
-
-
-def positions_at_maximum(roster: Sequence[Sequence[str]]) -> tuple[str, ...]:
-    """Positions already holding as many eligible players as the league allows.
-
-    A candidate eligible at ANY of these cannot be added -- `settings.position_maximums`
-    is a roster rule, not a warning, and this is the function that makes it one.
-
-    ELIGIBILITY IS WHAT COUNTS, exactly as `coverage` counts centres, and the
-    consequence is worth stating because it surprises people: with `C: 3`, a fourth
-    PF/C player is refused even though he could line up at power forward. Section 10
-    chose eligibility over assignment for the cap deliberately -- this project does not
-    track daily lineups, so the cap stands in for "do not hoard bigs" and a dual-eligible
-    big is still a big. Counting assignments instead would let a roster carry six centres
-    as long as five of them nominally play elsewhere, which is the hoarding the rule
-    exists to stop.
-
-    Returns the positions at their cap, so a caller can say WHICH rule it hit.
-    """
-    maximums = get_settings().position_maximums
-    if not maximums:
-        return ()
-    eligible = [expand_positions(p) for p in roster]
-    return tuple(
-        position for position, cap in maximums.items()
-        if sum(1 for p in eligible if position in p) >= int(cap)
-    )
-
-
-def blocks_addition(
-    roster: Sequence[Sequence[str]], candidate: Sequence[str]
-) -> tuple[str, ...]:
-    """Which position maximums adding this candidate would break. Empty means legal."""
-    at_cap = set(positions_at_maximum(roster))
-    return tuple(p for p in expand_positions(candidate) if p in at_cap)
 
 
 def improves_coverage(
@@ -209,16 +178,10 @@ class SlotGuidance:
     #: there are no longer enough slots left to cover the gaps casually.
     require: tuple[str, ...]
 
-    #: Positions to avoid, currently only centre once the cap is reached.
-    exclude: tuple[str, ...]
-
     def accepts(self, positions: Sequence[str]) -> bool:
-        eligible = set(expand_positions(positions))
-        if self.exclude and eligible & set(self.exclude):
-            return False
-        if self.require and not (eligible & set(self.require)):
-            return False
-        return True
+        if not self.require:
+            return True
+        return bool(set(expand_positions(positions)) & set(self.require))
 
 
 def slot_guidance(
@@ -231,8 +194,14 @@ def slot_guidance(
     pick must close a gap or the roster cannot become legal.
 
     Callers must fall back to an unconstrained search if nothing acceptable is left --
-    a thin late pool genuinely may not contain a legal option, and refusing to impute
-    anything at all is worse than imputing an illegal stand-in.
+    a thin late pool genuinely may not contain an eligible option, and refusing to impute
+    anything at all is worse than imputing an awkward stand-in.
+
+    THERE IS NOTHING TO EXCLUDE ANY MORE. This used to also push centres away once the
+    `C` maximum was reached, and carried a tie-break rule for the case where the two
+    halves contradicted each other -- a required centre against a centre cap, which
+    rejected every candidate and imputed nobody at all. Removing the maximums removed
+    both the exclusion and that contradiction.
     """
     state = coverage(roster)
 
@@ -240,14 +209,4 @@ def slot_guidance(
     if state.uncovered and remaining_slots <= len(state.uncovered):
         require = tuple(dict.fromkeys(state.uncovered))
 
-    exclude: tuple[str, ...] = ()
-    if state.centers >= state.center_cap:
-        exclude = ("C",)
-
-    # A REQUIRED position outranks the cap. Going one over on centres leaves a roster
-    # that is merely illegal by count, which a later pick can still fix; leaving a slot
-    # nobody on the roster can fill leaves one that cannot be fixed at all. Without this
-    # the two rules contradict each other and `accepts` rejects every candidate.
-    exclude = tuple(p for p in exclude if p not in require)
-
-    return SlotGuidance(require=require, exclude=exclude)
+    return SlotGuidance(require=require)

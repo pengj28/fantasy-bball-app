@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import threading
 
-from ..league.positions import blocks_addition, coverage
+from ..league.positions import coverage
 from ..league.state import DraftState
 from ..pricing.board import StaticBoard
 from ..pricing.live import live_board
@@ -65,7 +65,12 @@ def snapshot(
         settings_version(),
         team,
         tuple(locked),
-        tuple((p.event_id, p.person_id, p.team, p.price) for p in state.purchases),
+        # `p.ir` is part of the content, not decoration: moving a player to IR changes
+        # every lineup on the page while leaving ids, teams and prices identical, so a key
+        # without it would serve the pre-move board back after the move.
+        tuple(
+            (p.event_id, p.person_id, p.team, p.price, p.ir) for p in state.purchases
+        ),
     )
 
     if use_cache:
@@ -105,29 +110,17 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
             "name": player.name if player else f"unknown ({purchase.person_id})",
             "positions": list(player.positions) if player else [],
             "price": purchase.price,
+            # On injured reserve. The UI partitions the roster on this rather than
+            # receiving two lists, so "move to IR" and "activate" are one toggle.
+            "ir": purchase.ir,
         }
-
-    my_positions = [
-        list(players[index_by_id[p.person_id]].positions)
-        for p in state.team(team).purchases if p.person_id in index_by_id
-    ]
-
-    def blocked_for_me(person_id: int) -> tuple[str, ...]:
-        """Position maximums this player would break on MY roster, if any.
-
-        Sent per row because the rule is the backend's -- `validate_purchase` refuses
-        the purchase -- and a UI that greys the row out from its own copy of the rule
-        would be a second implementation waiting to disagree with the first.
-        """
-        index = index_by_id.get(person_id)
-        if index is None:
-            return ()
-        return blocks_addition(my_positions, players[index].positions)
 
     def team_entry(name: str) -> dict:
         roster = state.team(name)
         entries = [roster_entry(p) for p in roster.purchases]
-        gaps = coverage([e["positions"] for e in entries])
+        # COVERAGE OVER ACTIVE PLAYERS ONLY. A centre on IR cannot cover the centre slot,
+        # so IRing one has to light the gap up -- which is the point of showing gaps at all.
+        gaps = coverage([e["positions"] for e in entries if not e["ir"]])
         strategy = strategy_by_team.get(name)
         return {
             "name": name,
@@ -137,10 +130,11 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
             "filled": roster.filled,
             "unfilled": roster.unfilled,
             "max_bid": roster.max_bid,
+            "ir_used": roster.ir_used,
+            "ir_slots": roster.ir_slots,
+            "ir_free": roster.ir_free,
             "roster": entries,
             "uncovered_positions": list(gaps.uncovered),
-            "centers": gaps.centers,
-            "over_center_cap": gaps.over_center_cap,
             "legal": gaps.legal,
             # Inferred from REAL picks only, and Balanced until there are enough of
             # them -- an early roster looks like every build at once.
@@ -160,6 +154,7 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
             "budget": settings.budget,
             "min_bid": settings.min_bid,
             "roster_spots": settings.roster_spots,
+            "ir_slots": settings.ir_slots,
             "contributors": settings.contributors,
             "my_team": settings.my_team,
             "team_names": list(settings.team_names),
@@ -182,10 +177,7 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
         },
         "me": team_entry(team),
         "teams": [team_entry(name) for name in state.teams],
-        "board": [
-            dict(row) | {"blocked_by": list(blocked_for_me(row["person_id"]))}
-            for row in live.rows
-        ],
+        "board": list(live.rows),
         "standings": [
             {
                 "name": standing.strategy.name,

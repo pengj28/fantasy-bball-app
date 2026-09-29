@@ -379,83 +379,169 @@ def test_validate_purchase_does_not_mutate(draft):
     assert state.total_spent == 0
 
 
-# -- position maximums, which ARE enforced (unlike the minimums) ---------------
+# -- positions, which are advice and nothing else ------------------------------
 #
-# The split is the whole point and each of these pins one side of it. A roster with no
-# centre yet is mid-draft and must stay recordable; a roster with a fourth centre under
-# a `C: 3` league is a roster the league will not accept, and the tool refusing to write
-# it down is the tool being right rather than being fussy.
+# This section used to pin the opposite: six tests around a `C: 3` maximum that refused a
+# fourth centre, plus the `positions_of` resolver `validate_purchase` took so it could
+# apply one. The cap was this project's own anti-hoarding GUESS rather than a league rule,
+# it was strictly stricter than legality, and the draft it guarded is over -- so it, the
+# resolver and its deliberate "no resolver, no check" hole are all gone. What is pinned
+# now is that nothing about position shape can refuse a purchase.
 
-def _positions(mapping):
-    """A `positions_of` resolver over a small hand-built pool."""
-    return lambda person_id: mapping.get(person_id, ())
+def test_no_position_shape_refuses_a_purchase(draft):
+    """Four centres, an all-guard roster: both record fine.
 
-
-def test_a_fourth_center_is_refused_when_the_cap_is_three(draft):
-    pool = {1: ("C",), 2: ("C",), 3: ("C",), 4: ("C",)}
-    for person_id in (1, 2, 3):
-        draft.record(person_id, "Me", 1, positions_of=_positions(pool))
-
-    with pytest.raises(DraftError, match="roster limit for C"):
-        draft.record(4, "Me", 1, positions_of=_positions(pool))
-
-
-def test_the_cap_counts_ELIGIBILITY_so_a_dual_eligible_big_is_a_center(draft):
-    """A PF/C is refused at the cap even though he could line up at power forward.
-
-    Section 10 counts eligibility rather than assignment for the cap, because this
-    project does not track daily lineups. Pinned because it is the surprising half of
-    the rule and the half a future reader would be tempted to "fix".
-    """
-    pool = {1: ("C",), 2: ("C",), 3: ("C",), 4: ("PF", "C"), 5: ("PF",)}
-    for person_id in (1, 2, 3):
-        draft.record(person_id, "Me", 1, positions_of=_positions(pool))
-
-    with pytest.raises(DraftError, match="roster limit for C"):
-        draft.record(4, "Me", 1, positions_of=_positions(pool))
-
-    # ... and a pure power forward is still fine, so the rule is about eligibility at
-    # the capped position and not about big men in general.
-    draft.record(5, "Me", 1, positions_of=_positions(pool))
-    assert draft.state().team("Me").filled == 4
-
-
-def test_position_MINIMUMS_are_still_advice_and_never_refuse_a_purchase(draft):
-    """The other half of the split: an all-guard roster records fine."""
-    pool = {i: ("PG",) for i in range(1, 6)}
-    for person_id in range(1, 6):
-        draft.record(person_id, "Me", 1, positions_of=_positions(pool))
-    assert draft.state().team("Me").filled == 5
-
-
-def test_the_cap_binds_per_team_not_league_wide(draft):
-    pool = {1: ("C",), 2: ("C",), 3: ("C",), 4: ("C",)}
-    for person_id in (1, 2, 3):
-        draft.record(person_id, "Me", 1, positions_of=_positions(pool))
-    draft.record(4, "Team 2", 1, positions_of=_positions(pool))
-    assert draft.state().team("Team 2").filled == 1
-
-
-def test_without_a_resolver_the_position_rule_is_skipped(draft):
-    """The deliberate hole, pinned so it cannot be closed by accident.
-
-    `state.py` knows nothing about the player pool, so a caller that has no pool keeps
-    working. If this ever becomes a failure, the fix is to give the caller a resolver --
-    not to make `validate_purchase` import the data layer.
+    `validate_purchase` takes no position information at all any more, so there is nothing
+    left to mis-wire. Coverage gaps are reported by `positions.py` and shown on screen.
     """
     for person_id in (1, 2, 3, 4):
         draft.record(person_id, "Me", 1)
     assert draft.state().team("Me").filled == 4
 
+    for person_id in (5, 6, 7):
+        draft.record(person_id, "Team 2", 1)
+    assert draft.state().team("Team 2").filled == 3
 
-def test_the_preview_refuses_what_the_record_would_refuse(draft):
-    """The what-if must not show a roster the draft cannot then record."""
-    pool = {1: ("C",), 2: ("C",), 3: ("C",), 4: ("C",)}
+
+# -- injured reserve -----------------------------------------------------------
+#
+# IR is an `edit` carrying `ir`, not an event kind of its own, so these also pin that it
+# inherits edit-any's full replay-and-recheck. The arithmetic worth pinning is the part
+# that looks like it should be one number and is two: an IR'd player is PAID FOR but does
+# not hold an ACTIVE SPOT, so he leaves a vacancy that costs no money to carry.
+
+def test_moving_a_player_to_ir_frees_an_active_spot_without_refunding_him(draft):
+    draft.record(1, "Me", 30)
+    draft.record(2, "Me", 20)
+    state = draft.edit(1, ir=True)
+    me = state.team("Me")
+
+    assert me.ir_used == 1 and me.ir_free == 1
+    assert [p.person_id for p in me.injured] == [1]
+    assert [p.person_id for p in me.active] == [2]
+    # Still owned, so nobody else can buy him.
+    assert 1 in state.drafted_ids
+    # Still paid for.
+    assert me.spent == 50
+    # But no longer holding an active spot.
+    assert me.filled == 1
+    assert me.unfilled == get_settings().roster_spots - 1
+
+
+def test_activating_a_player_puts_him_back(draft):
+    draft.record(1, "Me", 30)
+    draft.edit(1, ir=True)
+    state = draft.edit(1, ir=False)
+
+    assert state.team("Me").ir_used == 0
+    assert state.team("Me").filled == 1
+    # `ir: false` has to survive a reload, so it must be a real value in the log rather
+    # than an omitted field.
+    assert draft.log.purchases()[0].ir is False
+
+
+def test_a_price_correction_leaves_ir_status_alone(draft):
+    """`ir=None` means "leave it", which is what makes every other edit safe on an
+    injured player."""
+    draft.record(1, "Me", 30)
+    draft.edit(1, ir=True)
+    state = draft.edit(1, price=25)
+
+    assert state.team("Me").ir_used == 1
+    assert state.team("Me").spent == 25
+
+
+def test_a_third_player_cannot_go_into_two_ir_slots(draft):
     for person_id in (1, 2, 3):
-        draft.record(person_id, "Me", 1, positions_of=_positions(pool))
+        draft.record(person_id, "Me", 1)
+    draft.edit(1, ir=True)
+    draft.edit(2, ir=True)
 
-    with pytest.raises(DraftError, match="roster limit for C"):
-        draft.preview(4, "Me", 1, positions_of=_positions(pool))
+    with pytest.raises(DraftError, match="more than the 2 IR slots"):
+        draft.edit(3, ir=True)
+
+    # And the refusal left the log alone: still exactly two on IR.
+    assert draft.state().team("Me").ir_used == 2
+
+
+def test_ir_slots_sit_outside_the_roster_limit(draft):
+    """A full active roster plus two on IR is legal, which is the point of IR slots.
+
+    Counting them against `roster_spots` would make the second IR move fail with "has
+    more active players than roster spots available" on a roster the league allows.
+    """
+    # The minimums come down with the roster: five of them will not fit in three spots,
+    # and that check is unrelated to what this test is about.
+    update_settings(
+        roster_spots=3, ir_slots=2, position_minimums={"PG": 1, "SG": 1, "C": 1},
+    )
+    # The real sequence, which is also the only one that works: fill the active roster,
+    # then IR somebody and pick up a replacement for the spot that opens. Buying a fifth
+    # body first would be refused, correctly -- there is nowhere to put him yet.
+    for person_id in (1, 2, 3):
+        draft.record(person_id, "Me", 1)
+    draft.edit(1, ir=True)
+    draft.record(4, "Me", 1)
+    draft.edit(2, ir=True)
+    draft.record(5, "Me", 1)
+
+    me = draft.state().team("Me")
+    assert me.filled == 3 and me.ir_used == 2
+    assert len(me.purchases) == 5
+    assert me.is_full and me.unfilled == 0
+
+
+def test_a_team_that_spent_its_whole_budget_can_still_use_ir(draft):
+    """The regression this arithmetic exists for.
+
+    Reserving a minimum bid against the slot an IR'd player vacates would make this fail
+    with "has spent $200 and still needs 1 player at the $1 minimum" -- on every team that
+    used its budget properly, with no way to undo it. The money for the injured man is
+    already spent, so the vacancy carries no new commitment.
+    """
+    update_settings(
+        roster_spots=2, budget=100, position_minimums={"PG": 1, "C": 1},
+    )
+    draft.record(1, "Me", 60)
+    draft.record(2, "Me", 40)
+    assert draft.state().team("Me").budget_remaining == 0
+
+    state = draft.edit(1, ir=True)
+    assert state.team("Me").ir_used == 1
+    assert state.team("Me").unfilled == 1     # an open active spot...
+    assert state.team("Me").unbought == 0     # ...that nobody has to be bought for
+
+
+def test_ir_survives_an_export_import_roundtrip(draft):
+    draft.record(1, "Me", 30)
+    draft.record(2, "Me", 20)
+    draft.edit(1, ir=True)
+    text = draft.log.export_text()
+
+    draft.log.clear()
+    assert draft.state().team("Me").filled == 0
+    draft.log.import_text(text)
+
+    me = draft.state().team("Me")
+    assert me.ir_used == 1
+    assert [p.person_id for p in me.injured] == [1]
+
+
+def test_undo_takes_back_an_ir_move_like_any_other_edit(draft):
+    """IR rides the edit path, so the undo stack covers it for free -- `undo` deletes the
+    last live PURCHASE, and an IR move is not one, so this pins what actually happens."""
+    draft.record(1, "Me", 30)
+    draft.edit(1, ir=True)
+    draft.undo()
+    # The purchase itself is gone, IR status and all.
+    assert draft.state().team("Me").filled == 0
+    assert draft.state().team("Me").ir_used == 0
+
+
+def test_an_ir_edit_must_change_something(draft):
+    draft.record(1, "Me", 30)
+    with pytest.raises(DraftLogError, match="at least one of"):
+        draft.log.edit(1)
 
 
 # -- renaming a team, which is not a settings edit ----------------------------

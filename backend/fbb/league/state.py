@@ -7,35 +7,39 @@ that list is free next to the valuation pass that follows it, and incremental up
 are exactly where event-sourced systems grow bugs that only appear after an edit to an
 old event.
 
-WHAT IS AND IS NOT ENFORCED, and the line runs between minimums and maximums rather
-than around positions as a whole. The hard constraints here are physical facts of the
-real auction -- you cannot buy a player someone else already owns, or spend money you do
-not have.
+WHAT IS ENFORCED are physical facts of the real league -- you cannot buy a player someone
+else already owns, spend money you do not have, or park three players in two IR slots.
+Everything else is advice.
 
-POSITION MINIMUMS ARE ADVICE. A roster with no centre yet is mid-draft, not illegal, and
-blocking a legal real-world purchase because the model dislikes the shape of the roster
-would make the tool unusable at the exact moment it matters. They surface as gaps
-through `positions.py` and never as a refusal.
+NO POSITION RULE IS ENFORCED ANY MORE. Position minimums were always advice -- a roster
+with no centre yet is mid-draft, not illegal, and blocking a legal real-world purchase
+because the model dislikes the shape of the roster would make the tool unusable at the
+exact moment it matters. They still surface as gaps through `positions.py` and never as a
+refusal. The position MAXIMUMS used to be the exception, refusing a fourth centre under a
+`C: 3` cap, and they are gone: that cap was this project's own anti-hoarding guess rather
+than a league rule, it was strictly stricter than legality, and the draft it was meant to
+protect is over. `validate_purchase` therefore no longer takes a position resolver at all.
 
-POSITION MAXIMUMS ARE ENFORCED, and they are the opposite kind of rule. A fourth centre
-in a `C: 3` league is not a shape a later pick can fix -- it is a roster the league will
-not accept, and recording it silently is the tool getting the draft wrong rather than
-the user. The all-engine simulation made the case concretely: with the cap advisory,
-seats finished with five and six eligible centres and nine of sixteen rosters could not
-field a legal five.
+IR SLOTS ARE ENFORCED, and they are the one roster-shape rule that survived, because they
+are a real count in the real league: two slots, and a third body cannot go in them. The
+enforcement lives in `check_state` rather than `validate_purchase` because IR is reached
+by editing an existing roster entry, not by buying a player.
+
+WHAT IR DOES TO THE ARITHMETIC, in one place, because it touches three numbers that look
+alike. A player on IR is OWNED (nobody else can buy him) and PAID FOR (his price is still
+spent), but he does not occupy an active roster spot and he contributes to nothing. So a
+team holding seven players with one on IR has six active bodies, one open active slot, and
+zero dollars of new commitment -- which is why `unfilled` counts active vacancies while the
+budget check below counts UNBOUGHT ones. With nobody on IR the two are the same number and
+every formula here reduces to what it was before IR existed.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Mapping, Sequence
+from typing import Mapping, Sequence
 
 from ..settings import get_settings
 from .events import DraftLog, Purchase, get_draft_log, replay
-from .positions import blocks_addition
-
-#: person_id -> that player's eligible positions. Supplied by callers that hold the
-#: player pool, because this module deliberately does not.
-PositionsOf = Callable[[int], Sequence[str]]
 
 
 class DraftError(Exception):
@@ -44,45 +48,106 @@ class DraftError(Exception):
 
 @dataclass(frozen=True)
 class TeamState:
+    """One team's roster, split into who plays and who is parked on IR.
+
+    `purchases` is every body the team owns. `active` is the subset that occupies an
+    active roster spot and contributes to a weekly total; `injured` is the rest. Callers
+    doing OWNERSHIP arithmetic (who is drafted, what was spent) want `purchases`; callers
+    doing CONTRIBUTION arithmetic (lineups, projections, category totals) want `active`.
+    Picking the wrong one is the single easiest way to get IR wrong, so the two are named
+    rather than left as a filter each caller writes for itself.
+    """
+
     name: str
     purchases: tuple[Purchase, ...]
     roster_spots: int
     budget: int
     min_bid: int
 
+    #: Defaulted only so a hand-built TeamState cannot fail to construct. `derive` -- the
+    #: one place that builds these -- always passes the real setting. Zero is the safe
+    #: direction for a caller that does not know about IR: it refuses IR rather than
+    #: silently allowing an unbounded amount of it.
+    ir_slots: int = 0
+
+    # -- who is on the roster ---------------------------------------------------
+
+    @property
+    def active(self) -> tuple[Purchase, ...]:
+        """Players occupying an active roster spot. The only ones that contribute."""
+        return tuple(p for p in self.purchases if not p.ir)
+
+    @property
+    def injured(self) -> tuple[Purchase, ...]:
+        """Players parked on IR. Owned and paid for; contribute nothing."""
+        return tuple(p for p in self.purchases if p.ir)
+
+    @property
+    def ir_used(self) -> int:
+        return len(self.injured)
+
+    @property
+    def ir_free(self) -> int:
+        return self.ir_slots - self.ir_used
+
+    # -- money ------------------------------------------------------------------
+
     @property
     def spent(self) -> int:
+        """Every purchase, IR included. Parking a player on IR refunds nothing."""
         return sum(p.price for p in self.purchases)
 
     @property
     def budget_remaining(self) -> int:
         return self.budget - self.spent
 
+    # -- slots ------------------------------------------------------------------
+
     @property
     def filled(self) -> int:
-        return len(self.purchases)
+        """ACTIVE spots occupied. An IR'd player is not in one."""
+        return len(self.active)
 
     @property
     def unfilled(self) -> int:
+        """Open ACTIVE spots -- what the season model fills with a stand-in."""
         return self.roster_spots - self.filled
 
     @property
+    def unbought(self) -> int:
+        """Active spots nobody has ever been PAID for, floored at zero.
+
+        Not the same as `unfilled` the moment anyone is on IR, and the difference is what
+        keeps an IR move from failing a budget check. `unfilled` asks "how many bodies is
+        this team short?", which an IR move increases; this asks "how many more players
+        does this team still have to buy?", which an IR move does not -- the money for the
+        injured man is already spent. It floors at zero because a team carrying seven
+        players with two on IR has bought more bodies than it has active spots, and a
+        negative reservation would hand it money it does not have.
+        """
+        return max(0, self.roster_spots - len(self.purchases))
+
+    @property
     def is_full(self) -> bool:
+        """No open ACTIVE spot. A team that IRs somebody stops being full, which is
+        correct: it has a hole in its lineup and may add a body to fill it."""
         return self.unfilled <= 0
 
     @property
     def max_bid(self) -> int:
         """The most this team could spend on ONE more player.
 
-        Every OTHER unfilled slot still has to be filled at the minimum bid, so that
-        money is committed. A full roster cannot bid at all.
+        Every OTHER slot it still has to BUY has the minimum bid reserved against it, so
+        that money is committed. A full roster cannot bid at all. With nobody on IR
+        `unbought == unfilled` and this is the pre-IR formula unchanged.
         """
         if self.is_full:
             return 0
-        return self.budget_remaining - self.min_bid * (self.unfilled - 1)
+        return self.budget_remaining - self.min_bid * max(0, self.unbought - 1)
 
     @property
     def person_ids(self) -> tuple[int, ...]:
+        """Everyone owned, IR included -- this answers "can somebody else buy him"."""
         return tuple(p.person_id for p in self.purchases)
 
 
@@ -158,6 +223,7 @@ def derive(purchases: Sequence[Purchase], version: int = 0) -> DraftState:
             roster_spots=settings.roster_spots,
             budget=settings.budget,
             min_bid=settings.min_bid,
+            ir_slots=settings.ir_slots,
         )
         for name, items in by_team.items()
     }
@@ -174,25 +240,13 @@ def validate_purchase(
     person_id: int,
     team: str,
     price: int,
-    *,
-    positions_of: PositionsOf | None = None,
 ) -> None:
-    """The five hard constraints of section 9.1, plus position MAXIMUMS when known.
+    """The hard constraints of section 9.1: ownership, budget, and an open active spot.
 
-    Section 9.1 kept position rules out of validation on the grounds that they are
-    advice. That reading is right for the MINIMUMS -- a roster with no centre yet is
-    mid-draft, not illegal -- and wrong for the MAXIMUMS, which are the opposite kind of
-    rule: a fourth centre under a `C: 3` league cannot be unwound by a later pick, and
-    recording one produces a roster the league would refuse. So the minimums stay
-    advisory (`coverage`, the uncovered lights, `slot_guidance`) and the maximums are
-    enforced here.
-
-    `positions_of` maps a person_id to their eligible positions, and the rule is only
-    checked when a caller supplies it. That is a real hole and it is deliberate: this
-    module knows about events and budgets and nothing about the player pool, so the two
-    callers that HAVE the pool -- the API and the auction -- pass the resolver, and a
-    test or a tool that does not have one keeps working. The hole is visible rather than
-    hidden behind an import that would make `state.py` depend on the data layer.
+    NO POSITION RULE RUNS HERE. It used to take a `positions_of` resolver so it could
+    enforce `position_maximums`, and both are gone -- see this module's docstring. Position
+    shape is surfaced through `positions.py` and never refused, which is section 9.1's
+    original reading restored.
     """
     settings = get_settings()
 
@@ -218,40 +272,45 @@ def validate_purchase(
     if price > roster.max_bid:
         raise DraftError(
             f"{team} cannot bid ${price}: ${roster.budget_remaining} left with "
-            f"{roster.unfilled} spots to fill, so the most they can spend on one "
+            f"{roster.unbought} spots to pay for, so the most they can spend on one "
             f"player is ${roster.max_bid}"
         )
-
-    if positions_of is not None:
-        broken = blocks_addition(
-            [positions_of(p.person_id) for p in roster.purchases],
-            positions_of(person_id),
-        )
-        if broken:
-            maximums = settings.position_maximums
-            detail = ", ".join(f"{p} (max {maximums[p]})" for p in broken)
-            raise DraftError(
-                f"{team} is already at the roster limit for {detail}; "
-                f"this player is eligible there, so the pick would leave a roster "
-                f"the league does not allow"
-            )
 
 
 def check_state(state: DraftState) -> None:
     """Assert the whole state is legal. Used after an edit, where a single changed
-    price can push a team over budget in a way an incremental check would not see."""
+    price can push a team over budget in a way an incremental check would not see.
+
+    THIS IS ALSO WHERE IR IS ENFORCED, because an IR move arrives as an `edit` and every
+    edit lands here after a full replay. Two consequences worth naming:
+
+      * The budget commitment counts `unbought` slots, not `unfilled` ones. A team that
+        spent its whole $200 on seven players and then IRs one has an open active slot and
+        no obligation to fill it -- the money is gone. Reserving another minimum bid
+        against that slot would make an IR move fail with "has spent $200 and still needs
+        1 player", which is both wrong and unfixable, and it would hit every team that
+        used its budget properly.
+      * The active-spot check uses `filled`, so seven active plus two on IR is legal at
+        seven spots. That is the point of IR slots sitting outside `roster_spots`.
+    """
     settings = get_settings()
     for roster in state.teams.values():
         if roster.filled > roster.roster_spots:
             raise DraftError(
-                f"{roster.name} has {roster.filled} players, more than the "
+                f"{roster.name} has {roster.filled} active players, more than the "
                 f"{roster.roster_spots} roster spots available"
             )
-        committed = roster.spent + settings.min_bid * roster.unfilled
+        if roster.ir_used > roster.ir_slots:
+            raise DraftError(
+                f"{roster.name} has {roster.ir_used} players on injured reserve, more "
+                f"than the {roster.ir_slots} IR "
+                f"{'slot' if roster.ir_slots == 1 else 'slots'} available"
+            )
+        committed = roster.spent + settings.min_bid * roster.unbought
         if committed > roster.budget:
             raise DraftError(
                 f"{roster.name} has spent ${roster.spent} and still needs "
-                f"{roster.unfilled} players at the ${settings.min_bid} minimum, "
+                f"{roster.unbought} players at the ${settings.min_bid} minimum, "
                 f"which exceeds the ${roster.budget} budget"
             )
         for purchase in roster.purchases:
@@ -289,26 +348,32 @@ class Draft:
     def state(self) -> DraftState:
         return derive(self._log.purchases(), version=self._log.version)
 
-    def record(self, person_id: int, team: str, price: int,
-               *, positions_of: PositionsOf | None = None) -> DraftState:
-        validate_purchase(self.state(), person_id, team, price,
-                          positions_of=positions_of)
+    def record(self, person_id: int, team: str, price: int) -> DraftState:
+        validate_purchase(self.state(), person_id, team, price)
         self._log.record(person_id, team, price)
         return self.state()
 
     def edit(self, event_id: int, *, person_id: int | None = None,
-             team: str | None = None, price: int | None = None) -> DraftState:
+             team: str | None = None, price: int | None = None,
+             ir: bool | None = None) -> DraftState:
         """Amend any past purchase, then check the WHOLE resulting state.
 
         An edit is not an incremental change -- raising a price three picks back can
         break a budget that was fine at the time and fine now only by accident. So the
         candidate state is derived and checked in full before the event is kept.
+
+        MOVING A PLAYER TO OR FROM IR COMES THROUGH HERE, as `ir=True` / `ir=False`, and
+        gets that same full check: the IR-slot cap, and both teams' budgets if the edit
+        also moved the player. There is no separate IR operation because there is no
+        separate rule to apply -- see `events.DraftEvent` on why `ir` is a field.
         """
         candidate = self._candidate_events(
-            event_id, person_id=person_id, team=team, price=price
+            event_id, person_id=person_id, team=team, price=price, ir=ir
         )
         check_state(derive(replay(candidate)))
-        self._log.edit(event_id, person_id=person_id, team=team, price=price)
+        self._log.edit(
+            event_id, person_id=person_id, team=team, price=price, ir=ir
+        )
         return self.state()
 
     def rename_team(self, old: str, new: str) -> DraftState:
@@ -380,8 +445,7 @@ class Draft:
         self._log.undo()
         return self.state()
 
-    def preview(self, person_id: int, team: str, price: int,
-                *, positions_of: PositionsOf | None = None) -> DraftState:
+    def preview(self, person_id: int, team: str, price: int) -> DraftState:
         """What-if: the state as it WOULD be, without touching the log (section 9.3).
 
         Because every downstream consumer reads a DraftState, overlaying one here makes
@@ -389,8 +453,7 @@ class Draft:
         no preview-specific code path anywhere else.
         """
         current = self.state()
-        validate_purchase(current, person_id, team, price,
-                          positions_of=positions_of)
+        validate_purchase(current, person_id, team, price)
         overlaid = (*current.purchases, Purchase(
             event_id=self._log.next_event_id(),
             person_id=person_id, team=team, price=price,

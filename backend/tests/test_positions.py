@@ -62,18 +62,25 @@ def test_uncovered_reports_what_is_actually_missing():
     assert sorted(state.uncovered) == ["C", "PF"]
 
 
-def test_centre_cap_counts_eligibility_not_assignment():
-    """Section 10: the cap stands in for "don't hoard bigs who can't play anywhere
-    else", so a PF/C counts against it even though they need not play centre."""
-    state = coverage([("C",), ("C",), ("PF", "C"), ("PG",)])
-    assert state.centers == 3
-    assert state.center_cap == 3
-    assert not state.over_center_cap
+def test_hoarding_centres_is_no_longer_a_verdict():
+    """The `C: 3` maximum was retired with the draft; `legal` now means "minimums met".
 
-    over = coverage([("C",), ("C",), ("PF", "C"), ("C",)])
-    assert over.centers == 4
-    assert over.over_center_cap
-    assert not over.legal
+    Four centres used to come back illegal here, on an anti-hoarding cap this project
+    invented rather than a league rule. It was strictly stricter than legality, and the
+    roster below proves it: all five minimums are matched, so the league would field it.
+    What is still reported is the real gap -- four interchangeable centres cannot cover
+    the guard slots -- and nothing about the count.
+    """
+    four_centres = coverage([("C",), ("C",), ("PF", "C"), ("C",)])
+    assert not four_centres.legal          # because PG/SG/SF are uncovered
+    assert sorted(four_centres.uncovered) == ["PG", "SF", "SG"]
+
+    # The roster the retired cap refused and the league always allowed.
+    legal = coverage([
+        ("C",), ("C",), ("PF", "C"), ("PF", "C"), ("PG",), ("SG",), ("SF",),
+    ])
+    assert legal.legal and legal.satisfied
+    assert legal.uncovered == ()
 
 
 def test_position_minimums_are_read_from_settings_at_call_time():
@@ -127,20 +134,25 @@ def test_guidance_forces_the_issue_when_slots_run_out():
     assert not guidance.accepts(("PG",))
 
 
-def test_guidance_excludes_centres_at_the_cap():
-    roster = [("C",), ("C",), ("C",)]
-    guidance = slot_guidance(roster, remaining_slots=6)
-    assert guidance.exclude == ("C",)
-    assert not guidance.accepts(("C",))
-    assert not guidance.accepts(("PF", "C"))
+def test_guidance_no_longer_pushes_centres_away():
+    """The exclusion half of the heuristic went with the maximums.
+
+    It used to refuse a centre once three were held, which needed a tie-break against
+    `require` for the case where the only uncovered slot WAS centre -- the two halves
+    contradicted each other there and `accepts` rejected every candidate, imputing nobody
+    at all. With nothing to exclude, that contradiction is gone by construction.
+    """
+    guidance = slot_guidance([("C",), ("C",), ("C",)], remaining_slots=6)
+    assert guidance.require == ()
+    assert guidance.accepts(("C",))
+    assert guidance.accepts(("PF", "C"))
     assert guidance.accepts(("PG",))
 
 
-def test_a_forced_centre_outranks_the_centre_cap():
-    """An illegal-by-count roster is recoverable; an uncoverable one is not. If the only
-    uncovered slot is C and the cap is somehow already met, the requirement wins."""
-    update_settings(position_maximums={"C": 1})
-    roster = [("PG",), ("SG",), ("SF",), ("PF", "C")]
-    guidance = slot_guidance(roster, remaining_slots=1)
-    assert "C" in guidance.require
+def test_guidance_still_requires_a_centre_when_only_that_slot_is_open():
+    """The `require` half is untouched: it is the position MINIMUMS, which are advice
+    that steers imputation and never a refusal."""
+    guidance = slot_guidance([("PG",), ("SG",), ("SF",), ("PF",)], remaining_slots=1)
+    assert guidance.require == ("C",)
     assert guidance.accepts(("C",))
+    assert not guidance.accepts(("PG",))

@@ -90,8 +90,11 @@ export function LeagueBoardView({ payload }) {
           ) : (
             <>
               <strong>{projection.imputed} of {projection.real + projection.imputed}{' '}
-              roster spots are stand-ins</strong>, not picks. Until the draft finishes
-              this is a forecast of where the league lands, not a table of what exists.
+              roster spots are stand-ins</strong>, not real players. A stand-in fills a
+              slot nobody has been bought for — mid-draft that is a slot still to be
+              auctioned, and after the draft it is a slot somebody's IR move opened, which
+              the model fills from the waiver wire. Either way those rows are a forecast
+              rather than a table of what exists.
             </>
           )}{' '}
           A category cell is the chance of taking that category off an average opponent.

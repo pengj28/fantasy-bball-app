@@ -60,29 +60,24 @@ def _scored(state=None):
 
 
 def _stack_a_roster(client, team: str, count: int | None = None, price: int = 20):
-    """Buy the best LEGALLY ROSTERABLE players for one team, so it is the best roster.
+    """Buy the best available players for one team, so it is the best roster.
 
     Returns the snapshot afterwards. Prices are kept small so the budget rule never
     refuses the purchase -- this is about who is on the roster, not what was paid.
 
     `count` defaults to a full roster, read from settings rather than written down.
 
-    "Best available" is not simply `board[0]`: the top of this pool holds four
-    centre-eligible players and `position_maximums` caps the team at three, so taking
-    the top rows blindly asks for a roster the league does not allow and the API
-    refuses. `blocked_by` is the backend's own verdict on that, which is what makes
-    skipping those rows here a use of the rule rather than a second copy of it.
-
-    Every call views the board AS `team`, because `blocked_by` is answered for the team
-    whose board is being read -- the same rule against a different roster gives a
-    different answer, and reading "Me"'s board while stacking "Team 2" would report no
-    blocked rows at all.
+    "BEST AVAILABLE" IS NOW SIMPLY `board[0]`. It used to need a filter: the top of this
+    pool holds four centre-eligible players, `position_maximums` capped the team at three,
+    and taking the top rows blindly asked for a roster the API refused -- so this walked
+    past rows the backend had flagged in `blocked_by`. Both the cap and that field are
+    gone, so the top row is always purchasable and the filter would have nothing to read.
     """
     params = {"team": team}
     count = get_settings().roster_spots if count is None else count
     snap = client.get("/api/snapshot", params=params).json()
     for _ in range(count):
-        row = next(r for r in snap["board"] if not r["blocked_by"])
+        row = snap["board"][0]
         response = client.post(
             "/api/purchase", params=params,
             json={"person_id": row["person_id"], "team": team, "price": price},

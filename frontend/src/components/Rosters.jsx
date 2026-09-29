@@ -14,6 +14,13 @@ import { useState } from 'react'
 // the WHOLE log and re-checks the resulting state, so raising a price three picks back
 // cannot leave a team over budget; the backend refuses it and the sentence lands on
 // screen. This component does not re-implement a single rule.
+//
+// IR LIVES HERE, AND IT IS THE SAME `edit`. Moving a player to injured reserve posts
+// `{event_id, ir: true}` to the one edit endpoint, so it inherits that full recheck --
+// including the two-slot cap, which the backend refuses with its own sentence. This
+// component partitions the roster on each pick's `ir` flag and renders an empty IR slot
+// per unused one, so "how many do I have left" is something you can see rather than
+// count. It does not know what the cap is; `team.ir_slots` says.
 
 function Money({ value }) {
   return <span className="money">${value}</span>
@@ -54,13 +61,97 @@ export default function Rosters({ snap, busy, onEdit, onDelete, onRename, onUndo
 
   const total = league.teams * league.roster_spots
 
+  // One row. Shared by the active list and the IR list so the two can never drift in
+  // what they let you do -- an IR'd player's price still needs correcting, and he still
+  // needs to be movable to the team that actually owns him.
+  //
+  // CALLED AS A FUNCTION, `{pickRow(pick, team)}`, NOT RENDERED AS `<PickRow />`. A
+  // component declared inside another component is a NEW TYPE on every render, so React
+  // unmounts and remounts its whole subtree each time the parent re-renders -- and this
+  // parent re-renders on every keystroke, because the price input is controlled by
+  // `price` state up here. As an element that would tear down and rebuild the input
+  // mid-edit, losing the cursor. Calling it inlines the JSX with no component boundary,
+  // so the input is the same DOM node from focus to submit.
+  function pickRow(pick, team) {
+    if (editing === pick.event_id) {
+      return (
+        <form className="edit-row" onSubmit={commitEdit}>
+          <span className="grow">{pick.name}</span>
+          <input
+            type="number"
+            value={price}
+            autoFocus
+            onChange={(e) => setPrice(e.target.value)}
+            onBlur={() => setEditing(null)}
+          />
+          <button type="submit">ok</button>
+        </form>
+      )
+    }
+    return (
+      <>
+        <span className="grow">{pick.name}</span>
+        <span className="dim pos">{pick.positions.join('/')}</span>
+        <button
+          className="price-button"
+          disabled={busy}
+          title="Correct the price"
+          onClick={() => startEdit(pick)}
+        >
+          ${pick.price}
+        </button>
+        {/* Moving a pick is the same `edit` the price uses, with `team`
+            instead of `price` -- the backend re-checks both rosters'
+            budgets on the replay, so an unaffordable move is refused. */}
+        <select
+          className="move"
+          value={team.name}
+          disabled={busy}
+          title="Move this pick to another team"
+          onChange={(e) => onEdit({
+            event_id: pick.event_id, team: e.target.value,
+          })}
+        >
+          {league.team_names.map((n) => (
+            <option key={n} value={n}>{n}</option>
+          ))}
+        </select>
+        {/* The IR toggle, and the same `edit` again. Disabled when the IR slots are full
+            rather than letting the backend refuse it: unlike a budget, "you have two IR
+            slots and both are used" is a fact already on screen beside the button, so a
+            click that cannot work is just noise. */}
+        <button
+          className={`ir-button ${pick.ir ? 'on' : ''}`}
+          disabled={busy || (!pick.ir && team.ir_free <= 0)}
+          title={pick.ir
+            ? 'Activate — he counts again from the next matchup'
+            : team.ir_free > 0
+              ? 'Move to IR — he stops contributing to every matchup number'
+              : `Both IR slots are in use`}
+          onClick={() => onEdit({ event_id: pick.event_id, ir: !pick.ir })}
+        >
+          {pick.ir ? 'activate' : 'IR'}
+        </button>
+        <button
+          className="link"
+          disabled={busy}
+          title="Remove this pick"
+          onClick={() => onDelete(pick.event_id)}
+        >
+          ×
+        </button>
+      </>
+    )
+  }
+
   return (
     <section className="rosters">
       <div className="rosters-head">
         <h2>Every roster</h2>
         <span className="dim">
           {draft.picks_made} of {total} picks recorded · click a name to rename, a price
-          to correct it, or move a pick to the team that actually won it
+          to correct it, move a pick to the team that actually won it, or park an injured
+          player on IR
         </span>
         <button className="ghost" disabled={busy || !draft.picks_made} onClick={onUndo}>
           Undo last pick
@@ -68,7 +159,10 @@ export default function Rosters({ snap, busy, onEdit, onDelete, onRename, onUndo
       </div>
 
       <div className="roster-grid">
-        {teams.map((team) => (
+        {teams.map((team) => {
+          const active = team.roster.filter((p) => !p.ir)
+          const injured = team.roster.filter((p) => p.ir)
+          return (
           <div key={team.name} className={`roster-card ${team.is_me ? 'mine' : ''}`}>
             <header>
               {renaming === team.name ? (
@@ -105,70 +199,41 @@ export default function Rosters({ snap, busy, onEdit, onDelete, onRename, onUndo
                   needs {team.uncovered_positions.join(', ')}
                 </span>
               )}
-              {team.over_center_cap && (
-                <span className="gap warn">over the C cap ({team.centers})</span>
-              )}
             </div>
 
             <ul className="roster-picks">
-              {[...team.roster].sort((a, b) => b.price - a.price).map((pick) => (
-                <li key={pick.event_id}>
-                  {editing === pick.event_id ? (
-                    <form className="edit-row" onSubmit={commitEdit}>
-                      <span className="grow">{pick.name}</span>
-                      <input
-                        type="number"
-                        value={price}
-                        autoFocus
-                        onChange={(e) => setPrice(e.target.value)}
-                        onBlur={() => setEditing(null)}
-                      />
-                      <button type="submit">ok</button>
-                    </form>
-                  ) : (
-                    <>
-                      <span className="grow">{pick.name}</span>
-                      <span className="dim pos">{pick.positions.join('/')}</span>
-                      <button
-                        className="price-button"
-                        disabled={busy}
-                        title="Correct the price"
-                        onClick={() => startEdit(pick)}
-                      >
-                        ${pick.price}
-                      </button>
-                      {/* Moving a pick is the same `edit` the price uses, with `team`
-                          instead of `price` -- the backend re-checks both rosters'
-                          budgets on the replay, so an unaffordable move is refused. */}
-                      <select
-                        className="move"
-                        value={team.name}
-                        disabled={busy}
-                        title="Move this pick to another team"
-                        onChange={(e) => onEdit({
-                          event_id: pick.event_id, team: e.target.value,
-                        })}
-                      >
-                        {league.team_names.map((n) => (
-                          <option key={n} value={n}>{n}</option>
-                        ))}
-                      </select>
-                      <button
-                        className="link"
-                        disabled={busy}
-                        title="Remove this pick"
-                        onClick={() => onDelete(pick.event_id)}
-                      >
-                        ×
-                      </button>
-                    </>
-                  )}
-                </li>
+              {[...active].sort((a, b) => b.price - a.price).map((pick) => (
+                <li key={pick.event_id}>{pickRow(pick, team)}</li>
               ))}
-              {team.roster.length === 0 && <li className="dim">No picks yet</li>}
+              {active.length === 0 && <li className="dim">No active players</li>}
             </ul>
+
+            {/* THE IR BLOCK IS ALWAYS SHOWN, empty slots included. A team with nobody
+                hurt still has two slots, and a section that only appears once you have
+                used it is a section you do not know exists. The empty rows also make the
+                open-active-slot arithmetic visible: each body in here is one more
+                stand-in in every matchup number on the League board. */}
+            {league.ir_slots > 0 && (
+              <div className="ir-block">
+                <div className="ir-head">
+                  injured reserve
+                  <span className="dim">{team.ir_used}/{team.ir_slots}</span>
+                </div>
+                <ul className="roster-picks">
+                  {[...injured].sort((a, b) => b.price - a.price).map((pick) => (
+                    <li key={pick.event_id} className="on-ir">
+                      {pickRow(pick, team)}
+                    </li>
+                  ))}
+                  {Array.from({ length: Math.max(0, team.ir_free) }).map((_, i) => (
+                    <li key={`empty-${i}`} className="ir-empty dim">empty</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
-        ))}
+          )
+        })}
       </div>
     </section>
   )

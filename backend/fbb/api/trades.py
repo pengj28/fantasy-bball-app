@@ -36,7 +36,9 @@ leaks into the real board is the failure mode that would be discovered mid-draft
 WHAT A TRADE MOVES, AND WHAT IT DOES NOT. Players move. Money does not: the auction
 budget is spent at the draft, and nothing in this league transfers salary afterwards. So
 each side keeps its own remaining budget, which only matters at all for the imputation
-below.
+below. An INJURY moves with its player and stays an injury -- a body on IR is worth nothing
+to either side this week, so trading one changes no lineup and the analysis says so by
+leaving him out of both.
 
 UNEVEN TRADES ARE ANALYSED, NOT REFUSED. Three-for-two is a real proposal and the tool
 should answer it:
@@ -141,8 +143,18 @@ def traded_projection(
         (trade.team_b, set(trade.b_sends), trade.a_sends),
     ):
         roster = state.team(name)
-        kept = [p.person_id for p in roster.purchases if p.person_id not in sends]
-        after = kept + list(receives)
+        # INJURY TRAVELS WITH THE PLAYER. A body on IR contributes nothing on either side
+        # of a trade, so he is left out of both rosters' contributing sets: sending one
+        # away costs the sender nothing it was getting, and receiving one buys the
+        # acquirer nothing it can play this week. Only ACTIVE bodies move the projection,
+        # which is also why an active slot vacated by a trade is counted below and one
+        # vacated by an IR'd player leaving is not -- it was already open.
+        kept = [p.person_id for p in roster.active if p.person_id not in sends]
+        incoming = [
+            pid for pid in receives
+            if not (state.owners[pid].ir if pid in state.owners else False)
+        ]
+        after = kept + incoming
         real = tuple(index_by_id[pid] for pid in after if pid in index_by_id)
         changed[name] = (
             real,
@@ -262,8 +274,14 @@ def _warnings(state: DraftState, trade: Trade) -> list[str]:
         (trade.team_a, trade.a_sends, trade.b_sends),
         (trade.team_b, trade.b_sends, trade.a_sends),
     ):
-        before = len(state.team(name).purchases)
-        after = before - len(sends) + len(receives)
+        # Active bodies on both counts: the limit this warns about is the active-spot
+        # limit, and an IR'd player on either side of the trade never occupied one.
+        before = len(state.team(name).active)
+        after = before - sum(
+            1 for pid in sends if not state.owners[pid].ir
+        ) + sum(
+            1 for pid in receives if not state.owners[pid].ir
+        )
         if after == before:
             continue
 
