@@ -1,0 +1,346 @@
+# ESPN integration: auto-registering in-season transactions
+
+**Status: plan only. Nothing in this document is built.** Written 2026-09-29, against
+`54b36b0`. Every claim about current behaviour was read out of the code and is cited by
+file and line; every claim about what a change would do is marked as a prediction until
+Phase 0 measures it.
+
+The goal: trades, waiver claims, free-agent adds, drops and IR moves made in the real ESPN
+league show up in this tool without being retyped.
+
+---
+
+## 0. The rule this has to live under
+
+`docs/PLAN.md` §564 records ESPN auto-ingest as *deliberately* unbuilt, because spec §9.5
+calls it "an optional accelerator" and forbids it becoming a dependency. That rule was
+written for draft night, when a failed network call at the wrong second costs a pick.
+
+**The rule survives, and it is now cheap to honour.** The draft is concluded
+(`draft_locked`, `54b36b0`) and the tool is a season model. There is no single night that
+must not break. So: the sync is additive, it writes only ordinary log events, and when
+ESPN is down, the cookie has expired, or a name will not resolve, the tool works exactly
+as it does today and manual entry is untouched. Nothing in the read path may acquire an
+ESPN dependency.
+
+## 1. Why this is mostly free
+
+`backend/fbb/league/events.py` is an append-only log and **it is the only source of truth
+in the system** — rosters, budgets, the board and every valuation are derived by replay.
+So "sync from ESPN" reduces to "append the right events", and it inherits undo, the audit
+trail, crash recovery and export/import without a line of new machinery.
+
+This is the same argument the IR commit (`d0be548`) made for making `ir` a *field* on an
+edit rather than an event kind of its own. The correct instinct for everything below is:
+**find the existing operation this transaction already is, rather than inventing one.**
+
+## 2. Decision: reconcile rosters, do not parse the transaction feed
+
+ESPN exposes both. `League.recent_activity()` reads the `kona_league_communication` topic
+feed; `League.transactions()` reads `mTransactions2`; `league.teams[].roster` gives current
+rosters outright.
+
+**Diff the rosters.** Reasons, in order of weight:
+
+1. **Idempotent and self-healing.** The diff is a function of current ESPN state against
+   current replayed state. Run it twice, nothing happens the second time. Miss two days,
+   it catches up. A feed reader that drops one message is permanently wrong and has no way
+   to know it.
+2. **No message-type archaeology.** The feed is numeric `msg_type` ids (178/179/180/239/
+   181/244/188) and English strings. Roster membership is a set of player ids.
+3. **It is the question we actually ask.** Nothing downstream cares *how* a player arrived
+   — `derive` folds purchases. The feed's extra information (ordering, bid amounts) is
+   information this league does not use: there is no FAAB.
+
+Pull the feed only if a later phase wants transaction timestamps for the history panel.
+That is a nice-to-have and is out of scope here.
+
+## 3. Decision: the transaction vocabulary
+
+This is the heart of the plan. The log's kinds are `record` / `edit` / `delete`, and
+`delete` means *"this purchase never happened"* — a typo correction, not a roster
+departure. In-season transactions have to be mapped onto that vocabulary deliberately.
+
+| ESPN transaction | Log operation | New code needed |
+|---|---|---|
+| Trade (N players) | one `edit` per player, `team=` | none |
+| Move to / from IR | one `edit`, `ir=` | none |
+| Add **paired with** a drop | one `edit`, `person_id=` | none |
+| Unpaired drop | `delete` | none, but see §3.3 |
+| Unpaired add | `record` at **$0** | §3.2 |
+
+### 3.1 A paired add/drop is one edit, and this is the good news
+
+At 7 roster spots with no bench, almost every in-season move is a swap: the roster is full,
+so ESPN makes you drop to add. That is **one `edit` changing `person_id`** — "this roster
+slot now holds a different player, at the same price."
+
+Traced through `Draft.edit` → `check_state` (`state.py:290`), a `person_id` swap:
+
+- leaves `filled`, `ir_used`, `spent` and every price untouched, so all four checks pass
+  unchanged;
+- hits the duplicate-owner guard (`state.py:335`), which correctly refuses adding a player
+  another team owns.
+
+**Zero new code, and it preserves `spent`.** That is also the honest reading: your $200 is
+sunk and the slot cost what it cost, which is precisely the argument `d0be548` made for IR
+refunding nothing.
+
+### 3.2 An unpaired add is $0, and `draft_locked` becomes the mode switch
+
+An unpaired add is real and the waiver page already models it: you IR someone, that opens
+an active slot, you sign a free agent into it.
+
+**Today this is impossible, and not because of the sync.** Try it by hand:
+
+- `validate_purchase` (`state.py:258`) checks the lock first and refuses any `record`;
+- unlock it and a fully-spent team still fails — `budget_remaining` is 0, and IRing a
+  player does not raise `unbought` (`d0be548`, deliberately), so `max_bid` is
+  `0 - min_bid * max(0, 0-1)` = **0**, and a $1 signing is refused.
+
+Per `d0be548` that is 18 of your 20 teams. This is an existing hole that the sync merely
+walks into first.
+
+**The fix: a free-agent pickup costs $0, and the $1 floor is an auction rule.** The league's
+physical fact is that in-season acquisitions are free; `min_bid` is a rule *of the auction*,
+and `state.py`'s own docstring says what it enforces are "physical facts of the real
+league". Note `PurchaseBody.price` is already `Field(ge=0)` (`app.py:67`) — zero was always
+representable at the boundary; only the two floors reject it.
+
+`draft_locked` stops being just a brake and becomes the mode switch:
+
+- **unlocked (auction):** price must be ≥ `min_bid`. A $0 record is a typo, refused.
+- **locked (season):** price must be exactly 0. A priced record is an auction entry
+  arriving after the auction, refused with the existing "marked concluded" sentence.
+
+One rule replaces two. **The arithmetic already works** — a $0 add into an IR-opened slot on
+a $200-spent team: `purchases` 7→8 so `unbought` = `max(0, 7-8)` = 0; `spent` stays 200;
+`committed` = 200 + 0 ≤ 200 ✓; `filled` = 7 ≤ 7 ✓; `ir_used` = 1 ≤ 2 ✓; and in
+`validate_purchase`, `is_full` is false (an IR move opened the slot) and `price 0 > max_bid
+0` is false. It passes both gates with two one-line relaxations.
+
+**The floors move differently, and getting this wrong sets a trap.**
+
+- `validate_purchase` gates *new* entries and is where the mode rule goes.
+- `check_state`'s per-purchase floor (`state.py:327`) must accept 0 **unconditionally**.
+  Making it mode-dependent means unlocking the draft to fix one price instantly makes every
+  $0 pickup illegal and every subsequent edit fail. A $0 purchase already on the books is
+  legal history whatever the mode is.
+
+### 3.3 An unpaired drop refunds money it should not, and the harm is in the imputation
+
+A `delete` lowers `spent` and raises `unbought` and `unfilled`. The refund is fictional —
+dropping a $30 player does not give you $30.
+
+While locked the lie is mostly inert: it loosens `check_state`'s commitment check (never
+tightens it) and `max_bid` gates only $0 adds, which do not care. But it is **not** inert
+in one place. `_objective_impute_slots` (`imputation.py:668-678`) derives each open slot's
+ceiling from `budget_remaining`, floored at `min_bid`. A phantom $30 refund makes the model
+impute a *better* stand-in for that slot than reality allows, because in-season you cannot
+spend $30 — you can only take the best free agent.
+
+**Fix, and it is more correct than what exists: when `draft_locked`, every open slot's
+ceiling is `min_bid`.** In-season there is no auction, so every vacancy is filled off the
+wire. `d0be548` already reached this conclusion for IR-opened slots ("the ceiling now floors
+at `min_bid`, which is the waiver wire") — this generalises it from the case that forced it
+to the season it belongs to.
+
+The remaining cost is cosmetic: `budget_remaining` and `max_bid` become meaningless
+post-draft. Phase 4 relabels the column as auction cost and hides max-bid in season mode.
+No model change.
+
+## 4. Decision: identity, and the way this can lie to you
+
+The repo keys on NBA `person_id`, resolved from a name against nba_api's static list. ESPN
+returns its own `playerId` and its own spelling. Two distinct failures:
+
+**4.1 `IdentityResolver.resolve` mints a synthetic id for anything it cannot match**
+(`identity.py:112-115`). Feed it an unmatched ESPN name and you get a phantom player,
+rostered, contributing nothing, looking like a normal roster entry. The `suggest_alias`
+docstring immediately below warns about exactly this class of silent error ("Caleb Wilson"
+scores 0.85 against "Jalen Wilson").
+
+→ **The sync must never call `resolve`.** It matches against the *pool's existing ids only*
+and reports an unmatched name as a blocking problem, with `suggest_alias` candidates
+offered for a human to accept. Store accepted matches as an `espn_player_id → person_id`
+map so each name is resolved once, by hand, permanently.
+
+**4.2 A player who is not in the pool at all cannot be fixed by better matching.** The pool
+is 428 players parsed from the Hashtag page; a midseason callup or 10-day signing is not in
+it and has no projection. Today such a roster entry renders as `unknown (12345)` with no
+positions (`snapshot.py:110`) and — the part that matters — `imputation.py:567-568` filters
+it out with `if p.person_id in index_by_id`, so **his slot silently gets an imputed
+stand-in instead**. Not a crash, not a blank; a plausible number computed from a player who
+is not on the roster.
+
+→ The diff must classify this as its own outcome — *off-pool acquisition* — name the player,
+and say in one sentence that he will be modelled as a wire-quality stand-in until he
+appears in a projections refresh. Surfaced, not guessed at. This is the same standard the
+waiver page set for its two kinds of zero (`assumed` vs `bench`, `54b36b0`).
+
+## 5. Decision: team mapping is stored, never inferred
+
+The log keys rosters by team-name **string** — which is why `/api/rename` exists as its own
+operation (`state.py:392`, and see its docstring: renaming in settings alone orphans every
+purchase and blanks the screen). ESPN has stable integer team ids and mutable display
+names.
+
+→ Store `espn_team_id → team_name` explicitly. Never match on names: a leaguemate renaming
+their team on ESPN must be a no-op here, and matching on names would instead make it look
+like a twentieth team appeared and a nineteenth vanished.
+
+Where it lives: a new settings field `espn: {league_id, season, team_map: {...}}`.
+Settings' strict unknown-field check means an old `settings.json` without it must still
+load — it is a new optional field, so that is free — and `RETIRED_FIELDS` (`d0be548`) is
+the precedent for removing it later without bricking the config. Credentials do **not** go
+here; `settings.json` is personal state but not secret. `SWID`/`espn_s2` go in `.env`,
+already gitignored.
+
+## 6. Decision: review, then apply. Never auto-write.
+
+The log is the single source of truth for every valuation in the system. An unattended bad
+parse writing to it is the one failure that produces confident wrong numbers with nothing on
+screen to say so — which is the exact failure mode `54b36b0` spent a commit fixing in a
+much more visible place.
+
+So the sync is two endpoints. `GET /api/espn/diff` fetches, diffs, and returns a
+**proposal**: these edits, these adds, these drops, and these blocking problems. Nothing is
+written. `POST /api/espn/apply` takes a proposal and commits it as ordinary log events.
+
+A blocking problem (unresolved name, unmapped team, a trade that would make a roster
+illegal) makes the whole proposal unappliable rather than partially applying it. Partial
+application of a multi-leg trade is a corrupt league state with no single event to undo.
+
+---
+
+## Phases
+
+### Phase 0 — measure the real league, write nothing ⬜
+
+Before any design is committed to code, a throwaway script in the scratchpad answers what
+the league actually returns.
+
+- [ ] Cookies into `.env`; confirm `SWID`/`espn_s2` authenticate a private-league read
+- [ ] Confirm the host/path and season number for 2026-27. Expected
+      `lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/2027/segments/0/leagues/{id}`
+      with `?view=mRoster&view=mTeam` — **ESPN's NBA season number is the ending year, so
+      2026-27 is `2027`. Verify rather than assume; a wrong season returns a valid-looking
+      empty league.**
+- [ ] Dump all 20 rosters. Count how many of the 140 ESPN `playerId`s resolve to a pool
+      `person_id` by normalised name, and **list every one that does not.** This number
+      decides whether Phase 2 is an afternoon or a week.
+- [ ] Record how ESPN represents an IR slot (`lineupSlotId`) and confirm it is distinguishable
+      from an active slot in `mRoster`
+- [ ] Check one known past trade against `recent_activity()` to see whether the feed is worth
+      anything later
+
+**Output: a findings section appended to this document.** No code in `backend/`.
+
+*Do not skip the listing step.* "Most of them matched" is not an answer — §4.1 is about the
+ones that do not, and the count of unmatched names is the single biggest unknown in this
+plan.
+
+### Phase 1 — the read-only client ⬜
+
+- [ ] `backend/fbb/espn/client.py` — league id, season and team map from settings;
+      credentials from `.env`; two GETs; returns `{espn_team_id: [ (espn_player_id, name,
+      on_ir) ]}`. Read-only by construction: no POST, no write path to ESPN, ever.
+- [ ] **Hand-rolled, not `espn-api`.** We need one view of one endpoint. The package pulls
+      `requests` and carries football/hockey/baseball to give us a roster list we can get in
+      ~40 lines. Its `basketball/league.py` is worth reading as the reference for the
+      `x-fantasy-filter` header shape; that is what it is for. requirements.txt documents
+      why each dependency exists and this one would not earn an entry.
+- [ ] A cached fixture of one real response in `backend/tests/fixtures/`, scrubbed of team
+      names and ids, so **every test below is offline.** Same contract as the game-log cache.
+- [ ] Cookie expiry is an ordinary, named error: "ESPN rejected the cookie — refresh
+      `espn_s2` from a logged-in browser." Not a 500.
+
+### Phase 2 — identity and the diff ⬜
+
+- [ ] `espn/identity.py` — `espn_player_id → person_id`, persisted. Matches against pool ids
+      only. **Never calls `IdentityResolver.resolve`** (§4.1), and there is a test that
+      asserts no synthetic id can enter the map.
+- [ ] `espn/diff.py` — ESPN rosters against `DraftState`, producing a typed proposal:
+      `team_moves` (trade legs), `swaps` (paired add/drop), `adds`, `drops`, `ir_changes`,
+      and `problems`.
+- [ ] **Pairing is a heuristic and must be labelled one.** A team that both lost and gained
+      exactly one player is a swap; anything else is separate adds and drops. A swap is
+      strictly better when right (one event, `spent` preserved) and harmless when wrong
+      (a delete plus a $0 add). The UI says which reading it chose.
+- [ ] Tests: a trade both ways; a swap; an unpaired add into an IR-opened slot; an unpaired
+      drop; an IR toggle; an unknown name blocking; an off-pool player classified as §4.2;
+      a leaguemate renaming their ESPN team producing an **empty** diff; running the same
+      diff twice producing an empty second one.
+
+### Phase 3 — the mode switch and apply ⬜
+
+Backend changes to existing code, smallest first:
+
+- [ ] `validate_purchase` — `draft_locked` becomes the mode rule of §3.2. The existing
+      `match="marked concluded"` refusal in `test_waivers.py:203` must keep passing
+      **unchanged**: it records at $1 while locked, which the new rule still refuses.
+- [ ] `check_state` — the per-purchase floor accepts 0 unconditionally (§3.2, the trap)
+- [ ] `_objective_impute_slots` — ceiling is `min_bid` when locked (§3.3)
+- [ ] `POST /api/espn/apply` — applies a proposal through `Draft.record`/`edit`/`delete`, so
+      every league rule is checked by the existing code. Trade legs apply in an order that
+      keeps each intermediate state legal, or the whole proposal is refused.
+- [ ] **Before the first apply, `GET /api/export`.** The apply path writes to the one file
+      everything derives from. An export button already exists; the plan is to use it.
+
+### Phase 4 — the frontend ⬜
+
+- [ ] A sixth tab in `App.jsx`'s `TABS`, showing the pending diff with per-line accept and
+      one Apply, plus the blocking problems and an alias-accept control
+- [ ] Poll `/api/espn/diff` on an interval measured in minutes, not seconds. `/api/snapshot`
+      is memoized on draft content (`snapshot.py:48`) so the re-render after an apply is
+      already cheap; the ESPN fetch is the expensive half and is the one to rate-limit.
+- [ ] **No WebSockets and no realtime layer.** `app.py`'s module docstring and `api.js`'s
+      header both state the architecture — submit, re-derive, re-render. A poll is a second
+      writer on the same path, not a new one.
+- [ ] Season mode relabels money: "auction cost", no max-bid (§3.3)
+- [ ] `fold.test.mjs`-style unit tests for the diff rendering
+
+---
+
+## Deliberately not in scope
+
+- **Writing to ESPN.** Proposing a claim or accepting a trade from here. The client has no
+  POST path at all, which is a design property rather than an unfinished feature.
+- **Box scores, live scoring, matchup results.** The tool models the rest of the season from
+  projections; actual weekly results are a different product.
+- **FAAB.** This league has none. If it ever does, the bid amount is in the feed (§2) and $0
+  in §3.2 becomes the bid.
+- **Auto-apply.** §6, and it is the decision most likely to look like unnecessary caution
+  until the first time a name resolves wrong.
+
+## Open questions for the operator
+
+1. **Is a paired add/drop really one slot changing hands, or two events?** §3.1 recommends
+   one edit, preserving `spent`. The alternative — delete plus a $0 add — makes the roster's
+   money drift downward over a season until a seventh-place team reads as having spent $90.
+   *Recommendation: one edit.*
+2. **Should an unpaired drop leave the money spent or refund it?** §3.3 takes the refund and
+   fixes the one place it does harm. The alternative is a third roster state (paid, not
+   owned, not contributing), which needs a new field, breaks the `owners` map — a dropped
+   player must become buyable — and buys a number nothing enforces. *Recommendation: refund
+   it, fix the imputation ceiling, relabel the column.*
+3. **Does `draft_locked` get to be a mode switch?** §3.2 gives it a second meaning. It is
+   the one change here that alters existing behaviour rather than adding to it.
+   *Recommendation: yes — it already means "the auction is over", and "$0 only" is what that
+   implies about prices.*
+
+## Verification
+
+The bar the last three commits set, and the one this should meet:
+
+- Offline tests throughout, on a scrubbed fixture. No test touches the network,
+  `backend/data/settings.json` or the real draft log (`conftest.py` redirects both).
+- **Driven end to end against a COPY of the live 20x7 league**, never `backend/data/`, as
+  `d0be548` and `54b36b0` both did.
+- The two ways this can lie without looking wrong, each pinned by a test:
+  1. An off-pool acquisition must be **reported**, not silently imputed (§4.2).
+  2. Running the same diff twice must produce an empty second proposal. A sync that is not
+     idempotent double-applies a trade, and a doubled trade leg looks like a plausible
+     roster.
+- One measured number: the same league's `vs_field` for an unchanged team, before and after
+  a no-op sync, equal to 1e-12. A sync that changes nothing must change nothing.
