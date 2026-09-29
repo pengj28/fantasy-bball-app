@@ -44,6 +44,7 @@ from . import snapshot as snapshot_module
 from .matchups import league_board_payload
 from .snapshot import snapshot
 from .trades import Trade, trade_payload
+from .waivers import waiver_payload
 
 app = FastAPI(title="Fantasy Basketball Auction Engine", version="0.5.0")
 
@@ -192,6 +193,24 @@ def read_matchups(team: str | None = None) -> dict:
     board = static_board()
     return _guard(lambda: league_board_payload(
         board, project_rosters(board, _draft().state()), team=team
+    ))
+
+
+@app.get("/api/waivers")
+def read_waivers(team: str | None = None, limit: int | None = None) -> dict:
+    """Every undrafted player, scored as what he would add to ONE roster.
+
+    Its own endpoint for the same reason `/api/matchups` is: this is a post-draft tool on
+    its own tab, and folding it into the snapshot would put work nobody needs during an
+    auction on the critical path of the one request that has to work on the night.
+
+    NOT GATED ON `draft_locked`. The lock changes what the UI leads with, not what the
+    backend will answer -- "who is left and what would they do for me" is a legitimate
+    question mid-draft too, and refusing it would make the tab break rather than inform.
+    """
+    board = static_board()
+    return _guard(lambda: waiver_payload(
+        board, _draft().state(), team=team, limit=limit
     ))
 
 

@@ -180,6 +180,21 @@ class LeagueSettings:
     #: Which team in `team_names` is the operator's own seat.
     my_team: str = "Me"
 
+    #: The auction is over. A LATCH THE OPERATOR SETS, never something inferred.
+    #:
+    #: `DraftState.is_complete` looks like it should answer this and must not be used
+    #: for it: it means "no open active slots", which goes FALSE again the moment anyone
+    #: is put on IR. A draft does not un-conclude because somebody got hurt. It is also
+    #: true mid-draft for a league whose last pick happens to have landed, and false for
+    #: a real draft that ended with a team a man short.
+    #:
+    #: What it changes is small and deliberate: `validate_purchase` refuses new
+    #: purchases, so the entry bar cannot record a phantom pick while you are doing
+    #: season bookkeeping. It is a toggle rather than a one-way door because the reason
+    #: to unlock it -- a lot recorded against the wrong team, a price misheard -- is
+    #: exactly the reason the Rosters tab exists.
+    draft_locked: bool = False
+
     # -- derived -----------------------------------------------------------------
 
     @property
@@ -288,6 +303,7 @@ class LeagueSettings:
             "position_minimums": dict(self.position_minimums),
             "team_names": list(self.team_names),
             "my_team": self.my_team,
+            "draft_locked": self.draft_locked,
         }
 
     @classmethod

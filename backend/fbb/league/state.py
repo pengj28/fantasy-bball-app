@@ -241,7 +241,12 @@ def validate_purchase(
     team: str,
     price: int,
 ) -> None:
-    """The hard constraints of section 9.1: ownership, budget, and an open active spot.
+    """The hard constraints of section 9.1: the lock, ownership, budget, an open spot.
+
+    THE LOCK IS FIRST, and it only guards RECORDING A NEW PURCHASE. Editing, moving,
+    deleting and IRing an existing pick all go through `check_state` instead and stay
+    available while locked -- the whole point of concluding a draft is to stop adding to
+    it, not to stop fixing it.
 
     NO POSITION RULE RUNS HERE. It used to take a `positions_of` resolver so it could
     enforce `position_maximums`, and both are gone -- see this module's docstring. Position
@@ -250,6 +255,11 @@ def validate_purchase(
     """
     settings = get_settings()
 
+    if settings.draft_locked:
+        raise DraftError(
+            "the draft is marked concluded, so no more purchases can be recorded; "
+            "reopen it from the Draft tab if a pick still needs correcting"
+        )
     if team not in state.teams:
         raise DraftError(
             f"unknown team {team!r}; known teams: {sorted(state.teams)}"

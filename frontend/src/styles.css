@@ -114,6 +114,35 @@ header {
   border-bottom: 1px solid #453a66;
 }
 
+/* A refused mutation, on any tab that is not the draft. EntryBar shows its own copy in
+   place on the draft tab; everywhere else the sentence had nowhere to land at all, which
+   made a refused edit look like a dead button. Full width and at the top, because by the
+   time you are on Rosters the thing you clicked may be scrolled far away. */
+.error-banner {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 16px;
+  background: #3a1f1f;
+  border-bottom: 1px solid #6d3230;
+  color: #ffc9c4;
+}
+.error-banner .link { color: #ffc9c4; opacity: 0.75; }
+
+/* The draft latch, lit when it is on. It is a state you want visible from any tab, not
+   a button you have to press to find out about. */
+.ghost.locked {
+  background: #2f2a1c;
+  border-color: var(--money);
+  color: var(--money);
+}
+
+/* The entry bar, closed. Deliberately the same footprint as the live one so concluding
+   the draft does not reflow the whole left column. */
+.locked-entry {
+  display: flex; flex-direction: column; gap: 4px;
+  font-size: 0.78rem;
+}
+.locked-entry .dim { line-height: 1.45; }
+
 /* -- layout ------------------------------------------------------------- */
 
 .layout {
@@ -642,3 +671,83 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
 }
 .board td.name .nba-team,
 .board td.name .chips { flex: none; }
+
+
+/* -- waiver wire ---------------------------------------------------------- */
+
+.waivers-head {
+  display: flex; align-items: baseline; gap: 0.75rem;
+  margin-bottom: 0.3rem;
+}
+.waivers-head h2 { margin: 0; font-size: 1rem; }
+.waivers-head .dim { flex: 1; font-size: 0.78rem; }
+.waiver-search {
+  width: 11rem;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 7px;
+  font: inherit;
+  font-size: 0.76rem;
+}
+
+.waiver-sorts {
+  display: flex; align-items: center; gap: 6px;
+  margin: 8px 0 4px;
+  font-size: 0.72rem;
+}
+.waiver-sorts button {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 1px 7px;
+  font: inherit;
+  font-size: 0.72rem;
+  color: var(--dim);
+  cursor: pointer;
+}
+.waiver-sorts button.on { color: var(--text); background: #232838; }
+
+/* The table scrolls on its own rather than the page, so the header row and the filter
+   stay put while you read down a long free-agent list. */
+.waiver-scroll { overflow: auto; max-height: calc(100vh - 320px); }
+
+.waiver-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+.waiver-table thead th {
+  position: sticky; top: 0; z-index: 1;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding: 4px 6px;
+  font-weight: 600;
+  color: var(--dim);
+  text-align: left;
+  white-space: nowrap;
+}
+.waiver-table th.num, .waiver-table td.num { text-align: right; }
+.waiver-table tbody td {
+  padding: 2px 6px;
+  border-bottom: 1px solid #1d212b;
+  white-space: nowrap;
+}
+.waiver-table td.name { display: flex; align-items: baseline; gap: 0.35rem; }
+.waiver-table td.name .player-name {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 11rem;
+}
+.waiver-table td.pos, .waiver-table td.name .pos { font-size: 0.68rem; }
+/* The headline column, and the only one given extra weight. Everything else on the row
+   is context for it. */
+.waiver-table td.big-delta { font-weight: 600; }
+.waiver-table tbody tr.helps td.big-delta { color: var(--good); }
+.waiver-table tbody tr:hover td { background: #1b1f29; }
+.waiver-table .note-mark {
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--dim);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 0.22rem;
+  opacity: 0.7;
+}

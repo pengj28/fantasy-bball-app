@@ -51,4 +51,6 @@ export const exportLog = () => call('/export')
 // are not on the draft-day path and must not be able to slow down or break the one
 // request that has to work on the night -- see the comment in api/app.py.
 export const getMatchups = () => call('/matchups')
+export const getWaivers = (team) =>
+  call(`/waivers${team ? `?team=${encodeURIComponent(team)}` : ''}`)
 export const analyseTrade = (trade) => post('/trade', trade)

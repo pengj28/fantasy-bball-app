@@ -8,13 +8,15 @@ import Settings from './components/Settings'
 import SidePanel from './components/SidePanel'
 import TeamPanel from './components/TeamPanel'
 import TradeAnalyzer from './components/TradeAnalyzer'
+import Waivers from './components/Waivers'
 
 // One screen, one snapshot, component state only (section 15). Every mutation returns
 // the whole new view, so there is exactly one setState in the app and no cache to keep
 // coherent with the server.
 //
-// FOUR TABS, AND THE DRAFT ONE IS UNCHANGED BY THEM. "League board" and "Trades" are
-// post-draft tools with their own endpoints and their own error state; the draft view
+// FIVE TABS, AND THE DRAFT ONE IS UNCHANGED BY THEM. "Waivers", "League board" and
+// "Trades" are post-draft tools with their own endpoints and their own error state; the
+// draft view
 // renders exactly what it rendered before they existed, and nothing they do can blank
 // it. Switching tabs mid-auction is still the one thing you cannot afford, which is why
 // the roster, budget and coverage that a "My Team" tab would hold stay in this screen's
@@ -29,6 +31,7 @@ import TradeAnalyzer from './components/TradeAnalyzer'
 const TABS = [
   ['draft', 'Draft'],
   ['rosters', 'Rosters'],
+  ['waivers', 'Waivers'],
   ['board', 'League board'],
   ['trade', 'Trades'],
 ]
@@ -143,12 +146,46 @@ export default function App() {
         </nav>
 
         <div className="header-actions">
+          {/* The latch, not an inference. It only stops NEW purchases -- every edit,
+              move, delete and IR toggle stays available, because the reason to reopen a
+              concluded draft is exactly the reason the Rosters tab exists. */}
+          <button
+            className={`ghost ${league.draft_locked ? 'locked' : ''}`}
+            disabled={busy}
+            title={league.draft_locked
+              ? 'The draft is concluded: the entry bar is closed and no new purchase '
+                + 'can be recorded. Corrections still work. Click to reopen it.'
+              : 'Mark the draft concluded: closes the entry bar so a stray keystroke '
+                + 'cannot record a phantom pick while you do season bookkeeping.'}
+            onClick={() => run(() => api.saveSettings({
+              draft_locked: !league.draft_locked,
+            }))}
+          >
+            {league.draft_locked ? '🔒 Draft concluded' : 'Conclude draft'}
+          </button>
           <button className="ghost" disabled={busy} onClick={() => run(api.undo)}>
             Undo <kbd>⌘Z</kbd>
           </button>
           <button className="ghost" onClick={() => setShowSettings(true)}>Settings</button>
         </div>
       </header>
+
+      {/* THE ERROR HAD NOWHERE TO LAND OUTSIDE THE DRAFT TAB, and that is how an IR
+          click could look like it did nothing at all: the backend refused it, `run` put
+          the sentence in `error`, and the only three places that rendered `error` were
+          the loading screen, EntryBar and the Settings modal -- none of which is on
+          screen while you are on Rosters. Every refused edit, move, delete and IR toggle
+          was silently swallowed.
+
+          EntryBar still shows its own copy on the draft tab, where it belongs beside the
+          thing you are typing into, so this banner stays off that one to avoid printing
+          the same sentence twice. */}
+      {error && tab !== 'draft' && (
+        <div className="error-banner">
+          {error}
+          <button className="link" onClick={() => setError('')}>dismiss</button>
+        </div>
+      )}
 
       {previewOf && (
         <div className="preview-banner">
@@ -170,6 +207,7 @@ export default function App() {
             onPreview={onPreview}
             error={error}
             busy={busy}
+            locked={league.draft_locked}
           />
           <TeamPanel
             me={me}
@@ -229,6 +267,9 @@ export default function App() {
         />
       )}
 
+      {tab === 'waivers' && (
+        <Waivers version={snap.draft.version} team={me.name} locked={league.draft_locked} />
+      )}
       {tab === 'board' && <LeagueBoard version={snap.draft.version} />}
       {tab === 'trade' && <TradeAnalyzer snap={snap} />}
 

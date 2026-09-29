@@ -419,6 +419,56 @@ comes back refused with the backend's own sentence — moving a player onto a fu
 "Team 2 has 8 active players, more than the 7 roster spots available", and that is what
 lands on screen. A third player into two IR slots is refused the same way.
 
+## Conclude the draft
+
+A **Conclude draft** button in the header latches the auction shut. It closes the entry
+bar so a stray keystroke cannot record a phantom pick while you are doing season
+bookkeeping, and `validate_purchase` refuses a purchase behind it with its own sentence.
+Everything else stays live on purpose: **corrections, moves, deletes, trades and IR toggles
+all still work**, because the reason to reopen a concluded draft — a lot recorded against
+the wrong team — is the same reason the Rosters tab exists. It is a toggle, not a one-way
+door.
+
+It is a **latch the operator sets, never something inferred.** `DraftState.is_complete`
+looks like it should answer "is the draft over" and must not be wired to it: it means "no
+open active slots", which goes false again the moment anyone is put on IR — and a draft
+does not un-conclude because somebody got hurt.
+
+## Waiver wire — every free agent, priced in win probability
+
+A tab listing every undrafted player, scored as **what he would add to your team
+specifically**. The draft board answers "what should I pay"; once the auction is over
+there is no price, so this page drops the dollar columns entirely and reports the only
+currency left.
+
+- **Win %** — the change in the fraction of weeks you win, averaged over the other teams.
+  The headline number.
+- **Obj** — the same change under top-team weighting. This is the quantity the engine
+  actually maximises, so trust it when the two disagree; they disagree exactly when a
+  player helps you farm the weak teams.
+- **One column per category** — the change in your chance of taking that category off an
+  average opponent. This is the real "fit": a single number cannot say *why* a pickup
+  helps, and "who patches my blocks without wrecking my assists" is the actual decision.
+
+**The counterfactual is a player, not an empty slot**, and it is why these numbers are
+small rather than flattering. Your roster is projected full, so a pickup means he joins
+and your weakest man drops out — his value is what he adds *over the player he displaces*.
+If an IR move has opened a slot, the comparison is against the best free agent that slot
+would otherwise have got, which is the genuinely decision-relevant number. Measuring
+against nothing would make every pickup look like a windfall; that is landmine 2 from
+`imputation.py` wearing a different hat.
+
+**Most of the wire is hidden by default, and the footer says how much.** At the live
+20 × 7, 262 of 290 free agents score *exactly* zero: they cannot displace the weakest man
+in a seven-man lineup, and a player who does not crack the lineup adds nothing to a weekly
+total. That is a real answer rather than a missing one, but it is also 262 rows of `0.0`
+between you and the eight that matter, so they fold away with a count and a "show them".
+
+Two kinds of zero are marked rather than left to be guessed at. **`assumed`** means the
+projection already expects you to sign him — he is the stand-in filling your open slot, so
+signing him changes nothing about the projected lineup. **`bench`** means he would not
+crack your lineup at all. They render identically as zero and mean opposite things.
+
 ## After the draft
 
 Two tabs that are no use during the auction and the point of the tool afterwards.
@@ -596,12 +646,13 @@ backend/fbb/
                              additive-lambda opponent bids, the WTP curve, highlighting
   league/           built    event-sourced draft log, roster derivation, matching
   api/              built    one snapshot endpoint, mutations, strengths panel,
-                             league board + trade analyser (display only, never
-                             imported by pricing/ or model/)
+                             league board + trade analyser + waiver wire (display
+                             only, never imported by pricing/ or model/)
   sim/              built    price-taking bots, the auction loop, paired-seed harness,
                              parametric scorer + independent resample scorer
-frontend/           built    Vite + React: draft helper, settings, league board
-                             and trade analyser; "My Team" folded into the sidebar
+frontend/           built    Vite + React: draft helper, settings, rosters + IR,
+                             waiver wire, league board and trade analyser;
+                             "My Team" folded into the sidebar
 backend/scripts/    built    check_import.py, check_board.py, check_bids.py,
                              check_punt_menu.py, fetch_game_logs.py,
                              build_pf_rates.py, run_harness.py

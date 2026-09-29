@@ -1,0 +1,277 @@
+"""The Waiver Wire, and the draft-concluded latch that gives it a reason to exist.
+
+Two tests carry this module and they are the two ways this page lies without looking
+wrong.
+
+`test_the_base_matches_the_league_boards_own_number` is the important one. This is a
+display module computing a win probability by a DIFFERENT route from the one the League
+board uses -- its own Phi grid over its own candidate stack -- and two plausible-looking
+percentages are indistinguishable on screen. Pinning the unchanged base against
+`league_board`'s `vs_field` to floating point means the tab either agrees with the League
+board about how good your team is right now or the suite goes red. It is the same
+discipline `test_matchups.py` applies to `objective_for`.
+
+`test_a_pickup_that_cannot_crack_the_lineup_is_exactly_zero` pins the claim the whole
+page's default filter rests on. At the live shape most free agents score exactly 0, and
+"exactly" has to be exact: a 5.6e-17 would make the filter's own predicate flaky and put
+a row that adds nothing above one that does.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.fbb.api import snapshot as snapshot_module
+from backend.fbb.api.app import app
+from backend.fbb.api.matchups import league_board
+from backend.fbb.api.waivers import waiver_payload
+from backend.fbb.league.events import get_draft_log
+from backend.fbb.league.state import Draft, DraftError
+from backend.fbb.model.imputation import project_rosters
+from backend.fbb.pricing.board import static_board
+from backend.fbb.settings import get_settings, reset_settings, update_settings
+
+
+@pytest.fixture(autouse=True)
+def clean_state():
+    reset_settings()
+    get_draft_log().clear()
+    snapshot_module.invalidate()
+    yield
+    get_draft_log().clear()
+    reset_settings()
+    snapshot_module.invalidate()
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+@pytest.fixture
+def board():
+    return static_board()
+
+
+def _state():
+    return Draft(get_draft_log()).state()
+
+
+def _fill(team: str, count: int, price: int = 20, skip: int = 0) -> None:
+    """Buy `count` real players for one team, cheaply, from the top of the pool."""
+    draft = Draft(get_draft_log())
+    rows = static_board().rows()
+    taken = set(_state().drafted_ids)
+    bought = 0
+    for row in rows[skip:]:
+        if bought == count:
+            break
+        if row["person_id"] in taken:
+            continue
+        draft.record(row["person_id"], team, price)
+        bought += 1
+
+
+# -- the checkpoint ------------------------------------------------------------
+
+def test_the_base_matches_the_league_boards_own_number(board):
+    """Two routes to "how good is my team right now" must agree to floating point.
+
+    The League board averages a row of its all-pairs grid; this page averages the row-0
+    slice of its own candidate stack. They are different code paths over the same model
+    and nothing but a test stops them drifting.
+    """
+    _fill("Me", get_settings().roster_spots)
+    state = _state()
+    projection = project_rosters(board, state)
+
+    payload = waiver_payload(board, state, team="Me", projection=projection)
+    scored = league_board(board, projection)
+    mine = scored.teams.index("Me")
+
+    assert payload["base"]["win"] == pytest.approx(
+        float(scored.vs_field[mine]), abs=1e-12
+    )
+    assert payload["base"]["objective"] == pytest.approx(
+        float(scored.top_weighted[mine]), abs=1e-12
+    )
+
+
+def test_a_pickup_that_cannot_crack_the_lineup_is_exactly_zero(board):
+    """Exactly, not approximately -- the page's default filter rests on it.
+
+    Row 0 travels the identical code path as every candidate for this reason; computing
+    the base separately accumulates in a different order and lands on 5.6e-17 instead of
+    0. `marginal.py` documents the same trap.
+    """
+    _fill("Me", get_settings().roster_spots)
+    payload = waiver_payload(board, _state(), team="Me")
+
+    benched = [r for r in payload["rows"] if r["value_note"] == "no_lineup_gain"]
+    assert benched, "expected some free agents below the weakest starter"
+    for row in benched:
+        assert row["win_delta"] == 0.0
+        assert row["objective_delta"] == 0.0
+        assert all(v == 0.0 for v in row["categories"])
+
+
+# -- what the page claims ------------------------------------------------------
+
+def test_the_deltas_are_measured_against_the_displaced_player(board):
+    """A pickup is worth what he adds OVER somebody, which is why he can be negative.
+
+    If this page measured against an empty slot every free agent would score positive,
+    which is landmine 2 from `imputation.py` wearing a different hat.
+
+    MID-POOL ON PURPOSE. `_fill` takes from the top by default, and a roster of the seven
+    best players in the league genuinely cannot be improved from the wire -- every delta
+    comes back 0 or negative and the test would fail on a correct answer. Skipping sixty
+    leaves real talent unowned, which is the state a waiver page is actually read in.
+    """
+    _fill("Me", get_settings().roster_spots, skip=60)
+    payload = waiver_payload(board, _state(), team="Me")
+    deltas = [r["win_delta"] for r in payload["rows"]]
+
+    assert max(deltas) > 0, "nobody on the wire improves a roster of mid-pool players"
+    assert min(deltas) < 0, "every free agent scored non-negative -- measured against 0?"
+
+
+def test_an_ir_move_opens_a_slot_and_the_page_says_what_it_compares_against(board):
+    """IRing somebody leaves an open slot, and the stand-in filling it is the baseline.
+
+    The stand-in himself therefore reads `already_there`: the projection already assumed
+    you pick him up, so signing him changes nothing. That zero means "already counted",
+    not "worthless", and the two must stay distinguishable.
+    """
+    _fill("Me", get_settings().roster_spots)
+    draft = Draft(get_draft_log())
+    victim = max(draft.state().team("Me").purchases, key=lambda p: p.price)
+    state = draft.edit(victim.event_id, ir=True)
+
+    payload = waiver_payload(board, state, team="Me")
+    assert payload["base"]["imputed"] == 1
+
+    assumed = [r for r in payload["rows"] if r["value_note"] == "already_there"]
+    assert len(assumed) == 1, "exactly the stand-in should be flagged as assumed"
+    assert assumed[0]["win_delta"] == 0.0
+
+
+def test_an_ir_player_is_not_offered_on_the_waiver_wire(board):
+    """He is still owned. Being unavailable to his own team is the point of IR."""
+    _fill("Me", get_settings().roster_spots)
+    draft = Draft(get_draft_log())
+    victim = draft.state().team("Me").purchases[0]
+    state = draft.edit(victim.event_id, ir=True)
+
+    payload = waiver_payload(board, state, team="Me")
+    assert victim.person_id not in {r["person_id"] for r in payload["rows"]}
+
+
+def test_the_wire_is_answered_for_the_team_that_asks(board):
+    """The same free agent is worth different amounts to two different rosters, which is
+    the entire reason this page takes a team at all."""
+    _fill("Me", get_settings().roster_spots)
+    _fill("Team 2", get_settings().roster_spots, skip=40)
+
+    mine = waiver_payload(board, _state(), team="Me")["rows"]
+    theirs = waiver_payload(board, _state(), team="Team 2")["rows"]
+    by_id = {r["person_id"]: r["win_delta"] for r in theirs}
+
+    assert any(
+        r["win_delta"] != by_id[r["person_id"]] for r in mine if r["person_id"] in by_id
+    ), "two different rosters valued every free agent identically"
+
+
+# -- the latch -----------------------------------------------------------------
+
+def test_a_concluded_draft_refuses_a_purchase_and_still_allows_a_correction():
+    """The lock stops ADDING to a draft, never fixing one.
+
+    That split is the whole design: the reason to reopen a concluded draft -- a lot
+    recorded against the wrong team -- is the same reason the Rosters tab exists, so
+    edits, moves, deletes and IR toggles all stay live while locked.
+    """
+    _fill("Me", 2)
+    draft = Draft(get_draft_log())
+    pick = draft.state().team("Me").purchases[0]
+    spare = next(
+        row["person_id"] for row in static_board().rows()
+        if row["person_id"] not in draft.state().drafted_ids
+    )
+
+    update_settings(draft_locked=True)
+    with pytest.raises(DraftError, match="marked concluded"):
+        draft.record(spare, "Me", 1)
+
+    # ... but every correction path is untouched.
+    assert draft.edit(pick.event_id, price=7).team("Me").spent == 27
+    assert draft.edit(pick.event_id, ir=True).team("Me").ir_used == 1
+    assert draft.edit(pick.event_id, team="Team 2").team("Team 2").filled == 0
+    assert draft.delete(pick.event_id).team("Team 2").ir_used == 0
+
+    update_settings(draft_locked=False)
+    draft.record(spare, "Me", 1)
+
+
+def test_the_latch_is_not_inferred_from_a_full_roster():
+    """`DraftState.is_complete` is the wrong question and must not be wired to this.
+
+    It means "no open active slots", which goes FALSE again the moment anyone is put on
+    IR -- and a draft does not un-conclude because somebody got hurt.
+    """
+    _fill("Me", get_settings().roster_spots)
+    draft = Draft(get_draft_log())
+    assert draft.state().team("Me").is_full
+    assert get_settings().draft_locked is False      # full, and still not concluded
+
+    update_settings(draft_locked=True)
+    victim = draft.state().team("Me").purchases[0]
+    state = draft.edit(victim.event_id, ir=True)
+
+    assert not state.team("Me").is_full              # a hole opened...
+    assert get_settings().draft_locked is True       # ...and the latch did not move
+
+
+def test_the_api_exposes_the_latch_and_the_wire(client):
+    assert client.get("/api/snapshot").json()["league"]["draft_locked"] is False
+
+    saved = client.post("/api/settings", json={"draft_locked": True})
+    assert saved.status_code == 200, saved.json()
+    assert saved.json()["league"]["draft_locked"] is True
+
+    wire = client.get("/api/waivers")
+    assert wire.status_code == 200, wire.json()
+    payload = wire.json()
+    assert payload["locked"] is True
+    assert payload["available"] == len(payload["rows"])
+    # Every row carries one delta per SCORED category, not one per total column.
+    assert all(
+        len(row["categories"]) == len(payload["categories"]) for row in payload["rows"]
+    )
+
+    # The purchase route refuses with a sentence the UI prints verbatim.
+    spare = payload["rows"][0]["person_id"]
+    refused = client.post(
+        "/api/purchase", json={"person_id": spare, "team": "Me", "price": 1}
+    )
+    assert refused.status_code == 400
+    assert "marked concluded" in refused.json()["detail"]
+
+
+def test_the_wire_names_an_unknown_team_rather_than_guessing(client, board):
+    with pytest.raises(Exception, match="unknown team"):
+        waiver_payload(board, _state(), team="Nobody")
+
+
+def test_rows_are_json_ready_floats(board):
+    """No numpy escapes the api layer -- a numpy scalar serialises differently depending
+    on which encoder gets to it, and that is not a thing to discover mid-season."""
+    _fill("Me", 3)
+    payload = waiver_payload(board, _state(), team="Me", limit=5)
+    for row in payload["rows"]:
+        assert type(row["win_delta"]) is float
+        assert type(row["objective_delta"]) is float
+        assert all(type(v) is float for v in row["categories"])
+        assert type(row["displaces"]) is bool
+    assert not isinstance(payload["base"]["win"], np.generic)

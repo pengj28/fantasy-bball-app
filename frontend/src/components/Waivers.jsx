@@ -1,0 +1,219 @@
+import { useEffect, useMemo, useState } from 'react'
+import * as api from '../api'
+import { heat, pct, signedPct, tone } from '../format'
+
+// The Waiver Wire tab: every undrafted player, priced in win probability.
+//
+// Fetches on its OWN, into its OWN state, and never calls App's `run` -- the same rule
+// LeagueBoard follows and for the same reason: a failure here must not be able to blank
+// the draft screen.
+//
+// THE DEFAULT FILTER IS THE WHOLE DESIGN. At the live 20x7, 262 of 290 free agents have a
+// win delta of exactly zero, because they cannot displace the weakest man in a seven-man
+// lineup and a player who does not crack the lineup adds nothing to a weekly total. That
+// is the truth rather than a bug, and it is also 262 rows of `0.000` between the reader
+// and the eight rows that matter. So the rows that cannot help are folded away by default
+// and counted in the footer, which says what was hidden and why.
+//
+// NO DOLLAR COLUMNS. Market price, walk-away and surplus are auction quantities and the
+// auction is over; a free agent costs a roster spot, not money. Carrying those columns
+// here would invite reading a $34 market price as a reason to prefer one pickup, which is
+// a fact about a draft that already happened.
+
+// `heat` is built for PROBABILITIES, where 0.5 is neutral and 1.0 is full tint. These
+// cells hold DELTAS, and a big one is about 0.24, so mapping them onto that scale
+// directly would paint the whole table a barely-visible wash. This gain puts a delta of
+// 0.25 at full tint, which is the largest single-category swing a real free agent
+// produces on a seven-man roster.
+const CATEGORY_GAIN = 2
+
+const SORTS = {
+  win: (a, b) => b.win_delta - a.win_delta,
+  objective: (a, b) => b.objective_delta - a.objective_delta,
+  rank: (a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9),
+}
+
+export default function Waivers({ version, team, locked }) {
+  const [payload, setPayload] = useState(null)
+  const [error, setError] = useState('')
+
+  // Keyed on the draft version AND the team, so an IR move or a correction re-fetches
+  // -- which matters here more than on any other tab, since opening a roster slot
+  // changes every number on the page.
+  useEffect(() => {
+    let live = true
+    setPayload(null)
+    api.getWaivers(team)
+      .then((next) => { if (live) { setPayload(next); setError('') } })
+      .catch((e) => { if (live) setError(e.message) })
+    return () => { live = false }
+  }, [version, team])
+
+  if (error) return <div className="tab-body"><div className="error">{error}</div></div>
+  if (!payload) return <div className="tab-body dim">Scoring every free agent…</div>
+  return <div className="tab-body"><WaiverView payload={payload} locked={locked} /></div>
+}
+
+export function WaiverView({ payload, locked }) {
+  const { rows, categories, base, team, available } = payload
+  const [sort, setSort] = useState('win')
+  const [showAll, setShowAll] = useState(false)
+  const [query, setQuery] = useState('')
+
+  const { visible, hidden } = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const searched = q
+      ? rows.filter((r) => r.name.toLowerCase().includes(q))
+      : rows
+    // "Would not crack my lineup" is the fold, not "delta is zero": a player can be
+    // displacing somebody and still come out at a rounded zero, and that is a different
+    // statement worth leaving on screen.
+    const useful = searched.filter((r) => r.value_note !== 'no_lineup_gain')
+    const shown = showAll || q ? searched : useful
+    return {
+      visible: [...shown].sort(SORTS[sort]),
+      hidden: searched.length - useful.length,
+    }
+  }, [rows, sort, showAll, query])
+
+  return (
+    <section className="panel waivers">
+      <div className="waivers-head">
+        <h2>Waiver wire</h2>
+        <span className="dim">
+          {available} undrafted · scored as what they would add to <strong>{team}</strong>
+        </span>
+        <input
+          className="waiver-search"
+          value={query}
+          placeholder="Filter by name"
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+
+      <p className="note">
+        <strong>Every number is a change to your own win probability</strong>, measured
+        against the player he would displace — your weakest starter, or the stand-in
+        filling a slot an IR move opened. Not against an empty slot: that would make
+        every pickup look like a windfall.{' '}
+        {base.imputed > 0 ? (
+          <>
+            You have <strong>{base.imputed} open{' '}
+            {base.imputed === 1 ? 'slot' : 'slots'}</strong>, so the comparison is against
+            the best free agent that slot would otherwise get — which is why the winner
+            below reads smaller than “how good is he”.
+          </>
+        ) : (
+          <>Your roster is full, so a pickup means dropping somebody.</>
+        )}{' '}
+        Base: <strong>{pct(base.win, 1)}</strong> of weeks won.
+        {!locked && (
+          <> The draft is not marked concluded yet — these are still live auction
+          players.</>
+        )}
+      </p>
+
+      <div className="waiver-sorts">
+        <span className="dim">Sort</span>
+        <button className={sort === 'win' ? 'on' : ''} onClick={() => setSort('win')}>
+          Win %
+        </button>
+        <button
+          className={sort === 'objective' ? 'on' : ''}
+          onClick={() => setSort('objective')}
+        >
+          Objective
+        </button>
+        <button className={sort === 'rank' ? 'on' : ''} onClick={() => setSort('rank')}>
+          Pool rank
+        </button>
+      </div>
+
+      <div className="waiver-scroll">
+        <table className="waiver-table">
+          <thead>
+            <tr>
+              <th className="num" title="Rank in the whole pool by baseline value — how
+good he is in the abstract, regardless of your roster">#</th>
+              <th>Player</th>
+              <th className="num" title="Projected games played">GP</th>
+              <th className="num" title="Change in the fraction of weeks you win, averaged
+over the other teams. This is the headline number.">Win %</th>
+              <th className="num" title="The same change under top-team weighting — the
+quantity the engine actually maximises. Trust this one when the two disagree.">Obj</th>
+              {categories.map((c) => (
+                <th key={c.category} className="num" title={
+                  `Change in your chance of taking ${c.label} off an average opponent`
+                  + (c.lower_is_better ? ' (lower is better, sign already flipped)' : '')
+                }>
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((row) => (
+              <tr key={row.person_id} className={row.win_delta > 0 ? 'helps' : ''}>
+                <td className="num dim">{row.rank}</td>
+                <td className="name">
+                  <span className="player-name" title={row.name}>{row.name}</span>
+                  <span className="dim pos">{row.positions.join('/')}</span>
+                  {row.team && <span className="nba-team">{row.team}</span>}
+                  {row.value_note === 'already_there' && (
+                    <span className="note-mark" title="The projection already assumes you
+pick this player up — he is the stand-in filling your open slot, so signing him changes
+nothing about the projected lineup. A zero here means “already counted”, not “worthless”.">
+                      assumed
+                    </span>
+                  )}
+                  {row.value_note === 'no_lineup_gain' && (
+                    <span className="note-mark" title="He would not crack your lineup, so
+he adds nothing to a weekly total at any price.">bench</span>
+                  )}
+                </td>
+                <td className="num dim">{row.gp}</td>
+                <td className={`num big-delta ${tone(row.win_delta)}`}>
+                  {signedPct(row.win_delta, 1)}
+                </td>
+                <td className={`num ${tone(row.objective_delta)}`}>
+                  {signedPct(row.objective_delta, 1)}
+                </td>
+                {row.categories.map((value, i) => (
+                  <td
+                    key={categories[i].category}
+                    className="num heat"
+                    style={{ background: heat(0.5 + value * CATEGORY_GAIN) }}
+                  >
+                    {signedPct(value, 1)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {visible.length === 0 && (
+              <tr><td colSpan={5 + categories.length} className="dim">
+                Nobody matches.
+              </td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <p className="note">
+        {hidden > 0 && !showAll ? (
+          <>
+            <strong>{hidden} free {hidden === 1 ? 'agent is' : 'agents are'} hidden.</strong>{' '}
+            They cannot displace anyone in your lineup, so they add exactly nothing to a
+            weekly total — a real answer rather than a missing one.{' '}
+            <button className="link" onClick={() => setShowAll(true)}>show them</button>
+          </>
+        ) : hidden > 0 ? (
+          <button className="link" onClick={() => setShowAll(false)}>
+            hide the {hidden} who cannot crack the lineup
+          </button>
+        ) : (
+          <>Every free agent shown would displace somebody in your lineup.</>
+        )}
+      </p>
+    </section>
+  )
+}

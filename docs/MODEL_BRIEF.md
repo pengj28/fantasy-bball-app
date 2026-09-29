@@ -2345,6 +2345,39 @@ drops the seat from rank 18 to 20; IRing Jimmy Butler III ($2) **gains** +0.1459
 to rank 8, because the best free agent is projected better than Butler is. That second number
 is a real signal rather than an artefact, and it is the kind of thing the tab is now for.
 
+**20.27 — The waiver wire is the league board's row zero, asked one player at a time.**
+Post-draft the board's dollar columns are dead -- there is no auction, the budget is spent,
+and a free agent costs a roster spot rather than money -- so the Waiver tab drops them and
+reports the only currency left: the change in YOUR win probability from signing each
+undrafted player.
+
+It is the `marginal.py` computation with a different reduction. `marginal_values` collapses
+its Phi grid with `@ opponent_weights` and returns the top-weighted objective only; this
+page needs the plain mean as well (what a human means by "win percentage") and the
+per-category means (the real answer to "fit"), so `api/waivers.py` keeps the same
+vectorised core and takes all three off ONE grid. 290 free agents scored in 0.03 s.
+
+TWO THINGS ARE PINNED BECAUSE THEY ARE THE TWO WAYS THIS PAGE LIES WITHOUT LOOKING WRONG.
+The unchanged base is asserted equal to `league_board`'s own `vs_field` for the same team
+to 1e-12 -- two different code paths to "how good is my team right now", and a plausible
+percentage is indistinguishable from a correct one on screen. And a candidate who cannot
+crack the lineup must score EXACTLY zero, not 5.6e-17, because the page's default filter
+rests on that predicate; row 0 travels the identical code path as every candidate for the
+reason `marginal.py` documents.
+
+THE COUNTERFACTUAL IS THE WHOLE DESIGN, and it is landmine 2 restated. A pickup is worth
+what he adds OVER THE PLAYER HE DISPLACES -- your weakest starter, or, if an IR move opened
+a slot, the stand-in that slot would otherwise get. Measured against an empty slot every
+free agent scores positive and the page becomes a ranking of raw talent, which the pool
+rank column already gives for free.
+
+AT THE LIVE SHAPE MOST OF THE WIRE IS EXACTLY ZERO: 262 of 290, because seven contributors
+against a seven-man roster means a free agent either beats your worst starter or
+contributes nothing at all. That is a real answer, and also 262 rows of `0.0` in front of
+the eight that matter, so the UI folds them with a count. Worth noting as a consequence of
+`contributors = roster_spots` rather than a property of this pool: at nine-against-seven
+there was a bench for a marginal pickup to sit on.
+
 ---
 
 ## 21. Invariants a redesign must not break

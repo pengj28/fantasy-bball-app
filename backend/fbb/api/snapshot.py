@@ -158,6 +158,10 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
             "contributors": settings.contributors,
             "my_team": settings.my_team,
             "team_names": list(settings.team_names),
+            # The operator's latch, NOT `draft.complete` -- see `LeagueSettings`. The two
+            # disagree the moment anyone is on IR, and the UI keys the entry bar and the
+            # waiver tab off this one.
+            "draft_locked": settings.draft_locked,
             # THE BOARD'S STAT COLUMNS COME FROM HERE, and that is the point of sending
             # it. Board.jsx used to carry its own hardcoded list, which is how the
             # eleven-category change shipped a table 973px wide inside an 882px pane and
