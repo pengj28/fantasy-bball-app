@@ -571,6 +571,11 @@ mounted last, so it can never shadow an `/api` route. Draft day needs one comman
 deliberately: a dev server that has to be started alongside the backend is one more
 thing that can break at the moment it matters.
 
+After pulling or committing changes, `./reload.sh` rebuilds the frontend and restarts
+that server in the background (log in `out/uvicorn.log`). It restarts the backend too,
+because a new bundle against an old backend silently misses any new payload field. A
+failed build leaves the running server up.
+
 For frontend work, run Vite instead and let it proxy the API:
 
 ```bash
