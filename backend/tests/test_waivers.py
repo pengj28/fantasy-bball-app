@@ -347,6 +347,33 @@ def test_the_wire_reports_open_active_slots_and_the_api_signs_at_zero(client):
     assert spare not in {r["person_id"] for r in client.get("/api/waivers").json()["rows"]}
 
 
+def test_any_team_can_be_scored_and_signed_for_not_just_mine(client):
+    """The page's team picker: the wire is read and written for the selected roster.
+
+    `open_slots` must follow the team asked about -- the Sign button is gated on it, so a
+    payload that always reported MY slots would offer signings on other teams' full
+    rosters, or hide them on open ones.
+    """
+    spots = get_settings().roster_spots
+    _fill("Me", spots)
+    _fill("Team 2", spots, skip=40)
+    update_settings(draft_locked=True)
+    victim = _state().team("Team 2").purchases[0]
+    client.post("/api/edit", json={"event_id": victim.event_id, "ir": True})
+
+    assert client.get("/api/waivers").json()["open_slots"] == 0
+    wire = client.get("/api/waivers", params={"team": "Team 2"}).json()
+    assert wire["team"] == "Team 2" and wire["open_slots"] == 1
+
+    spare = wire["rows"][0]["person_id"]
+    signed = client.post(
+        "/api/purchase", json={"person_id": spare, "team": "Team 2", "price": 0}
+    )
+    assert signed.status_code == 200, signed.json()
+    assert spare in _state().team("Team 2").person_ids
+    assert spare not in _state().team("Me").person_ids
+
+
 def test_the_latch_is_not_inferred_from_a_full_roster():
     """`DraftState.is_complete` is the wrong question and must not be wired to this.
 

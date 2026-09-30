@@ -42,7 +42,13 @@ const SORTS = {
   rank: (a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9),
 }
 
-export default function Waivers({ version, team, locked, busy, onSign }) {
+// ANY TEAM, NOT JUST YOURS. The picker scores the wire for whichever roster is selected
+// and Sign adds to that roster -- the room's bookkeeping, same job the Rosters tab does,
+// for the moment a leaguemate's pickup needs recording. `team` is the selection and
+// `teams` the league; a selection that no longer names a team (a rename) falls back to
+// `me` rather than asking the backend for a team it would refuse.
+export default function Waivers({ version, team, me, teams, onTeam, locked, busy, onSign }) {
+  const current = teams.includes(team) ? team : me
   const [payload, setPayload] = useState(null)
   const [error, setError] = useState('')
 
@@ -52,22 +58,42 @@ export default function Waivers({ version, team, locked, busy, onSign }) {
   useEffect(() => {
     let live = true
     setPayload(null)
-    api.getWaivers(team)
+    api.getWaivers(current)
       .then((next) => { if (live) { setPayload(next); setError('') } })
       .catch((e) => { if (live) setError(e.message) })
     return () => { live = false }
-  }, [version, team])
+  }, [version, current])
+
+  const picker = (
+    <select
+      className="waiver-team"
+      value={current}
+      onChange={(e) => onTeam(e.target.value)}
+      title="Score the wire for this team. Sign adds to this team."
+    >
+      {teams.map((name) => (
+        <option key={name} value={name}>{name}{name === me ? ' (you)' : ''}</option>
+      ))}
+    </select>
+  )
 
   if (error) return <div className="tab-body"><div className="error">{error}</div></div>
   if (!payload) return <div className="tab-body dim">Scoring every free agent…</div>
   return (
     <div className="tab-body">
-      <WaiverView payload={payload} locked={locked} busy={busy} onSign={onSign} />
+      <WaiverView
+        payload={payload}
+        picker={picker}
+        mine={current === me}
+        locked={locked}
+        busy={busy}
+        onSign={onSign && ((person_id) => onSign(person_id, current))}
+      />
     </div>
   )
 }
 
-export function WaiverView({ payload, locked, busy, onSign }) {
+export function WaiverView({ payload, picker, mine = true, locked, busy, onSign }) {
   const { rows, categories, base, team, available, open_slots: openSlots } = payload
   const [sort, setSort] = useState('win')
   const [showAll, setShowAll] = useState(false)
@@ -96,7 +122,8 @@ export function WaiverView({ payload, locked, busy, onSign }) {
       <div className="waivers-head">
         <h2>Waiver wire</h2>
         <span className="dim">
-          {available} undrafted · scored as what they would add to <strong>{team}</strong>
+          {available} undrafted · scored as what they would add to{' '}
+          {picker || <strong>{team}</strong>}
         </span>
         <input
           className="waiver-search"
@@ -107,27 +134,29 @@ export function WaiverView({ payload, locked, busy, onSign }) {
       </div>
 
       <p className="note">
-        <strong>Every number is a change to your own win probability</strong>, measured
-        against the player he would displace — your weakest starter, or the stand-in
+        <strong>Every number is a change to {mine ? 'your own' : `${team}’s`} win
+        probability</strong>, measured against the player he would displace — the weakest
+        starter, or the stand-in
         filling a slot an IR move opened. Not against an empty slot: that would make
         every pickup look like a windfall.{' '}
         {base.imputed > 0 ? (
           <>
-            You have <strong>{base.imputed} open{' '}
+            {mine ? 'You have' : `${team} has`} <strong>{base.imputed} open{' '}
             {base.imputed === 1 ? 'slot' : 'slots'}</strong>, so the comparison is against
             the best free agent that slot would otherwise get — which is why the winner
             below reads smaller than “how good is he”.
           </>
         ) : (
-          <>Your roster is full, so a pickup means dropping somebody.</>
+          <>{mine ? 'Your' : 'Their'} roster is full, so a pickup means dropping
+          somebody.</>
         )}{' '}
         Base: <strong>{pct(base.win, 1)}</strong> of weeks won.
         {!locked ? (
           <> The draft is not marked concluded yet — these are still live auction
           players, bought from the Draft tab. Conclude it to sign free agents here.</>
         ) : canSign ? (
-          <> <strong>Sign</strong> puts a player straight into an open spot. A pickup
-          costs $0; undo with ⌘Z.</>
+          <> <strong>Sign</strong> puts a player straight into an open spot on{' '}
+          <strong>{team}</strong>. A pickup costs $0; undo with ⌘Z.</>
         ) : (
           <> To sign anybody, open an active spot first — IR or drop somebody on the
           Rosters tab.</>
@@ -243,7 +272,8 @@ he adds nothing to a weekly total at any price.">bench</span>
         {hidden > 0 && !showAll ? (
           <>
             <strong>{hidden} free {hidden === 1 ? 'agent is' : 'agents are'} hidden.</strong>{' '}
-            They cannot displace anyone in your lineup, so they add exactly nothing to a
+            They cannot displace anyone in {mine ? 'your' : `${team}’s`} lineup, so they
+            add exactly nothing to a
             weekly total — a real answer rather than a missing one.{' '}
             <button className="link" onClick={() => setShowAll(true)}>show them</button>
           </>
@@ -252,7 +282,8 @@ he adds nothing to a weekly total at any price.">bench</span>
             hide the {hidden} who cannot crack the lineup
           </button>
         ) : (
-          <>Every free agent shown would displace somebody in your lineup.</>
+          <>Every free agent shown would displace somebody in{' '}
+          {mine ? 'your' : `${team}’s`} lineup.</>
         )}
       </p>
     </section>

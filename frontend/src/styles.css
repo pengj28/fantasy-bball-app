@@ -692,6 +692,17 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   font-size: 0.76rem;
 }
 
+.waiver-team {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
 .waiver-sorts {
   display: flex; align-items: center; gap: 6px;
   margin: 8px 0 4px;

@@ -45,6 +45,11 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [previewOf, setPreviewOf] = useState(null)
   const [tab, setTab] = useState('draft')
+  // Which roster the Waivers tab is working on. Held here rather than in the tab so it
+  // survives switching to Rosters and back -- recording several teams' pickups is a
+  // back-and-forth, and re-picking the team every time is how one lands on the wrong
+  // roster. Null means "my team".
+  const [waiverTeam, setWaiverTeam] = useState(null)
 
   // Any call that returns a snapshot funnels through here: one place that sets the
   // view, one place that turns a domain error into a string on screen.
@@ -270,10 +275,13 @@ export default function App() {
       {tab === 'waivers' && (
         <Waivers
           version={snap.draft.version}
-          team={me.name}
+          team={waiverTeam ?? me.name}
+          me={me.name}
+          teams={league.team_names}
+          onTeam={setWaiverTeam}
           locked={league.draft_locked}
           busy={busy}
-          onSign={(person_id) => run(() => api.purchase(person_id, me.name, 0))}
+          onSign={(person_id, team) => run(() => api.purchase(person_id, team, 0))}
         />
       )}
       {tab === 'board' && <LeagueBoard version={snap.draft.version} />}
