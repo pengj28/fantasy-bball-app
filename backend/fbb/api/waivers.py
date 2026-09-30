@@ -41,7 +41,9 @@ all. They render identically and mean opposite things.
 
 DISPLAY ONLY, like `matchups.py`, `strengths.py` and `trades.py`, and enforced the same
 structural way: this module lives in `api/` and nothing in `pricing/` or `model/` may
-import it.
+import it. SIGNING a player from the page writes nothing here: it is an ordinary
+`POST /api/purchase` at $0, which `validate_purchase` accepts only once the draft is
+concluded and only into an open active spot.
 """
 from __future__ import annotations
 
@@ -72,7 +74,7 @@ def waiver_payload(
     """
     settings = get_settings()
     me = team or settings.my_team
-    state.team(me)                       # raises on an unknown team, naming it
+    roster = state.team(me)              # raises on an unknown team, naming it
 
     projection = projection or project_rosters(board, state)
     layout = live_contributions(board)
@@ -116,6 +118,11 @@ def waiver_payload(
     return {
         "team": me,
         "locked": settings.draft_locked,
+        # Open ACTIVE spots, from the roster rather than the projection. It is what gates
+        # the page's Add button, and it must be the same number `validate_purchase` checks
+        # or the button offers a signing the backend then refuses. IR slots do not count:
+        # a free agent cannot be signed straight onto IR.
+        "open_slots": roster.unfilled,
         "available": len(candidates),
         # What the deltas are measured AGAINST, so the page can say so rather than
         # leaving the reader to assume it is zero.
@@ -177,7 +184,16 @@ def _score(board, projection: Projection, team: str, candidates, layout) -> dict
     mu_b, var_b = category_moments(opponent_totals, layout)
 
     candidate_idx = np.asarray(candidates, dtype=int)
-    weakest = min(me.lineup, key=lambda i: (baseline[i], i)) if me.lineup else None
+    # WITH AN OPEN SLOT, THE SIGNING REPLACES THE STAND-IN, not your weakest starter.
+    # Signing somebody into an open spot drops nobody -- he takes the place of the free
+    # agent the projection had already assumed you would get. Taking the min over the
+    # whole lineup instead was wrong whenever a real starter ranked below the stand-in:
+    # it scored "sign him AND drop your worst player AND still get the stand-in", which
+    # is two moves. On the live league it put +6.6% on a signing that actually added
+    # +0.9%. With no open slot, nobody is a stand-in and a pickup means a drop, so the
+    # weakest starter is the right comparison again.
+    pool = me.standins or me.lineup
+    weakest = min(pool, key=lambda i: (baseline[i], i)) if pool else None
     if weakest is None:
         displaces = np.ones(n, dtype=bool)
         delta = layout.values[candidate_idx]

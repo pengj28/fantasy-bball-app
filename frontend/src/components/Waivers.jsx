@@ -19,6 +19,15 @@ import { heat, pct, signedPct, tone } from '../format'
 // auction is over; a free agent costs a roster spot, not money. Carrying those columns
 // here would invite reading a $34 market price as a reason to prefer one pickup, which is
 // a fact about a draft that already happened.
+//
+// SIGNING IS A $0 PURCHASE, and it is the one write this tab makes. It goes through App's
+// `run` rather than this component's own fetch, like every edit on the Rosters tab: the
+// write returns the snapshot, the draft version moves, and the effect below re-scores the
+// wire against the new roster. A refusal lands in App's error banner. The button only
+// appears once the draft is concluded and the team has an open ACTIVE spot, which are the
+// two conditions the backend checks -- offering it anywhere else would just invite a
+// refusal. It takes two clicks, because a table row is an easy place to misclick and the
+// lock exists to stop phantom picks.
 
 // `heat` is built for PROBABILITIES, where 0.5 is neutral and 1.0 is full tint. These
 // cells hold DELTAS, and a big one is about 0.24, so mapping them onto that scale
@@ -33,7 +42,7 @@ const SORTS = {
   rank: (a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9),
 }
 
-export default function Waivers({ version, team, locked }) {
+export default function Waivers({ version, team, locked, busy, onSign }) {
   const [payload, setPayload] = useState(null)
   const [error, setError] = useState('')
 
@@ -51,14 +60,20 @@ export default function Waivers({ version, team, locked }) {
 
   if (error) return <div className="tab-body"><div className="error">{error}</div></div>
   if (!payload) return <div className="tab-body dim">Scoring every free agent…</div>
-  return <div className="tab-body"><WaiverView payload={payload} locked={locked} /></div>
+  return (
+    <div className="tab-body">
+      <WaiverView payload={payload} locked={locked} busy={busy} onSign={onSign} />
+    </div>
+  )
 }
 
-export function WaiverView({ payload, locked }) {
-  const { rows, categories, base, team, available } = payload
+export function WaiverView({ payload, locked, busy, onSign }) {
+  const { rows, categories, base, team, available, open_slots: openSlots } = payload
   const [sort, setSort] = useState('win')
   const [showAll, setShowAll] = useState(false)
   const [query, setQuery] = useState('')
+  const [armed, setArmed] = useState(null)       // person_id awaiting a confirming click
+  const canSign = Boolean(onSign) && locked && openSlots > 0
 
   const { visible, hidden } = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -107,9 +122,15 @@ export function WaiverView({ payload, locked }) {
           <>Your roster is full, so a pickup means dropping somebody.</>
         )}{' '}
         Base: <strong>{pct(base.win, 1)}</strong> of weeks won.
-        {!locked && (
+        {!locked ? (
           <> The draft is not marked concluded yet — these are still live auction
-          players.</>
+          players, bought from the Draft tab. Conclude it to sign free agents here.</>
+        ) : canSign ? (
+          <> <strong>Sign</strong> puts a player straight into an open spot. A pickup
+          costs $0; undo with ⌘Z.</>
+        ) : (
+          <> To sign anybody, open an active spot first — IR or drop somebody on the
+          Rosters tab.</>
         )}
       </p>
 
@@ -133,6 +154,7 @@ export function WaiverView({ payload, locked }) {
         <table className="waiver-table">
           <thead>
             <tr>
+              {canSign && <th />}
               <th className="num" title="Rank in the whole pool by baseline value — how
 good he is in the abstract, regardless of your roster">#</th>
               <th>Player</th>
@@ -154,6 +176,25 @@ quantity the engine actually maximises. Trust this one when the two disagree.">O
           <tbody>
             {visible.map((row) => (
               <tr key={row.person_id} className={row.win_delta > 0 ? 'helps' : ''}>
+                {canSign && (
+                  <td>
+                    <button
+                      className={`sign-button ${armed === row.person_id ? 'armed' : ''}`}
+                      disabled={busy}
+                      title={armed === row.person_id
+                        ? `Click again to add ${row.name} to ${team} for $0`
+                        : `Sign ${row.name} into an open spot`}
+                      onClick={() => {
+                        if (armed !== row.person_id) { setArmed(row.person_id); return }
+                        setArmed(null)
+                        onSign(row.person_id)
+                      }}
+                      onBlur={() => setArmed((a) => (a === row.person_id ? null : a))}
+                    >
+                      {armed === row.person_id ? 'Confirm' : 'Sign'}
+                    </button>
+                  </td>
+                )}
                 <td className="num dim">{row.rank}</td>
                 <td className="name">
                   <span className="player-name" title={row.name}>{row.name}</span>
@@ -190,7 +231,7 @@ he adds nothing to a weekly total at any price.">bench</span>
               </tr>
             ))}
             {visible.length === 0 && (
-              <tr><td colSpan={5 + categories.length} className="dim">
+              <tr><td colSpan={(canSign ? 6 : 5) + categories.length} className="dim">
                 Nobody matches.
               </td></tr>
             )}

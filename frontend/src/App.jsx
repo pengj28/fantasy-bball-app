@@ -268,7 +268,13 @@ export default function App() {
       )}
 
       {tab === 'waivers' && (
-        <Waivers version={snap.draft.version} team={me.name} locked={league.draft_locked} />
+        <Waivers
+          version={snap.draft.version}
+          team={me.name}
+          locked={league.draft_locked}
+          busy={busy}
+          onSign={(person_id) => run(() => api.purchase(person_id, me.name, 0))}
+        />
       )}
       {tab === 'board' && <LeagueBoard version={snap.draft.version} />}
       {tab === 'trade' && <TradeAnalyzer snap={snap} />}

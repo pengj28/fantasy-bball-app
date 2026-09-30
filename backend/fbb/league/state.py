@@ -241,12 +241,24 @@ def validate_purchase(
     team: str,
     price: int,
 ) -> None:
-    """The hard constraints of section 9.1: the lock, ownership, budget, an open spot.
+    """The hard constraints of section 9.1: the price rule, ownership, budget, an open spot.
 
-    THE LOCK IS FIRST, and it only guards RECORDING A NEW PURCHASE. Editing, moving,
-    deleting and IRing an existing pick all go through `check_state` instead and stay
-    available while locked -- the whole point of concluding a draft is to stop adding to
-    it, not to stop fixing it.
+    `draft_locked` IS A MODE SWITCH FOR THE PRICE, and it only guards RECORDING A NEW
+    PURCHASE. Editing, moving, deleting and IRing an existing pick all go through
+    `check_state` instead and stay available while locked -- the whole point of concluding
+    a draft is to stop adding to it, not to stop fixing it.
+
+      * Unlocked, this is the auction: a price must be at least `min_bid`, and $0 is a
+        typo.
+      * Locked, this is the season: the only way onto a roster is off the wire, which in
+        a league with no FAAB is free, so a price must be exactly $0. A priced entry is an
+        auction lot arriving after the auction and is refused.
+
+    The $1 floor is a rule of the AUCTION, not of the league -- this module enforces the
+    league's physical facts, and in-season pickups cost nothing. Everything after the
+    price rule is the same in both modes, and the open-spot check is the one that bites a
+    $0 pickup: a full roster must IR or drop somebody first. `max_bid` never refuses one,
+    because `check_state` keeps it at zero or above.
 
     NO POSITION RULE RUNS HERE. It used to take a `positions_of` resolver so it could
     enforce `position_maximums`, and both are gone -- see this module's docstring. Position
@@ -255,16 +267,17 @@ def validate_purchase(
     """
     settings = get_settings()
 
-    if settings.draft_locked:
+    if settings.draft_locked and price != 0:
         raise DraftError(
-            "the draft is marked concluded, so no more purchases can be recorded; "
-            "reopen it from the Draft tab if a pick still needs correcting"
+            "the draft is marked concluded, so no more auction purchases can be "
+            "recorded; sign free agents from the Waivers tab, or reopen the draft if a "
+            "pick still needs correcting"
         )
     if team not in state.teams:
         raise DraftError(
             f"unknown team {team!r}; known teams: {sorted(state.teams)}"
         )
-    if price < settings.min_bid:
+    if not settings.draft_locked and price < settings.min_bid:
         raise DraftError(
             f"price ${price} is below the ${settings.min_bid} minimum bid"
         )
@@ -323,8 +336,13 @@ def check_state(state: DraftState) -> None:
                 f"{roster.unbought} players at the ${settings.min_bid} minimum, "
                 f"which exceeds the ${roster.budget} budget"
             )
+        # $0 IS LEGAL IN EITHER MODE, deliberately unlike `validate_purchase`. That
+        # function gates NEW entries, so it may depend on the mode; this one re-checks the
+        # whole log after every edit. Make it mode-dependent and reopening the draft to fix
+        # one auction price would make every free-agent pickup already on the books
+        # illegal, and every edit after that would fail. A $0 pickup is history.
         for purchase in roster.purchases:
-            if purchase.price < settings.min_bid:
+            if purchase.price != 0 and purchase.price < settings.min_bid:
                 raise DraftError(
                     f"purchase {purchase.event_id} is ${purchase.price}, below the "
                     f"${settings.min_bid} minimum bid"

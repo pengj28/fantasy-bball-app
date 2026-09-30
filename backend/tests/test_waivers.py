@@ -186,7 +186,10 @@ def test_the_wire_is_answered_for_the_team_that_asks(board):
 # -- the latch -----------------------------------------------------------------
 
 def test_a_concluded_draft_refuses_a_purchase_and_still_allows_a_correction():
-    """The lock stops ADDING to a draft, never fixing one.
+    """The lock stops AUCTION purchases, never corrections.
+
+    (A $0 free-agent signing is the one addition it allows -- see the tests below. This
+    one records at $1, which is an auction price and stays refused.)
 
     That split is the whole design: the reason to reopen a concluded draft -- a lot
     recorded against the wrong team -- is the same reason the Rosters tab exists, so
@@ -212,6 +215,136 @@ def test_a_concluded_draft_refuses_a_purchase_and_still_allows_a_correction():
 
     update_settings(draft_locked=False)
     draft.record(spare, "Me", 1)
+
+
+def _spare() -> int:
+    """The best undrafted player."""
+    taken = _state().drafted_ids
+    return next(
+        row["person_id"] for row in static_board().rows()
+        if row["person_id"] not in taken
+    )
+
+
+def _spent_out_and_injured() -> Draft:
+    """The live shape of 18 of 20 teams: a full roster, every dollar spent, then an IR move.
+
+    This is the case that made a pickup impossible before. `unbought` stays 0 after an IR
+    move, so `max_bid` is exactly $0 and a $1 signing was refused on budget even with the
+    lock off.
+    """
+    spots = get_settings().roster_spots
+    _fill("Me", spots, price=20)
+    draft = Draft(get_draft_log())
+    first = draft.state().team("Me").purchases[0]
+    draft.edit(first.event_id, price=get_settings().budget - 20 * (spots - 1))
+    assert draft.state().team("Me").budget_remaining == 0
+
+    update_settings(draft_locked=True)
+    draft.edit(first.event_id, ir=True)
+    return draft
+
+
+def test_a_free_agent_signs_for_zero_into_a_slot_an_ir_move_opened():
+    draft = _spent_out_and_injured()
+    before = draft.state().team("Me")
+    assert before.max_bid == 0 and before.unfilled == 1
+
+    spare = _spare()
+    after = draft.record(spare, "Me", 0).team("Me")
+
+    assert spare in after.person_ids
+    assert after.is_full
+    assert after.spent == before.spent            # a pickup costs nothing
+    assert after.ir_used == 1                     # the injured man is still owned
+
+    # ... and with the slot filled he cannot come back without somebody leaving first,
+    # which is the real league's rule, not a new one.
+    injured = after.injured[0]
+    with pytest.raises(DraftError, match="more than the"):
+        draft.edit(injured.event_id, ir=False)
+
+
+def test_the_delta_on_the_row_is_what_signing_him_does(board):
+    """With an open slot, a row's win delta must equal the base's actual move on signing.
+
+    The page used to measure every candidate against the weakest STARTER even with a slot
+    open, so it scored "sign him, drop your worst player, still get the stand-in" -- two
+    moves -- while the Sign button makes one. On the live league that read +6.6% for a
+    signing worth +0.9%. Every team is filled so no opponent's stand-in can shift when
+    the pool loses a player; what is left is exactly the one counterfactual.
+
+    The weakest starter is pushed BELOW the stand-in on purpose (the top-of-pool roster
+    has no such player), because that is the only shape in which the old rule was wrong.
+    """
+    spots = get_settings().roster_spots
+    for n, name in enumerate(get_settings().team_names):
+        _fill(name, spots, price=1, skip=0 if name == "Me" else 100 + 10 * n)
+    draft = Draft(get_draft_log())
+    me = draft.state().team("Me")
+    draft.edit(me.purchases[0].event_id, ir=True)
+    # Swap one of my starters for a deep-pool body, far below any stand-in.
+    deep = static_board().rows()[-1]["person_id"]
+    draft.edit(me.purchases[1].event_id, person_id=deep)
+    update_settings(draft_locked=True)
+
+    before = waiver_payload(board, _state(), team="Me")
+    assert before["open_slots"] == 1
+    top = before["rows"][0]
+    draft.record(top["person_id"], "Me", 0)
+    after = waiver_payload(board, _state(), team="Me")
+
+    realized = after["base"]["win"] - before["base"]["win"]
+    assert top["win_delta"] == pytest.approx(realized, abs=1e-9)
+
+
+def test_a_full_roster_cannot_sign_anybody():
+    """"If a non-IR slot is open" -- no open active spot, no pickup, at any price."""
+    _fill("Me", get_settings().roster_spots)
+    update_settings(draft_locked=True)
+    with pytest.raises(DraftError, match="roster spots filled"):
+        Draft(get_draft_log()).record(_spare(), "Me", 0)
+
+
+def test_zero_is_a_typo_during_the_auction():
+    """The mode switch runs both ways: $0 is only a price once the auction is over."""
+    _fill("Me", 2)
+    with pytest.raises(DraftError, match="minimum bid"):
+        Draft(get_draft_log()).record(_spare(), "Me", 0)
+
+
+def test_reopening_the_draft_does_not_outlaw_a_pickup_already_made():
+    """The trap in the ESPN plan, section 3.2, pinned.
+
+    `check_state` re-checks the whole log after every edit. If its price floor followed
+    the mode, reopening the draft to fix one auction price would make every $0 pickup on
+    the books illegal, and that fix -- and every edit after it -- would be refused.
+    """
+    draft = _spent_out_and_injured()
+    draft.record(_spare(), "Me", 0)
+
+    update_settings(draft_locked=False)
+    auction_pick = next(p for p in draft.state().team("Me").purchases if p.price == 20)
+    assert draft.edit(auction_pick.event_id, price=19).team("Me").spent == 199
+
+
+def test_the_wire_reports_open_active_slots_and_the_api_signs_at_zero(client):
+    _fill("Me", get_settings().roster_spots)
+    update_settings(draft_locked=True)
+    assert client.get("/api/waivers").json()["open_slots"] == 0
+
+    victim = _state().team("Me").purchases[0]
+    client.post("/api/edit", json={"event_id": victim.event_id, "ir": True})
+    wire = client.get("/api/waivers").json()
+    assert wire["open_slots"] == 1               # the IR slot itself does not count
+
+    spare = wire["rows"][0]["person_id"]
+    signed = client.post(
+        "/api/purchase", json={"person_id": spare, "team": "Me", "price": 0}
+    )
+    assert signed.status_code == 200, signed.json()
+    assert client.get("/api/waivers").json()["open_slots"] == 0
+    assert spare not in {r["person_id"] for r in client.get("/api/waivers").json()["rows"]}
 
 
 def test_the_latch_is_not_inferred_from_a_full_roster():

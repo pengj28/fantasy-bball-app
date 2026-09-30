@@ -276,10 +276,12 @@ plan.
 
 Backend changes to existing code, smallest first:
 
-- [ ] `validate_purchase` — `draft_locked` becomes the mode rule of §3.2. The existing
-      `match="marked concluded"` refusal in `test_waivers.py:203` must keep passing
+- [x] `validate_purchase` — `draft_locked` becomes the mode rule of §3.2. The existing
+      `match="marked concluded"` refusal in `test_waivers.py` must keep passing
       **unchanged**: it records at $1 while locked, which the new rule still refuses.
-- [ ] `check_state` — the per-purchase floor accepts 0 unconditionally (§3.2, the trap)
+      *Built ahead of the sync, for the Waivers tab's Sign button.*
+- [x] `check_state` — the per-purchase floor accepts 0 unconditionally (§3.2, the trap).
+      Pinned by `test_reopening_the_draft_does_not_outlaw_a_pickup_already_made`.
 - [ ] `_objective_impute_slots` — ceiling is `min_bid` when locked (§3.3)
 - [ ] `POST /api/espn/apply` — applies a proposal through `Draft.record`/`edit`/`delete`, so
       every league rule is checked by the existing code. Trade legs apply in an order that
@@ -327,7 +329,7 @@ Backend changes to existing code, smallest first:
 3. **Does `draft_locked` get to be a mode switch?** §3.2 gives it a second meaning. It is
    the one change here that alters existing behaviour rather than adding to it.
    *Recommendation: yes — it already means "the auction is over", and "$0 only" is what that
-   implies about prices.*
+   implies about prices.* **Decided: yes** — built for the Waivers tab's Sign button.
 
 ## Verification
 

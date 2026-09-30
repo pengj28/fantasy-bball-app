@@ -741,6 +741,22 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
 .waiver-table td.big-delta { font-weight: 600; }
 .waiver-table tbody tr.helps td.big-delta { color: var(--good); }
 .waiver-table tbody tr:hover td { background: #1b1f29; }
+/* Same quiet outline as the IR toggle; it only lights up once armed, so a column of
+   buttons down the left edge does not out-shout the deltas it sits next to. */
+.sign-button {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0 0.3rem;
+  font: inherit;
+  font-size: 0.66rem;
+  letter-spacing: 0.03em;
+  color: var(--dim);
+  cursor: pointer;
+}
+.sign-button:hover:not(:disabled) { color: var(--good); border-color: var(--good); }
+.sign-button.armed { color: #0d1018; background: var(--good); border-color: var(--good); }
+.sign-button:disabled { opacity: 0.3; cursor: not-allowed; }
 .waiver-table .note-mark {
   font-size: 0.62rem;
   letter-spacing: 0.04em;
