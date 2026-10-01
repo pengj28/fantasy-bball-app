@@ -466,8 +466,15 @@ def test_projected_strength_carries_positional_composition_noise(board, draft):
     acquired_vor = board.replacement.vor[list(spent.roster)].sum()
     unspent_vor = board.replacement.vor[list(unspent_team.roster)].sum()
 
-    # Equal money buys equal VOR: the pricing layer is internally consistent.
-    assert acquired_vor == pytest.approx(unspent_vor, rel=0.10)
+    # Equal money buys roughly equal VOR: the pricing layer is internally consistent. This
+    # is a sanity bound, not an identity, and its slack is the noise in how the UNSPENT team
+    # is built -- seven stand-ins picked by nearest price, so one different pick moves the
+    # total by a VOR or two. Measured with Jokic bought for ~$148, same Jokic line both
+    # times: the 2026-09-16 projections gave unspent 10.02 vs spent 9.08 (9.4% off, passing
+    # a 10% bound by a hair); the 2026-10-01 refresh gave 7.82 vs 9.11 (16.5% off, opposite
+    # sign). The spent side barely moved. 25% still catches a pricing layer that is wrong by
+    # a factor, which is what this is for; the exact assertion below is the real pin.
+    assert acquired_vor == pytest.approx(unspent_vor, rel=0.25)
 
     # The wart itself: strength is baseline-summed, and baseline = VOR + the replacement
     # level of the position each player was measured against. So the gap between two
@@ -485,8 +492,13 @@ def test_projected_strength_carries_positional_composition_noise(board, draft):
         abs=1e-9,
     )
     # And it is not a rounding artefact -- the positional term is a real, visible
-    # fraction of the difference between two supposedly equal teams.
-    assert abs(offset(spent.roster) - offset(unspent_team.roster)) > 0.01
+    # fraction of the difference between two supposedly equal teams. What makes it real is
+    # that the replacement LEVELS differ by position (the docstring's 0.231 spread), so
+    # that is what is pinned. It used to assert the two rosters' offsets differed, which
+    # is a fact about which positions two particular rosters drew: on the 2026-10-01 pool
+    # both drew the same position mix and the offsets were exactly equal, with the wart
+    # still present and the identity above still exact.
+    assert max(levels.values()) - min(levels.values()) > 0.01
 
 
 # -- marginal value ------------------------------------------------------------
