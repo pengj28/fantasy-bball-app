@@ -298,6 +298,62 @@ def test_the_delta_on_the_row_is_what_signing_him_does(board):
     assert top["win_delta"] == pytest.approx(realized, abs=1e-9)
 
 
+# -- exclusive stand-ins -------------------------------------------------------
+
+def _full_league_with_two_open_slots() -> Draft:
+    spots = get_settings().roster_spots
+    for n, name in enumerate(get_settings().team_names):
+        _fill(name, spots, price=1, skip=0 if name == "Me" else 100 + 10 * n)
+    draft = Draft(get_draft_log())
+    for name in ("Me", "Team 2"):
+        draft.edit(draft.state().team(name).purchases[0].event_id, ir=True)
+    return draft
+
+
+def test_two_open_slots_never_sign_the_same_free_agent(board):
+    """A free agent can be signed by ONE team, so once the draft is over two open slots
+    cannot both be filled by him.
+
+    Without this every team with an open slot imputed the same best free agent: on the
+    live league 17 of 20 "drop your worst player" experiments imputed one man, which is
+    how dropping a body jumped a team up to 10 places on the League board.
+    """
+    draft = _full_league_with_two_open_slots()
+    update_settings(draft_locked=True)
+    teams = project_rosters(board, draft.state()).teams
+
+    mine, theirs = teams["Me"].standins, teams["Team 2"].standins
+    assert len(mine) == 1 and len(theirs) == 1
+    assert not set(mine) & set(theirs)
+
+    # The same league WITHOUT the rule hands both teams the same man. Asserted, so this
+    # fixture keeps proving the bug it guards against rather than passing vacuously.
+    shared = project_rosters(board, draft.state(), exclusive_standins=False).teams
+    assert shared["Me"].standins == shared["Team 2"].standins
+
+
+def test_stand_ins_are_shared_during_the_auction(board):
+    """Mid-auction a stand-in is a notional future purchase, not a signing, and pricing's
+    checkpoints need every team to see the same pool. Unlocked, nothing changes."""
+    draft = _full_league_with_two_open_slots()
+    default = project_rosters(board, draft.state()).teams
+    shared = project_rosters(board, draft.state(), exclusive_standins=False).teams
+    assert {n: t.standins for n, t in default.items()} == {
+        n: t.standins for n, t in shared.items()
+    }
+
+
+def test_the_neutral_baseline_stays_symmetric_after_the_draft(board):
+    """The neutral state is twenty identical empty teams, and fit delta rests on that
+    symmetry. Locked, an exclusive wire would hand them twenty different rosters, so the
+    neutral projection opts out explicitly."""
+    from backend.fbb.model.marginal import neutral_projection
+
+    update_settings(draft_locked=True)
+    rosters = {t.roster for t in neutral_projection(board).teams.values()}
+    assert len(rosters) == 1
+
+
 def test_a_full_roster_cannot_sign_anybody():
     """"If a non-IR slot is open" -- no open active spot, no pickup, at any price."""
     _fill("Me", get_settings().roster_spots)

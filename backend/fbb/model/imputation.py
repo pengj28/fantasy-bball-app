@@ -519,45 +519,104 @@ def imputation_budget(roster) -> float:
     return 0.0 if get_settings().draft_locked else float(roster.budget_remaining)
 
 
-def project_rosters(board, state: DraftState) -> Projection:
+def project_rosters(
+    board, state: DraftState, *, exclusive_standins: bool | None = None
+) -> Projection:
     """Complete every team in one simultaneous objective-greedy refit.
 
     First build the old price-matched room as a reference. Then optimise every team's
     continuation against that same frozen room. Updating the reference after each team
     would make the result depend on league ordering; iterating to a best-response fixed
     point has no convergence guarantee and would be a different model.
+
+    `exclusive_standins` defaults to "the draft is concluded"; see `complete_teams`.
     """
     pool = available_pool(board, state)
     reference = price_matched_projection(board, state, pool=pool)
+    inputs = {
+        name: (reference.teams[name].real, roster.unfilled, imputation_budget(roster))
+        for name, roster in state.teams.items()
+    }
+    if exclusive_standins is None:
+        exclusive_standins = get_settings().draft_locked
+    return Projection(teams=complete_teams(
+        board, inputs, reference=reference, pool=pool, exclusive=exclusive_standins,
+    ))
+
+
+def complete_teams(
+    board,
+    inputs: Mapping[str, tuple[tuple[int, ...], int, float]],
+    *,
+    reference: Projection,
+    pool: AvailablePool,
+    exclusive: bool,
+) -> dict[str, ProjectedTeam]:
+    """Objective-complete each team in `inputs` (name -> (real, unfilled, budget)).
+
+    EXCLUSIVE STAND-INS, IN WAIVER ORDER, ONCE THE DRAFT IS OVER. In season an open slot
+    is filled from the waiver wire, and a free agent can be signed by ONE team. Drawing
+    every team's stand-in from the same untouched pool let them all sign the same man:
+    measured on the live 20x7 league (2026-10-01), 17 of 20 "drop your worst player"
+    experiments imputed Toumani Camara (80 GP, 33 MPG, unowned), on top of the two IR'd
+    teams already imputing him. Dropping a body jumped teams up to 10 places on the
+    League board, because the open slot was valued at the best free agent for EVERY team
+    at once. Now teams with an open slot claim from the wire in turn, and a claimed player
+    leaves the pool for everyone after.
+
+    The turn order is ESPN's default waiver priority, reverse standings, with the frozen
+    reference strength standing in for standings: the weakest team claims first. It is
+    computed from the reference, not from the completions, so the order does not depend on
+    the very stand-ins it allocates.
+
+    During the auction this is off, deliberately. There a stand-in is a notional future
+    purchase at a budget-appropriate price, the market clears many of them, and pricing's
+    checkpoints (identical empty teams at pick 0, fit delta exactly 0) depend on every team
+    seeing the same pool. The neutral baseline in `marginal.py` passes False explicitly for
+    the same reason. A team with no open slot claims nothing, so it is unaffected either way.
+    """
+    if exclusive:
+        order = sorted(inputs, key=lambda n: (reference.teams[n].strength, n))
+    else:
+        order = list(inputs)
 
     teams: dict[str, ProjectedTeam] = {}
     completed: dict[tuple, ProjectedTeam] = {}
-    for name, roster in state.teams.items():
-        real = reference.teams[name].real
-        unfilled = roster.unfilled
-        budget = imputation_budget(roster)
+    claimed: set[int] = set()
+    for name in order:
+        real, unfilled, budget = inputs[name]
         opponents = reference.opponents_of(name)
+        team_pool = pool
+        if exclusive and claimed and unfilled > 0:
+            kept = [k for k, i in enumerate(pool.indices) if i not in claimed]
+            team_pool = AvailablePool(
+                indices=tuple(pool.indices[k] for k in kept),
+                prices=tuple(pool.prices[k] for k in kept),
+            )
         # Empty teams are identical early in a draft. Keying by the actual reference
         # rows preserves exact semantics while avoiding fifteen repeated greedy solves.
+        # The pool is part of the key once claims can shrink it.
         key = (
             real,
             unfilled,
             float(budget),
             tuple((team.lineup, team.strength) for team in opponents),
+            team_pool.indices if team_pool is not pool else None,
         )
         projected = completed.get(key)
         if projected is None:
-            objective = completion_objective(board, opponents)
             projected = project_team(
                 board,
                 name=name,
                 real=real,
                 unfilled=unfilled,
                 budget_remaining=budget,
-                pool=pool,
-                objective=objective,
+                pool=team_pool,
+                objective=completion_objective(board, opponents),
             )
             completed[key] = projected
+        if exclusive:
+            claimed.update(projected.standins)
         teams[name] = ProjectedTeam(
             name=name,
             real=projected.real,
@@ -565,7 +624,8 @@ def project_rosters(board, state: DraftState) -> Projection:
             lineup=projected.lineup,
             strength=projected.strength,
         )
-    return Projection(teams=teams)
+    # Callers iterate in league order (the board's rows, opponents_of); keep it.
+    return {name: teams[name] for name in inputs}
 
 
 def price_matched_projection(

@@ -246,7 +246,9 @@ def neutral_projection(board) -> Projection:
 
 @lru_cache(maxsize=4)
 def _cached_neutral(board, _settings_version: int) -> Projection:
-    return project_rosters(board, derive(()))
+    # Never exclusive: twenty empty teams claiming the wire in turn would stop being
+    # identical, and the symmetry is the whole point of this state.
+    return project_rosters(board, derive(()), exclusive_standins=False)
 
 
 def neutral_marginals(

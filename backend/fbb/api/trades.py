@@ -68,7 +68,7 @@ from typing import Sequence
 
 from ..league.state import DraftError, DraftState
 from ..model.imputation import (
-    AvailablePool, Projection, available_pool, completion_objective, imputation_budget,
+    AvailablePool, Projection, available_pool, complete_teams, imputation_budget,
     price_matched_projection, project_rosters, project_team,
 )
 from ..settings import get_settings
@@ -126,12 +126,13 @@ def validate_trade(board, state: DraftState, trade: Trade) -> None:
 def traded_projection(
     board, state: DraftState, trade: Trade, *, pool: AvailablePool | None = None
 ) -> Projection:
-    """The projected league AFTER the trade. Only the two teams are re-imputed.
+    """The projected league AFTER the trade. The two sides, plus every team with an open
+    slot, are re-imputed; every other team is reused.
 
-    Re-imputing just the two sides is not an optimisation, it is the correct semantics:
-    imputation is per-team independent (see `imputation.py`), and the undrafted pool is
-    unchanged by a trade -- the players involved stay drafted, they just change hands. So
-    the other fourteen projections are identical by construction, not by approximation.
+    Reusing a full team is not an optimisation, it is the correct semantics: a team with
+    no open slot imputes nobody, and the undrafted pool is unchanged by a trade -- the
+    players involved stay drafted, they just change hands. A team WITH an open slot is
+    different (see the comment below), which is why it is re-fit.
     """
     settings = get_settings()
     index_by_id = board.scored.index_by_id()
@@ -183,31 +184,26 @@ def traded_projection(
         )
 
     # A BYSTANDER WITH AN OPEN SLOT IS NOT UNCHANGED. Its stand-in is chosen to beat its
-    # opponents, and a trade changes two of them. A team with no stand-in has nothing to
-    # choose, so reusing its row is exact; one with a stand-in has to be re-fit against
-    # the hypothetical league, or the Analyzer keeps the stand-in picked for the OLD one.
-    # Found when a new projections file flipped one such pick (a 0.9-strength gap on a
-    # bystander), which the old pool had happened to hide.
-    for name, projected in base.teams.items():
-        if name not in changed and projected.standins:
-            roster = state.team(name)
+    # opponents, and a trade changes two of them -- and once stand-ins are exclusive, the
+    # trade can also reorder who claims which free agent first. A team with no open slot
+    # has nothing to choose, so reusing its row is exact; every team with one is re-fit,
+    # through the SAME `complete_teams` the real board uses, against the hypothetical
+    # league. Found when a new projections file flipped one bystander's pick (a
+    # 0.9-strength gap), which the old pool had happened to hide.
+    for name, roster in state.teams.items():
+        if name not in changed and roster.unfilled > 0:
             changed[name] = (
                 reference.teams[name].real, roster.unfilled, imputation_budget(roster),
             )
 
     hypothetical_reference = Projection(teams=reference_teams)
-    for name, (real, unfilled, budget) in changed.items():
-        teams[name] = project_team(
-            board,
-            name=name,
-            real=real,
-            unfilled=unfilled,
-            budget_remaining=budget,
-            pool=pool,
-            objective=completion_objective(
-                board, hypothetical_reference.opponents_of(name)
-            ),
-        )
+    teams.update(complete_teams(
+        board,
+        {name: changed[name] for name in state.teams if name in changed},
+        reference=hypothetical_reference,
+        pool=pool,
+        exclusive=settings.draft_locked,
+    ))
     return Projection(teams=teams)
 
 
