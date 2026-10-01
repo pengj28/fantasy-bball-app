@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import * as api from '../api'
 
 // THE WHOLE LEAGUE, EDITABLE. Section 9.5 keeps the draft screen to one roster on
 // purpose -- yours -- because mid-auction you cannot afford to go looking. This page is
@@ -21,6 +22,13 @@ import { useState } from 'react'
 // component partitions the roster on each pick's `ir` flag and renders an empty IR slot
 // per unused one, so "how many do I have left" is something you can see rather than
 // count. It does not know what the cap is; `team.ir_slots` says.
+//
+// BOARD VALUE is each team's ACTIVE players priced at the frozen pre-draft board's
+// market price -- what the room's own board said this roster was worth before anyone bid.
+// IR'd players are left out, because a player on IR contributes nothing to any matchup,
+// so counting his price would credit a team for a body it cannot play. It reads the same
+// frozen file as the Pre-draft tab, fetched once, and simply does not show if that file
+// has not been made: it is an addendum, not something this page needs to work.
 
 function Money({ value }) {
   return <span className="money">${value}</span>
@@ -60,6 +68,33 @@ export default function Rosters({ snap, busy, onEdit, onDelete, onRename, onUndo
   }
 
   const total = league.teams * league.roster_spots
+
+  const [prices, setPrices] = useState(null)        // person_id -> pre-draft $
+  useEffect(() => {
+    let live = true
+    api.getPredraft()
+      .then((frozen) => {
+        if (live) setPrices(new Map(frozen.board.map((r) => [r.person_id, r.market_price])))
+      })
+      .catch(() => { /* no frozen board yet: the number is simply not shown */ })
+    return () => { live = false }
+  }, [])
+
+  // A player missing from the frozen board (signed after the freeze, say) is worth $0
+  // here and is counted, so the tooltip can say so rather than the total quietly
+  // undercounting.
+  const boardValue = useMemo(() => {
+    if (!prices) return null
+    const out = {}
+    for (const team of teams) {
+      const active = team.roster.filter((p) => !p.ir)
+      out[team.name] = {
+        value: active.reduce((sum, p) => sum + (prices.get(p.person_id) ?? 0), 0),
+        unpriced: active.filter((p) => !prices.has(p.person_id)).length,
+      }
+    }
+    return out
+  }, [prices, teams])
 
   // One row. Shared by the active list and the IR list so the two can never drift in
   // what they let you do -- an IR'd player's price still needs correcting, and he still
@@ -185,6 +220,18 @@ export default function Rosters({ snap, busy, onEdit, onDelete, onRename, onUndo
                   {team.name}
                   {team.is_me && <span className="mine-tag">you</span>}
                 </button>
+              )}
+              {boardValue && (
+                <span
+                  className="board-value"
+                  title={'Pre-draft board value of the active (non-IR) roster: each '
+                    + 'player at the frozen pre-draft market price.'
+                    + (boardValue[team.name].unpriced
+                      ? ` ${boardValue[team.name].unpriced} not on the frozen board, counted at $0.`
+                      : '')}
+                >
+                  board <Money value={Math.round(boardValue[team.name].value)} />
+                </span>
               )}
               <span className="roster-money">
                 <Money value={team.spent} /> spent · <Money value={team.budget_remaining} /> left

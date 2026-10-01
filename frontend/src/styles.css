@@ -798,12 +798,14 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   opacity: 0.7;
 }
 
-/* Pre-draft tab. Reuses the waiver table; only the click-to-sort headers and the team
-   summary are its own. */
-.predraft thead th.sortable { cursor: pointer; user-select: none; }
-.predraft thead th.sortable:hover { color: var(--text); }
-.predraft thead th.sorted { color: var(--accent); }
-.predraft-teams { margin: 8px 0 10px; width: auto; min-width: 28rem; }
-.predraft-teams tr.clickable { cursor: pointer; }
-/* Less chrome above this table than the waiver page has, so it can use more height. */
-.predraft .waiver-scroll { max-height: calc(100vh - 200px); }
+/* Pre-draft tab: the Draft tab's board, full width, with a one-line note above it. */
+.predraft-layout { padding: 12px 16px; }
+.predraft-note { margin: 0 0 8px; }
+
+/* Rosters: pre-draft board value beside the team name. Accent, not money-yellow, so it
+   does not read as another budget figure. */
+.board-value {
+  font-size: 0.74rem; color: var(--accent); white-space: nowrap;
+  margin-right: auto;   /* sit beside the name; the money stays right-aligned */
+}
+.board-value .money { color: inherit; font-weight: 600; }
