@@ -2,6 +2,10 @@
 *.html
 !frontend/index.html
 backend/data/*.html
+# A browser "Save Page As" drops the page as .htm plus a <title>_files/ asset folder in
+# whatever directory you saved to. `*.html` does not match `.htm`, so a save that lands in
+# the repo root would otherwise show up as committable paid content.
+*Hashtag Basketball*
 
 # Game-log cache for the self-play harness's independent scorer. Public NBA data,
 # derived, and regenerable in one second:
