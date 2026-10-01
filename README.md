@@ -178,6 +178,18 @@ imputed, not shown as empty), and lists changed positions and games-played forec
 Hashtag's GP is the only injury signal the model gets besides your own IR flag. Then run
 the full test suite: several tests build their pool from the live file.
 
+**Keep the auction's own file.** The Pre-draft tab shows the board as it stood when the
+room was bidding, frozen, so a refresh never rewrites it. Its source is archived as
+`backend/data/hashtag_projections_2026-09-16.html` (gitignored like the live page). To
+rebuild the frozen board:
+
+```bash
+.venv/bin/python backend/scripts/freeze_predraft.py
+```
+
+It computes values under the CURRENT league settings, so re-freeze before a settings edit,
+not after.
+
 **MPG is required whenever fouls are scored**, and it is the one column above that is not
 itself a category. It is the input the foul model multiplies its per-minute rate by. It is
 in the default column set, so this is a guard rather than an extra step — and while the

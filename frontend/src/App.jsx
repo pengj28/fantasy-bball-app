@@ -3,6 +3,7 @@ import * as api from './api'
 import Board from './components/Board'
 import EntryBar from './components/EntryBar'
 import LeagueBoard from './components/LeagueBoard'
+import Predraft from './components/Predraft'
 import Rosters from './components/Rosters'
 import Settings from './components/Settings'
 import SidePanel from './components/SidePanel'
@@ -14,8 +15,9 @@ import Waivers from './components/Waivers'
 // the whole new view, so there is exactly one setState in the app and no cache to keep
 // coherent with the server.
 //
-// FIVE TABS, AND THE DRAFT ONE IS UNCHANGED BY THEM. "Waivers", "League board" and
-// "Trades" are post-draft tools with their own endpoints and their own error state; the
+// SIX TABS, AND THE DRAFT ONE IS UNCHANGED BY THEM. "Waivers", "League board", "Trades"
+// and the frozen "Pre-draft" board are post-draft tools with their own endpoints and
+// their own error state; the
 // draft view
 // renders exactly what it rendered before they existed, and nothing they do can blank
 // it. Switching tabs mid-auction is still the one thing you cannot afford, which is why
@@ -34,6 +36,7 @@ const TABS = [
   ['waivers', 'Waivers'],
   ['board', 'League board'],
   ['trade', 'Trades'],
+  ['predraft', 'Pre-draft'],
 ]
 
 export default function App() {
@@ -293,6 +296,8 @@ export default function App() {
           onRestore={(edits) => run(() => api.editMany(edits))}
         />
       )}
+      {/* Frozen: reads a file, keyed on nothing, so it never re-fetches on a draft edit. */}
+      {tab === 'predraft' && <Predraft />}
 
       {showSettings && (
         <Settings

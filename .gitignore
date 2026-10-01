@@ -25,6 +25,10 @@ backend/data/schedule_*.npz
 # that, which is why this note sits here rather than in a commit message.
 #   .venv/bin/python backend/scripts/build_pf_rates.py
 
+# The frozen pre-draft board (backend/scripts/freeze_predraft.py). Derived, but it is the
+# paid Hashtag projections in another format, so it gets the same rule as the page.
+backend/data/predraft_*.json
+
 # Draft state (local, personal)
 backend/data/draft_log.jsonl
 backend/data/overrides.json

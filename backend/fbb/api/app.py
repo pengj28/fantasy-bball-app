@@ -42,6 +42,7 @@ from ..pricing.board import static_board
 from ..settings import get_settings, reset_settings, update_settings
 from . import snapshot as snapshot_module
 from .matchups import league_board_payload
+from .predraft import SnapshotMissing, load_snapshot
 from .snapshot import snapshot
 from .trades import Trade, trade_payload, validate_trade
 from .waivers import waiver_payload
@@ -218,6 +219,19 @@ def read_waivers(team: str | None = None, limit: int | None = None) -> dict:
     return _guard(lambda: waiver_payload(
         board, _draft().state(), team=team, limit=limit
     ))
+
+
+@app.get("/api/predraft")
+def read_predraft() -> dict:
+    """The frozen pre-draft board, read from disk -- never recomputed. See `predraft.py`.
+
+    A missing file is a 404 carrying the command that makes one, so the tab can say how
+    to fix itself rather than show a bare error.
+    """
+    try:
+        return load_snapshot()
+    except SnapshotMissing as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @app.post("/api/trade")

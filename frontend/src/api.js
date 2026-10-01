@@ -58,3 +58,5 @@ export const analyseTrade = (trade) => post('/trade', trade)
 export const executeTrade = (trade) => post('/trade/execute', trade)
 // Several edits checked and written as one -- how a recorded trade is reversed.
 export const editMany = (edits) => post('/edits', { edits })
+// The frozen pre-draft board -- a file on disk, never recomputed. See api/predraft.py.
+export const getPredraft = () => call('/predraft')
