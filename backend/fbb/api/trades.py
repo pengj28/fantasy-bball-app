@@ -182,6 +182,19 @@ def traded_projection(
             pool=pool,
         )
 
+    # A BYSTANDER WITH AN OPEN SLOT IS NOT UNCHANGED. Its stand-in is chosen to beat its
+    # opponents, and a trade changes two of them. A team with no stand-in has nothing to
+    # choose, so reusing its row is exact; one with a stand-in has to be re-fit against
+    # the hypothetical league, or the Analyzer keeps the stand-in picked for the OLD one.
+    # Found when a new projections file flipped one such pick (a 0.9-strength gap on a
+    # bystander), which the old pool had happened to hide.
+    for name, projected in base.teams.items():
+        if name not in changed and projected.standins:
+            roster = state.team(name)
+            changed[name] = (
+                reference.teams[name].real, roster.unfilled, imputation_budget(roster),
+            )
+
     hypothetical_reference = Projection(teams=reference_teams)
     for name, (real, unfilled, budget) in changed.items():
         teams[name] = project_team(
