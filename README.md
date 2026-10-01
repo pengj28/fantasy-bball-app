@@ -166,6 +166,18 @@ per-position depth, per-game vs totals, MPG coverage, PF provenance, and every n
 failed identity resolution, split into genuine rookies (expected) and probable spelling
 variants (need an alias).
 
+**Refreshing mid-season, once rosters exist?** Also run the roster diff before swapping the
+file in -- `check_import.py` says the file is usable, not what it does to your league:
+
+```bash
+.venv/bin/python backend/scripts/check_roster_vs_projections.py NEW_FILE.html
+```
+
+It fails if a rostered player is missing from the new file (his slot would be silently
+imputed, not shown as empty), and lists changed positions and games-played forecasts --
+Hashtag's GP is the only injury signal the model gets besides your own IR flag. Then run
+the full test suite: several tests build their pool from the live file.
+
 **MPG is required whenever fouls are scored**, and it is the one column above that is not
 itself a category. It is the input the foul model multiplies its per-minute rate by. It is
 in the default column set, so this is a guard rather than an extra step — and while the
