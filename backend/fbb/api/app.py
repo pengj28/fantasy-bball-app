@@ -43,7 +43,7 @@ from ..settings import get_settings, reset_settings, update_settings
 from . import snapshot as snapshot_module
 from .matchups import league_board_payload
 from .snapshot import snapshot
-from .trades import Trade, trade_payload
+from .trades import Trade, trade_payload, validate_trade
 from .waivers import waiver_payload
 
 app = FastAPI(title="Fantasy Basketball Auction Engine", version="0.5.0")
@@ -80,6 +80,12 @@ class EditBody(BaseModel):
     team: str | None = None
     price: int | None = None
     ir: bool | None = None
+
+
+class EditsBody(BaseModel):
+    """Several amendments applied as one: checked together, written together."""
+
+    edits: list[EditBody]
 
 
 class SettingsBody(BaseModel):
@@ -233,6 +239,32 @@ def analyse_trade(body: TradeBody, team: str | None = None) -> dict:
 
 # -- mutations -----------------------------------------------------------------
 
+@app.post("/api/trade/execute")
+def execute_trade(body: TradeBody, team: str | None = None) -> dict:
+    """Record a trade on the real rosters. The analysis above it never writes; this does.
+
+    Validated by the analyzer's own `validate_trade` first, so a refusal reads the same
+    sentence -- with player names -- whichever button was pressed. `Draft.trade` then owns
+    how the trade becomes log edits and the league-rule check of the result; see its
+    docstring for why paired legs swap players between slots rather than moving slots.
+    """
+    board = static_board()
+    draft = _draft()
+    trade = Trade(
+        team_a=body.team_a,
+        team_b=body.team_b,
+        a_sends=tuple(body.a_sends),
+        b_sends=tuple(body.b_sends),
+    )
+
+    def go():
+        validate_trade(board, draft.state(), trade)
+        state = draft.trade(trade.team_a, trade.team_b, trade.a_sends, trade.b_sends)
+        return _view(state, team=team)
+
+    return _guard(go)
+
+
 
 @app.post("/api/purchase")
 def record_purchase(body: PurchaseBody, team: str | None = None) -> dict:
@@ -288,6 +320,23 @@ def edit(body: EditBody, team: str | None = None) -> dict:
         ),
         team=team,
     ))
+
+
+@app.post("/api/edits")
+def edit_many(body: EditsBody, team: str | None = None) -> dict:
+    """Amend several purchases ATOMICALLY: the whole result is checked once, then all of
+    it is written in one append.
+
+    This is what reverses a recorded trade. Restoring its legs one `/api/edit` at a time
+    would be refused at the first step, because halfway back the same player is on two
+    rosters -- the same reason the trade itself is one operation.
+    """
+    draft = _draft()
+    edits = [
+        {k: v for k, v in e.model_dump().items() if v is not None or k == "event_id"}
+        for e in body.edits
+    ]
+    return _guard(lambda: _view(draft.edit_many(edits), team=team))
 
 
 @app.post("/api/delete")

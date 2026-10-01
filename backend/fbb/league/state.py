@@ -404,6 +404,87 @@ class Draft:
         )
         return self.state()
 
+    def edit_many(self, edits: Sequence[dict]) -> DraftState:
+        """Several edits, checked as ONE candidate state and written as one append.
+
+        Each dict is the keyword form of `edit` plus its `event_id`. The check runs on the
+        state after ALL of them, never in between: the legs of a trade are only legal
+        together, and checking each one alone would refuse a perfectly good swap because
+        halfway through it the same player is on two rosters.
+        """
+        candidate = list(self._log.events)
+        live = {p.event_id for p in self._log.purchases()}
+        from .events import EDIT, DraftEvent, DraftLogError
+        for change in edits:
+            if change["event_id"] not in live:
+                raise DraftLogError(f"no live purchase with event_id {change['event_id']}")
+            candidate.append(DraftEvent(kind=EDIT, **change))
+        check_state(derive(replay(candidate)))
+        self._log.edit_many(edits)
+        return self.state()
+
+    def trade(self, team_a: str, team_b: str,
+              a_sends: Sequence[int], b_sends: Sequence[int]) -> DraftState:
+        """Record a trade between two rosters, as one atomic set of edits.
+
+        PAIRED LEGS SWAP THE PLAYER IN A SLOT, they do not move the slot. If A's $60 man
+        goes for B's $20 man, A's $60 roster entry now holds B's player and B's $20 entry
+        holds A's -- one `person_id` edit each, the same reading as a paired add/drop in
+        docs/espn-integration.md section 3.1. Moving each purchase with `team=` instead
+        would carry its auction price along, and a fully-spent team receiving the dearer
+        player would read as $240 of $200 spent and be refused by `check_state` for money
+        nobody pays: post-draft, no salary moves in this league. Swapping keeps every
+        team's `spent` exactly where it was. The visible cost is that a roster entry's
+        price is what that SLOT cost at the auction, not what the player in it went for.
+        Pairs are matched dearest to dearest so the labels stay roughly honest.
+
+        INJURY TRAVELS WITH THE PLAYER, as the Trade Analyzer assumes: each swapped-in
+        player carries his own `ir` flag rather than inheriting the slot's.
+
+        UNPAIRED LEGS -- the extra bodies in an uneven trade -- move at $0. The sender's
+        side is a drop (its money comes back, as a delete's does) and the receiver's is a
+        pickup, which costs nothing in season. The receiver needs an open active slot or
+        a free IR slot for each, exactly as it would to sign a free agent; `check_state`
+        refuses otherwise, in its own sentence about roster spots.
+
+        ONLY AFTER THE DRAFT. Mid-auction, a lot on the wrong team is a correction, and
+        the Rosters tab moves it with its price intact.
+        """
+        if not get_settings().draft_locked:
+            raise DraftError(
+                "trades are recorded once the draft is marked concluded; mid-auction, "
+                "move a mis-recorded lot from the Rosters tab instead"
+            )
+        state = self.state()
+        if team_a == team_b:
+            raise DraftError(f"a trade needs two different teams; both sides say {team_a!r}")
+        if not a_sends and not b_sends:
+            raise DraftError("a trade has to move at least one player")
+
+        def owned(team: str, person_ids: Sequence[int]) -> list[Purchase]:
+            state.team(team)
+            out = []
+            for person_id in person_ids:
+                purchase = state.owners.get(person_id)
+                if purchase is None or purchase.team != team:
+                    raise DraftError(f"player {person_id} is not on {team}")
+                out.append(purchase)
+            if len({p.person_id for p in out}) != len(out):
+                raise DraftError(f"a player appears twice on {team}'s side")
+            return sorted(out, key=lambda p: (-p.price, p.event_id))
+
+        sent_a, sent_b = owned(team_a, a_sends), owned(team_b, b_sends)
+        edits: list[dict] = []
+        for pa, pb in zip(sent_a, sent_b):
+            edits.append({"event_id": pa.event_id, "person_id": pb.person_id, "ir": pb.ir})
+            edits.append({"event_id": pb.event_id, "person_id": pa.person_id, "ir": pa.ir})
+        paired = min(len(sent_a), len(sent_b))
+        for extra in sent_a[paired:]:
+            edits.append({"event_id": extra.event_id, "team": team_b, "price": 0})
+        for extra in sent_b[paired:]:
+            edits.append({"event_id": extra.event_id, "team": team_a, "price": 0})
+        return self.edit_many(edits)
+
     def rename_team(self, old: str, new: str) -> DraftState:
         """Rename a team AND move its picks with it, as one operation.
 

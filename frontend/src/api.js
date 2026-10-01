@@ -54,3 +54,7 @@ export const getMatchups = () => call('/matchups')
 export const getWaivers = (team) =>
   call(`/waivers${team ? `?team=${encodeURIComponent(team)}` : ''}`)
 export const analyseTrade = (trade) => post('/trade', trade)
+// Analysing writes nothing; THIS records the trade on the real rosters, atomically.
+export const executeTrade = (trade) => post('/trade/execute', trade)
+// Several edits checked and written as one -- how a recorded trade is reversed.
+export const editMany = (edits) => post('/edits', { edits })

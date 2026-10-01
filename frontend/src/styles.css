@@ -432,6 +432,25 @@ td.clearing { color: var(--dim); }
   border-top: 1px solid var(--line);
 }
 .trade-summary { margin: 0 0 10px; }
+/* Outlined until armed, then solid: the second click is the one that writes. */
+.record-trade { background: transparent; border-color: var(--good); color: var(--good); }
+.record-trade.armed { background: var(--good); color: #0d1018; font-weight: 600; }
+.record-trade:disabled { opacity: 0.4; cursor: not-allowed; }
+.trade-recorded {
+  margin-top: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--good);
+  border-radius: 5px;
+  font-size: 0.85rem;
+}
+.trade-roster .ir-tag {
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  color: var(--money);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 0.22rem;
+}
 
 @media (max-width: 900px) {
   .trade-sides { grid-template-columns: 1fr; }

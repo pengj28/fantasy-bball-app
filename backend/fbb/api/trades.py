@@ -32,6 +32,9 @@ NO LOG, NO STATE, NO TRACE. The same rule as the what-if preview in section 9.3:
 builds a modified projection, scores it, and throws it away. Nothing is written and the
 snapshot memo is never touched -- `test_trades.py` pins both, because a hypothetical that
 leaks into the real board is the failure mode that would be discovered mid-draft.
+RECORDING a trade is a separate, explicit mutation -- `POST /api/trade/execute` into
+`Draft.trade` -- and `test_the_analysis_is_what_recording_the_trade_does` pins that this
+module's AFTER board is exactly the board the recorded trade produces.
 
 WHAT A TRADE MOVES, AND WHAT IT DOES NOT. Players move. Money does not: the auction
 budget is spent at the draft, and nothing in this league transfers salary afterwards. So
@@ -65,8 +68,8 @@ from typing import Sequence
 
 from ..league.state import DraftError, DraftState
 from ..model.imputation import (
-    AvailablePool, Projection, available_pool, completion_objective, project_rosters,
-    price_matched_projection, project_team,
+    AvailablePool, Projection, available_pool, completion_objective, imputation_budget,
+    price_matched_projection, project_rosters, project_team,
 )
 from ..settings import get_settings
 from .matchups import LeagueBoard, league_board, league_board_payload
@@ -159,7 +162,7 @@ def traded_projection(
         changed[name] = (
             real,
             settings.roster_spots - len(after),
-            roster.budget_remaining,
+            imputation_budget(roster),
         )
 
     # Both hypothetical sides enter the SAME frozen bootstrap before either is

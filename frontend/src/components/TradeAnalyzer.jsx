@@ -7,8 +7,19 @@ import { LeagueBoardView } from './LeagueBoard'
 // whole league -- not just to the two teams in the room.
 //
 // Same isolation rule as the league board: its own fetch, its own error, never App's.
+//
+// RECORDING IS THE EXCEPTION, and it goes through App's `run` like every other write:
+// the trade comes back as the new snapshot, the rosters below re-render from it, and a
+// refusal lands in App's error banner. The button only exists for a trade that has just
+// been analysed -- ticking anything clears the analysis, and with it the button -- so
+// what gets recorded is always what was on screen. Two clicks, like Sign on the wire.
+//
+// Cmd-Z CANNOT UNDO A TRADE: it drops the newest purchase, and a trade records none. So
+// before recording, the touched roster entries are copied as they stand, and "reverse
+// it" puts every one of them back in one batch. One at a time would be refused halfway,
+// with a player on two rosters.
 
-export default function TradeAnalyzer({ snap }) {
+export default function TradeAnalyzer({ snap, busy: appBusy, onExecute, onRestore }) {
   const names = snap.league.team_names
   const [teamA, setTeamA] = useState(snap.me.name)
   const [teamB, setTeamB] = useState(names.find((n) => n !== snap.me.name) || names[0])
@@ -18,6 +29,9 @@ export default function TradeAnalyzer({ snap }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [showBoard, setShowBoard] = useState(false)
+  const [armed, setArmed] = useState(false)
+  const [recorded, setRecorded] = useState(null)    // { summary, restore }
+  const locked = snap.league.draft_locked
 
   const rosters = useMemo(
     () => Object.fromEntries(snap.teams.map((team) => [team.name, team.roster])),
@@ -33,6 +47,7 @@ export default function TradeAnalyzer({ snap }) {
       setASends([])
       setBSends([])
       setResult(null)
+      setArmed(false)
       if (name === other) setOther(names.find((n) => n !== name))
     }
   }
@@ -42,6 +57,35 @@ export default function TradeAnalyzer({ snap }) {
       ? list.filter((id) => id !== personId)
       : [...list, personId])
     setResult(null)
+    setArmed(false)
+  }
+
+  async function record() {
+    if (!armed) { setArmed(true); return }
+    setArmed(false)
+    // The entries this trade will edit are exactly the traded players' own, so copying
+    // them now is the whole reversal.
+    const moving = new Set([...aSends, ...bSends])
+    const restore = snap.teams.flatMap((team) => team.roster
+      .filter((p) => moving.has(p.person_id))
+      .map((p) => ({
+        event_id: p.event_id, person_id: p.person_id, team: team.name,
+        price: p.price, ir: p.ir,
+      })))
+    const summary = result.moves
+    const ok = await onExecute({
+      team_a: teamA, team_b: teamB, a_sends: aSends, b_sends: bSends,
+    })
+    if (ok) {
+      setRecorded({ summary, restore })
+      setASends([])
+      setBSends([])
+      setResult(null)
+    }
+  }
+
+  async function reverse() {
+    if (await onRestore(recorded.restore)) setRecorded(null)
   }
 
   async function analyse() {
@@ -90,10 +134,35 @@ export default function TradeAnalyzer({ snap }) {
           <button disabled={busy || nothingMoves} onClick={analyse}>
             {busy ? 'Scoring…' : 'Analyse trade'}
           </button>
+          {result && locked && (
+            <button
+              className={`record-trade ${armed ? 'armed' : ''}`}
+              disabled={appBusy}
+              onClick={record}
+              onBlur={() => setArmed(false)}
+            >
+              {armed ? 'Confirm — record it' : 'Record this trade'}
+            </button>
+          )}
           <span className="dim">
-            Nothing is recorded. Uneven trades are answered, not refused.
+            {!result
+              ? 'Analysing records nothing. Uneven trades are answered, not refused.'
+              : locked
+                ? 'Recording moves the players on the real rosters. Money stays put.'
+                : 'Conclude the draft to record trades; mid-auction, fix a lot on Rosters.'}
           </span>
         </div>
+
+        {recorded && (
+          <div className="trade-recorded">
+            Recorded: <strong>{recorded.summary.team_a}</strong> sent{' '}
+            {recorded.summary.a_sends.map((p) => p.name).join(', ') || 'nobody'} ·{' '}
+            <strong>{recorded.summary.team_b}</strong> sent{' '}
+            {recorded.summary.b_sends.map((p) => p.name).join(', ') || 'nobody'}.{' '}
+            <button className="link" disabled={appBusy} onClick={reverse}>reverse it</button>
+            {' '}<button className="link" onClick={() => setRecorded(null)}>dismiss</button>
+          </div>
+        )}
 
         {error && <div className="error">{error}</div>}
       </section>
@@ -126,6 +195,8 @@ function Side({ label, teams, selected, onSelect, roster, checked, onToggle }) {
                 onChange={() => onToggle(player.person_id)}
               />
               <span className="grow">{player.name}</span>
+              {player.ir && <span className="ir-tag" title="On injured reserve. The
+injury travels with him: he arrives on the other team's IR.">IR</span>}
               <span className="dim">{player.positions.join('/')}</span>
               <span className="money">${player.price}</span>
             </label>

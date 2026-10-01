@@ -285,7 +285,14 @@ export default function App() {
         />
       )}
       {tab === 'board' && <LeagueBoard version={snap.draft.version} />}
-      {tab === 'trade' && <TradeAnalyzer snap={snap} />}
+      {tab === 'trade' && (
+        <TradeAnalyzer
+          snap={snap}
+          busy={busy}
+          onExecute={(trade) => run(() => api.executeTrade(trade))}
+          onRestore={(edits) => run(() => api.editMany(edits))}
+        />
+      )}
 
       {showSettings && (
         <Settings

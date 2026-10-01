@@ -282,7 +282,11 @@ Backend changes to existing code, smallest first:
       *Built ahead of the sync, for the Waivers tab's Sign button.*
 - [x] `check_state` — the per-purchase floor accepts 0 unconditionally (§3.2, the trap).
       Pinned by `test_reopening_the_draft_does_not_outlaw_a_pickup_already_made`.
-- [ ] `_objective_impute_slots` — ceiling is `min_bid` when locked (§3.3)
+- [x] `_objective_impute_slots` — ceiling is `min_bid` when locked (§3.3). Built as
+      `imputation.imputation_budget`, which zeroes the budget every season projection
+      imputes against; forced by recorded uneven trades, whose extra body refunds the
+      sender exactly as a drop does. Measured: 19 of the live league's free agents are
+      priced above $1, so the phantom was real there.
 - [ ] `POST /api/espn/apply` — applies a proposal through `Draft.record`/`edit`/`delete`, so
       every league rule is checked by the existing code. Trade legs apply in an order that
       keeps each intermediate state legal, or the whole proposal is refused.

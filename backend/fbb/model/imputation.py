@@ -502,6 +502,23 @@ def project_team(
     )
 
 
+def imputation_budget(roster) -> float:
+    """The money an open slot's stand-in is imputed against: real until the draft ends.
+
+    ONCE THE DRAFT IS CONCLUDED THIS IS ZERO, which floors every stand-in at `min_bid` --
+    the waiver wire. In season there is no auction, so leftover budget buys nothing, and
+    letting it buy a better imputed stand-in is a phantom. The phantom is not hypothetical:
+    a drop, or the extra body in an uneven trade, refunds that player's price, and a $30
+    refund made the model impute a $30-quality stand-in nobody can actually acquire
+    (docs/espn-integration.md section 3.3). It also made a recorded uneven trade disagree
+    with the Trade Analyzer, which had -- correctly -- assumed money does not move.
+
+    `d0be548` already reached this answer for the IR case that forced it; this is the
+    same rule for the whole season. During the auction nothing changes.
+    """
+    return 0.0 if get_settings().draft_locked else float(roster.budget_remaining)
+
+
 def project_rosters(board, state: DraftState) -> Projection:
     """Complete every team in one simultaneous objective-greedy refit.
 
@@ -518,7 +535,7 @@ def project_rosters(board, state: DraftState) -> Projection:
     for name, roster in state.teams.items():
         real = reference.teams[name].real
         unfilled = roster.unfilled
-        budget = roster.budget_remaining
+        budget = imputation_budget(roster)
         opponents = reference.opponents_of(name)
         # Empty teams are identical early in a draft. Keying by the actual reference
         # rows preserves exact semantics while avoiding fifteen repeated greedy solves.
@@ -572,7 +589,7 @@ def price_matched_projection(
             name=name,
             real=real,
             unfilled=roster.unfilled,
-            budget_remaining=roster.budget_remaining,
+            budget_remaining=imputation_budget(roster),
             pool=pool,
         )
     return Projection(teams=teams)

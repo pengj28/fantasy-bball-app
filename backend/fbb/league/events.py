@@ -248,6 +248,34 @@ class DraftLog:
                 person_id=person_id, team=team, price=price, ir=ir,
             ))
 
+    def edit_many(self, edits: Sequence[dict]) -> tuple[DraftEvent, ...]:
+        """Several edits as ONE write -- a trade, or the reversal of one.
+
+        One `write` and one `fsync` for all the lines, not one per edit. A trade's legs
+        are only legal together: halfway through a swap the same player sits on two
+        rosters. Writing them separately would leave that half-state on disk if the
+        process died between lines, and the next replay would show it as the league.
+        """
+        if not edits:
+            raise DraftLogError("no edits to apply")
+        with self._lock:
+            live = {p.event_id for p in self.purchases()}
+            stamp = _now()
+            events = []
+            for change in edits:
+                event = DraftEvent(kind=EDIT, ts=stamp, **change)
+                if event.event_id not in live:
+                    raise DraftLogError(f"no live purchase with event_id {event.event_id}")
+                if (event.person_id, event.team, event.price, event.ir) == (None,) * 4:
+                    raise DraftLogError(
+                        "edit must change at least one of player, team, price or IR status"
+                    )
+                events.append(event)
+            _append_lines(self.path, events)
+            self._events.extend(events)
+            self._version += 1
+            return tuple(events)
+
     def delete(self, event_id: int) -> DraftEvent:
         with self._lock:
             self._require_live(event_id)
@@ -328,9 +356,13 @@ def _read(path: Path) -> Iterator[DraftEvent]:
 
 
 def _append_line(path: Path, event: DraftEvent) -> None:
+    _append_lines(path, (event,))
+
+
+def _append_lines(path: Path, events: Sequence[DraftEvent]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(event.to_dict()) + "\n")
+        handle.write("".join(json.dumps(e.to_dict()) + "\n" for e in events))
         handle.flush()
         os.fsync(handle.fileno())
 

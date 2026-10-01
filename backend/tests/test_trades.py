@@ -29,7 +29,7 @@ from backend.fbb.league.events import Purchase, get_draft_log
 from backend.fbb.league.state import Draft, DraftError, derive
 from backend.fbb.model.imputation import project_rosters
 from backend.fbb.pricing.board import static_board
-from backend.fbb.settings import get_settings, reset_settings
+from backend.fbb.settings import get_settings, reset_settings, update_settings
 
 
 @pytest.fixture(autouse=True)
@@ -401,3 +401,197 @@ def test_a_domain_error_never_becomes_a_500(client, drafted):
     already-evaluated argument raises before the guard is entered."""
     with pytest.raises(DraftError):
         trade_payload(static_board(), _state(), Trade("Team 2", "Nobody", (), ()))
+
+
+# -- recording a trade ----------------------------------------------------------
+# Everything above pins that ANALYSING writes nothing. These pin what RECORDING writes:
+# the right players on the right rosters, money where it was, one atomic append -- and
+# that the analysis shown before the button was pressed is what pressing it does.
+
+@pytest.fixture
+def board():
+    return static_board()
+
+
+def _full_league(board):
+    """Every team full, drafted by price in a snake, at descending real prices."""
+    settings = get_settings()
+    draft = Draft(get_draft_log())
+    order = sorted(range(len(board.pool.players)), key=lambda i: -board.market_price[i])
+    names = list(settings.team_names)
+    taken = 0
+    for r in range(settings.roster_spots):
+        for name in (names if r % 2 == 0 else names[::-1]):
+            draft.record(board.pool.players[order[taken]].person_id, name, max(1, 30 - 4 * r))
+            taken += 1
+    update_settings(draft_locked=True)
+    return draft
+
+
+def _ids(state, team):
+    return {p.person_id for p in state.team(team).purchases}
+
+
+def test_a_recorded_trade_moves_the_players_and_no_money(board):
+    """A fully-spent team can take the dearer player: no salary moves after a draft.
+
+    Moving each purchase with `team=` would carry its price along and read as $204 of
+    $200 spent -- refused, for money nobody pays. Swapping the player in the slot keeps
+    every team's `spent` where it was.
+    """
+    draft = _full_league(board)
+    me = draft.state().team("Me")
+    budget = get_settings().budget
+    cheap = me.purchases[-1]
+    draft.edit(cheap.event_id, price=cheap.price + budget - me.spent)   # spend every dollar
+    before = draft.state()
+    assert before.team("Me").spent == budget
+
+    mine = min(before.team("Me").purchases, key=lambda p: p.price)
+    theirs = max(before.team("Team 2").purchases, key=lambda p: p.price)
+    assert theirs.price > mine.price
+    version = draft.log.version
+
+    after = draft.trade("Me", "Team 2", [mine.person_id], [theirs.person_id])
+
+    assert theirs.person_id in _ids(after, "Me") and mine.person_id in _ids(after, "Team 2")
+    assert mine.person_id not in _ids(after, "Me")
+    assert after.team("Me").spent == budget
+    assert after.team("Team 2").spent == before.team("Team 2").spent
+    assert draft.log.version == version + 1, "a trade is ONE append, not one per leg"
+
+
+def test_an_injury_travels_with_the_player(board):
+    draft = _full_league(board)
+    hurt = draft.state().team("Me").purchases[0]
+    draft.edit(hurt.event_id, ir=True)
+    healthy = draft.state().team("Team 2").purchases[0]
+
+    after = draft.trade("Me", "Team 2", [hurt.person_id], [healthy.person_id])
+    by_id = {p.person_id: p for p in after.purchases}
+    assert by_id[hurt.person_id].team == "Team 2" and by_id[hurt.person_id].ir is True
+    assert by_id[healthy.person_id].team == "Me" and by_id[healthy.person_id].ir is False
+
+
+@pytest.mark.parametrize("uneven", [False, True])
+def test_the_analysis_is_what_recording_the_trade_does(board, uneven):
+    """The Analyzer's AFTER board must equal the real board once the trade is recorded.
+
+    Two code paths over one model -- `traded_projection` re-imputes two teams by hand,
+    the real board re-derives from the log -- and nothing but this stops them drifting.
+    The uneven case is the one that needed `imputation_budget`: the extra body's price
+    is refunded to the sender, and before the fix the refund bought the sender's open
+    slot a stand-in the Analyzer (rightly, money does not move) never assumed.
+    """
+    draft = _full_league(board)
+    if uneven:
+        # Team 2 needs an open active slot to take a second body.
+        draft.edit(draft.state().team("Team 2").purchases[-1].event_id, ir=True)
+        # And Me must be SPENT OUT, or the case cannot tell the two rules apart: with
+        # money left over, the refund and no refund both afford the same stand-in. Spent
+        # out, the Analyzer imputes a wire player while a $26 refund would buy better.
+        me = draft.state().team("Me")
+        last = me.purchases[-1]
+        draft.edit(last.event_id, price=last.price + get_settings().budget - me.spent)
+        # A league drafted strictly by price leaves only $1 players on the wire, where
+        # every budget buys the same stand-in and the refund is inert. The live league
+        # is not like that -- 19 of its free agents are priced above $1, up to $16.90 --
+        # so a bystander's mid-priced player goes back to the pool to make it so.
+        index_by_id = board.scored.index_by_id()
+        freed = next(
+            p for p in draft.state().purchases
+            if p.team not in ("Me", "Team 2")
+            and 2 < board.market_price[index_by_id[p.person_id]] < 20
+        )
+        draft.delete(freed.event_id)
+    state = draft.state()
+    a = [p.person_id for p in state.team("Me").active[:2 if uneven else 1]]
+    b = [state.team("Team 2").active[0].person_id]
+    trade = Trade(team_a="Me", team_b="Team 2", a_sends=tuple(a), b_sends=tuple(b))
+
+    predicted = league_board(board, traded_projection(board, state, trade))
+    actual = league_board(board, project_rosters(board, draft.trade("Me", "Team 2", a, b)))
+
+    assert list(predicted.teams) == list(actual.teams)
+    np.testing.assert_allclose(predicted.vs_field, actual.vs_field, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(
+        predicted.top_weighted, actual.top_weighted, atol=1e-12, rtol=0
+    )
+
+
+def test_an_uneven_trade_into_a_full_roster_is_refused_and_writes_nothing(board):
+    """The Analyzer answers a two-for-one; recording one needs a real open spot."""
+    draft = _full_league(board)
+    state = draft.state()
+    a = [p.person_id for p in state.team("Me").purchases[:2]]
+    b = [state.team("Team 2").purchases[0].person_id]
+    events = len(draft.log.events)
+
+    with pytest.raises(DraftError, match="Team 2 has .* active players"):
+        draft.trade("Me", "Team 2", a, b)
+    assert len(draft.log.events) == events
+
+
+def test_the_extra_body_in_an_uneven_trade_moves_at_zero(board):
+    """A drop for the sender (its money comes back) and a free pickup for the receiver."""
+    draft = _full_league(board)
+    draft.edit(draft.state().team("Team 2").purchases[-1].event_id, ir=True)
+    state = draft.state()
+    sent = sorted(state.team("Me").active[:2], key=lambda p: -p.price)
+    received = state.team("Team 2").active[0]
+
+    after = draft.trade("Me", "Team 2", [p.person_id for p in sent], [received.person_id])
+    extra = next(p for p in after.purchases if p.person_id == sent[1].person_id)
+    assert extra.team == "Team 2" and extra.price == 0
+    assert after.team("Me").spent == state.team("Me").spent - sent[1].price
+    assert after.team("Team 2").spent == state.team("Team 2").spent
+    assert after.team("Team 2").is_full
+
+
+def test_recording_a_trade_needs_the_draft_concluded(board):
+    draft = _full_league(board)
+    update_settings(draft_locked=False)
+    state = draft.state()
+    with pytest.raises(DraftError, match="marked concluded"):
+        draft.trade(
+            "Me", "Team 2",
+            [state.team("Me").purchases[0].person_id],
+            [state.team("Team 2").purchases[0].person_id],
+        )
+
+
+def test_the_api_records_a_trade_and_a_batch_edit_reverses_it_exactly(client, board):
+    """Cmd-Z only drops the newest purchase, so it cannot undo a trade. The page reverses
+    one by restoring every touched entry in ONE batch -- one at a time would be refused
+    halfway, with a player on two rosters."""
+    draft = _full_league(board)
+    before = draft.state()
+    a = before.team("Me").purchases[0]
+    b = before.team("Team 2").purchases[3]
+
+    recorded = client.post("/api/trade/execute", json={
+        "team_a": "Me", "team_b": "Team 2",
+        "a_sends": [a.person_id], "b_sends": [b.person_id],
+    })
+    assert recorded.status_code == 200, recorded.json()
+    me = next(t for t in recorded.json()["teams"] if t["name"] == "Me")
+    assert b.person_id in {p["person_id"] for p in me["roster"]}
+
+    restore = [
+        {"event_id": p.event_id, "person_id": p.person_id, "team": p.team,
+         "price": p.price, "ir": p.ir}
+        for p in (a, b)
+    ]
+    reversed_ = client.post("/api/edits", json={"edits": restore})
+    assert reversed_.status_code == 200, reversed_.json()
+    assert draft.state().purchases == before.purchases
+
+
+def test_the_api_refuses_a_trade_in_the_analyzers_own_words(client, board):
+    _full_league(board)
+    stranger = _state().team("Team 3").purchases[0]
+    refused = client.post("/api/trade/execute", json={
+        "team_a": "Me", "team_b": "Team 2", "a_sends": [stranger.person_id], "b_sends": [],
+    })
+    assert refused.status_code == 400
+    assert "is on Team 3, not Me" in refused.json()["detail"]
