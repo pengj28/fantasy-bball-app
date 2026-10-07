@@ -62,3 +62,8 @@ export const executeTrade = (trade) => post('/trade/execute', trade)
 export const editMany = (edits) => post('/edits', { edits })
 // The frozen pre-draft board -- a file on disk, never recomputed. See api/predraft.py.
 export const getPredraft = () => call('/predraft')
+// The matchup simulator: lineups and each player's games for one week, then a run.
+// Both write nothing. `week` is any ISO date inside the week; omitted, the current one.
+export const getSimulator = (week) =>
+  call(`/simulator${week ? `?week=${encodeURIComponent(week)}` : ''}`)
+export const simulate = (body) => post('/simulate', body)

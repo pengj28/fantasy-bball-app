@@ -7,6 +7,7 @@ import Predraft from './components/Predraft'
 import Rosters from './components/Rosters'
 import Settings from './components/Settings'
 import SidePanel from './components/SidePanel'
+import Simulator from './components/Simulator'
 import TeamPanel from './components/TeamPanel'
 import TradeAnalyzer from './components/TradeAnalyzer'
 import Waivers from './components/Waivers'
@@ -15,8 +16,8 @@ import Waivers from './components/Waivers'
 // the whole new view, so there is exactly one setState in the app and no cache to keep
 // coherent with the server.
 //
-// SIX TABS, AND THE DRAFT ONE IS UNCHANGED BY THEM. "Waivers", "League board", "Trades"
-// and the frozen "Pre-draft" board are post-draft tools with their own endpoints and
+// SEVEN TABS, AND THE DRAFT ONE IS UNCHANGED BY THEM. "Waivers", "League board", "Trades",
+// "Matchup sim" and the frozen "Pre-draft" board are post-draft tools with their own endpoints and
 // their own error state; the
 // draft view
 // renders exactly what it rendered before they existed, and nothing they do can blank
@@ -36,6 +37,7 @@ const TABS = [
   ['waivers', 'Waivers'],
   ['board', 'League board'],
   ['trade', 'Trades'],
+  ['sim', 'Matchup sim'],
   ['predraft', 'Pre-draft'],
 ]
 
@@ -298,6 +300,7 @@ export default function App() {
           onRestore={(edits) => run(() => api.editMany(edits))}
         />
       )}
+      {tab === 'sim' && <Simulator version={snap.draft.version} me={me.name} />}
       {/* Frozen: reads a file, keyed on nothing, so it never re-fetches on a draft edit. */}
       {tab === 'predraft' && <Predraft />}
 

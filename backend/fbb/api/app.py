@@ -26,6 +26,7 @@ the same thing.
 """
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import Sequence
 
@@ -44,6 +45,7 @@ from . import snapshot as snapshot_module
 from .matchups import league_board_payload
 from .pickups import Pickup, pickup_payload
 from .predraft import SnapshotMissing, load_snapshot
+from .simulator import SimRequest, simulate_payload, simulator_setup
 from .snapshot import snapshot
 from .trades import Trade, trade_payload, validate_trade
 from .waivers import waiver_payload
@@ -116,6 +118,16 @@ class TradeBody(BaseModel):
     team_b: str
     a_sends: list[int] = Field(default_factory=list)
     b_sends: list[int] = Field(default_factory=list)
+
+
+class SimulateBody(BaseModel):
+    """One simulator run. `games` maps person_id (as a string, JSON keys are) to games."""
+
+    team_a: str
+    team_b: str
+    games: dict[int, int]
+    runs: int
+    seed: int | None = None
 
 
 class PickupBody(BaseModel):
@@ -258,6 +270,32 @@ def analyse_trade(body: TradeBody, team: str | None = None) -> dict:
         b_sends=tuple(body.b_sends),
     )
     return _guard(lambda: trade_payload(board, _draft().state(), trade, team=team))
+
+
+@app.get("/api/simulator")
+def read_simulator(week: str | None = None) -> dict:
+    """Every team's lineup and each player's games in one Monday-Sunday week.
+
+    `week` is any ISO date in the week; absent, the week containing today (or the next
+    one with games). Without a schedule cache the days come back unknown and the page
+    falls back to hand-set games rather than failing.
+    """
+    board = static_board()
+    return _guard(lambda: simulator_setup(
+        board, _draft().state(),
+        week=date.fromisoformat(week) if week else None,
+    ))
+
+
+@app.post("/api/simulate")
+def simulate(body: SimulateBody) -> dict:
+    """Play one week of A against B, `runs` times, as box scores. Writes nothing."""
+    board = static_board()
+    request = SimRequest(
+        team_a=body.team_a, team_b=body.team_b, games=body.games,
+        runs=body.runs, seed=body.seed,
+    )
+    return _guard(lambda: simulate_payload(board, _draft().state(), request))
 
 
 # -- mutations -----------------------------------------------------------------

@@ -10,6 +10,7 @@ Categories** league. Five tabs:
 | **Rosters** | All sixteen rosters live; rename teams, fix prices, move or delete any pick | built |
 | **League Board** | All-pairs matchup win probabilities across every team | built |
 | **Trade Analyzer** | How a proposed trade moves the league board | built |
+| **Matchup sim** | Play one live week between two teams as box scores, 1 to 10,000 times | built |
 | **My Team** | Roster, projected stats, category strengths, position coverage | folded into the draft helper's sidebar — switching tabs mid-auction is the one thing you cannot afford |
 
 The modelling rests on Rosenof's G-score ([arXiv:2307.02188]) and H-score
@@ -541,6 +542,18 @@ opponent. A bystander whose own matchups barely moved can lose several points be
 best team in the league changed identity underneath them. That is the objective doing its
 job; the measurement behind it is in [`docs/PLAN.md`](docs/PLAN.md).
 
+**Matchup sim.** Pick two teams and a week; every player's row is that week's seven
+days, with the days his NBA team plays switched on (from the cached 2026-27 schedule —
+`fetch_schedule.py`). Switch a day off to sit him. Then simulate 1, 10, 100, 1,000 or
+10,000 weeks: the page reports each side's win / tie / loss share overall and per
+category, the spread of final scores, and up to 20 sampled weeks as full box scores,
+per game. Every sampled line is a real one — makes within attempts, threes within makes,
+points exactly 2·FGM + 3PM + FTM — and a player's stats move together through the fitted
+covariance (`backend/fbb/sim/week.py`). The **closed form** column is the board's own maths
+on the same week; with ties split, the simulation should match it to within Monte Carlo
+error, and `tests/test_simulator.py` pins that. A tied category is a tie and the week goes
+to whoever wins more categories, as on ESPN. Writes nothing.
+
 ## The self-play harness
 
 Phase 8. **This exists so that nothing else gets tuned without it** — every constant in
@@ -656,6 +669,8 @@ Every mutation returns that same full snapshot, so a purchase is one round trip.
 | `GET`/`POST` | `/api/export`, `/api/import` | One-button backup and restore |
 | `GET` | `/api/matchups?team=` | League board: all-pairs matchup win probabilities |
 | `POST` | `/api/trade` | Score a proposed trade, **without touching the log** |
+| `GET` | `/api/simulator?week=` | Matchup sim: every lineup and each player's games that week |
+| `POST` | `/api/simulate` | Play a week `runs` times as box scores, **without touching the log** |
 
 The last two are the post-draft tabs, and they are separate endpoints on purpose. The
 one-snapshot rule exists because splitting the *draft screen's* panels ran the ensemble
@@ -694,12 +709,13 @@ backend/fbb/
                              additive-lambda opponent bids, the WTP curve, highlighting
   league/           built    event-sourced draft log, roster derivation, matching
   api/              built    one snapshot endpoint, mutations, strengths panel,
-                             league board + trade analyser + waiver wire (display
-                             only, never imported by pricing/ or model/)
+                             league board + trade analyser + waiver wire + matchup
+                             sim (display only, never imported by pricing/ or model/)
   sim/              built    price-taking bots, the auction loop, paired-seed harness,
-                             parametric scorer + independent resample scorer
+                             parametric scorer + independent resample scorer,
+                             week.py: sampled box-score weeks for the matchup sim
 frontend/           built    Vite + React: draft helper, settings, rosters + IR,
-                             waiver wire, league board and trade analyser;
+                             waiver wire, league board, trade analyser, matchup sim;
                              "My Team" folded into the sidebar
 backend/scripts/    built    check_import.py, check_board.py, check_bids.py,
                              check_punt_menu.py, fetch_game_logs.py,
