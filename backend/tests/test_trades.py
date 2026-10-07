@@ -27,7 +27,7 @@ from backend.fbb.api.matchups import league_board
 from backend.fbb.api.trades import Trade, traded_projection, trade_payload
 from backend.fbb.league.events import Purchase, get_draft_log
 from backend.fbb.league.state import Draft, DraftError, derive
-from backend.fbb.model.imputation import project_rosters
+from backend.fbb.model.imputation import Projection, project_rosters
 from backend.fbb.pricing.board import static_board
 from backend.fbb.settings import get_settings, reset_settings, update_settings
 
@@ -170,7 +170,26 @@ def test_a_swap_of_one_player_for_himself_moves_nothing(client, drafted):
 
 
 def test_giving_away_your_best_player_costs_you_and_helps_them(client, drafted):
-    """The sign test. Everything else in the tab depends on this being right."""
+    """The sign test. Everything else in the tab depends on this being right.
+
+    ASSERTED ON THE ROSTERS, WITH THE REST OF THE LEAGUE HELD STILL -- and on the
+    top-weighted column -- but NOT on the payload's raw vs-field, for a reason phase 14
+    measured. Mid-draft the fourteen bystanders own nobody: they are fourteen IDENTICAL
+    imputed rosters, and `traded_projection` re-fits each one against the post-trade
+    league, deliberately (see its docstring). So the payload's vs-field for Team 2 is
+    "my roster changed" plus "fourteen clones re-planned their whole draft around the new
+    leader", and against one clone counted fourteen times that second term can be any
+    size. Giving Jokic away for nothing, on this fixture:
+
+                      league held still    payload (bystanders re-fit)
+        phase 13          -0.233                -0.204
+        phase 14          -0.182                +0.008
+
+    The roster effect is large and right in both; the re-plan was +0.03 and is now +0.19,
+    because the correlated objective's best response to a new superteam changed. That is
+    a property of projecting empty teams mid-draft, recorded in docs/PLAN.md phase 14 as
+    an open question, not something a sign test about the trade itself should pin.
+    """
     best = _roster(drafted, "Team 2")[0]["person_id"]
 
     status, payload = _analyse(
@@ -180,10 +199,20 @@ def test_giving_away_your_best_player_costs_you_and_helps_them(client, drafted):
 
     giver = next(d for d in payload["deltas"] if d["name"] == "Team 2")
     taker = next(d for d in payload["deltas"] if d["name"] == "Team 3")
-
-    assert giver["vs_field"] < 0
-    assert taker["vs_field"] > 0
     assert giver["involved"] and taker["involved"]
+    assert giver["top_weighted"] < 0
+    assert taker["top_weighted"] > 0
+
+    board, state = static_board(), _state()
+    before = project_rosters(board, state)
+    after = traded_projection(board, state, Trade("Team 2", "Team 3", (best,), ()))
+    held = Projection(teams={
+        **before.teams, "Team 2": after.teams["Team 2"], "Team 3": after.teams["Team 3"],
+    })
+    then, now = league_board(board, before), league_board(board, held)
+    i, j = then.teams.index("Team 2"), then.teams.index("Team 3")
+    assert now.vs_field[i] < then.vs_field[i] - 0.05
+    assert now.vs_field[j] > then.vs_field[j] + 0.05
 
 
 def test_the_fourteen_teams_not_in_the_room_move_too(client, drafted):

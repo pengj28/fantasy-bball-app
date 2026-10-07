@@ -49,12 +49,11 @@ import numpy as np
 from ..constants import END_STATE_AFFORDABILITY_TOLERANCE, TOP_TEAM_WEIGHT_BETA
 from ..league.positions import slot_guidance
 from ..league.state import DraftState
-from ..settings import get_settings
+from ..settings import get_settings, settings_version
 from .numerics import safe_zscore, softmax
-from .variance import player_availability, weekly_stats
+from .variance import replacement_level, weekly_covariance
 from .winprob import (
-    Contributions, category_moments, category_win_probability, contributions,
-    matchup_win_probability, negated_mask,
+    Contributions, category_moments, contributions, matchup_grid, negated_mask,
 )
 
 
@@ -118,7 +117,7 @@ class CompletionObjective:
 
     layout: Contributions
     opponent_mu: np.ndarray
-    opponent_var: np.ndarray
+    opponent_cov: np.ndarray
     opponent_weight: np.ndarray
     masks: tuple[np.ndarray | None, ...]
     strategy_weight: np.ndarray
@@ -130,17 +129,15 @@ class CompletionObjective:
         if self.opponent_mu.shape[0] == 0:
             return np.zeros(totals.shape[0])
 
-        mu, var = category_moments(totals, self.layout)
-        p = category_win_probability(
-            mu[:, None, :], var[:, None, :],
-            self.opponent_mu[None, :, :], self.opponent_var[None, :, :],
+        mu, cov = category_moments(totals, self.layout)
+        grid = matchup_grid(
+            mu[:, None], cov[:, None],
+            self.opponent_mu[None], self.opponent_cov[None],
             self.negated,
         )
         result = np.zeros(totals.shape[0])
-        for weight, mask in zip(self.strategy_weight, self.masks):
-            result += weight * (
-                matchup_win_probability(p, mask) @ self.opponent_weight
-            )
+        for weight, matchup in zip(self.strategy_weight, grid.matchups(self.masks)):
+            result += weight * (matchup @ self.opponent_weight)
         return result
 
 
@@ -167,20 +164,44 @@ def available_pool(board, state: DraftState) -> AvailablePool:
 
 
 def live_contributions(board) -> Contributions:
-    """Per-player weekly contributions at real projected availability."""
-    return _cached_contributions(board)
+    """Per-player weekly contributions at real projected availability.
+
+    Keyed on the settings version as well as the board: the replacement tier below is
+    sized from `teams` and `roster_spots`, and a cache keyed on the board alone would keep
+    serving the tier from whatever league shape it first saw.
+    """
+    return _cached_contributions(board, settings_version())
 
 
 @lru_cache(maxsize=4)
-def _cached_contributions(board) -> Contributions:
+def _cached_contributions(board, _settings_version: int) -> Contributions:
     players = board.pool.players
-    weekly = weekly_stats(
-        players,
-        availability=player_availability(players),
+    weekly = weekly_covariance(
+        players, replacement=replacement_level(players, replacement_tier(board))
+    )
+    return contributions(
+        weekly,
         counting_categories=board.scored.weekly.counting_categories,
         percentage_categories=board.scored.weekly.percentage_categories,
     )
-    return contributions(weekly)
+
+
+def replacement_tier(board) -> tuple[int, ...]:
+    """Who a long absence is covered by: the `teams` players ranked just below the
+    league's active-roster count, by baseline value.
+
+    STRUCTURAL rather than fitted: in a 20x7 league the 140 best are rostered, so the best
+    healthy free agents sit at about 141-160, and averaging twenty of them stands for
+    "whoever is on the wire that week" without pretending to know which one. Static by
+    design -- it does not track who is undrafted in this draft state, because the layout
+    it feeds is cached per board, and the actual waiver claims for slots that are open
+    RIGHT NOW are already modelled exactly by the exclusive stand-ins below. This covers
+    the injuries that have not happened yet.
+    """
+    settings = get_settings()
+    order = np.argsort(-board.scored.baseline_value, kind="stable")
+    start = settings.teams * settings.roster_spots
+    return tuple(int(i) for i in order[start:start + settings.teams])
 
 
 def completion_objective(
@@ -218,18 +239,18 @@ def completion_objective(
 
     if opponents:
         totals = np.stack([layout.totals(team.lineup) for team in opponents])
-        opponent_mu, opponent_var = category_moments(totals, layout)
+        opponent_mu, opponent_cov = category_moments(totals, layout)
         weights = opponent_weights(np.array([team.strength for team in opponents]))
     else:
         n_categories = len(layout.categories)
         opponent_mu = np.zeros((0, n_categories))
-        opponent_var = np.zeros((0, n_categories))
+        opponent_cov = np.zeros((0, n_categories, n_categories))
         weights = np.zeros(0)
 
     return CompletionObjective(
         layout=layout,
         opponent_mu=opponent_mu,
-        opponent_var=opponent_var,
+        opponent_cov=opponent_cov,
         opponent_weight=weights,
         masks=tuple(masks),
         strategy_weight=strategy_weight,

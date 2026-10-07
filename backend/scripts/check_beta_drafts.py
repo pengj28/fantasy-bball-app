@@ -32,11 +32,17 @@ so the contributing lineup is every player a team owns and no selection depends 
 category set. A nine-category re-score therefore grades the same nine players it would
 have graded, and the only difference is which categories the matchup counts.
 
-THE S4 ARM IS BUILT BY ZEROING, exactly as in `check_pct_variance.py`: the pre-S4 model is
-the post-S4 model with the three schedule accumulators set to zero, so one roster set goes
-through one code path and the only difference is the term under test. Only the PARAMETRIC
-side moves -- `resample.py` draws real player-weeks and shares no variance model, which is
-the entire reason it can adjudicate anything here.
+PHASE 14 RETIRED THE S4 ARM. It was built by zeroing three schedule accumulators, and
+those columns no longer exist: the live layer now carries a full raw-stat covariance and
+S4's term falls out of the delta method rather than being stored separately, so there is
+nothing to zero. One parametric arm remains -- the current model -- and beta is fitted on
+it. Only the PARAMETRIC side ever moves; `resample.py` draws real player-weeks and shares
+no variance model, which is the entire reason it can adjudicate anything here.
+
+READ BETA AGAINST WHAT THE RESAMPLE CAN SEE. It rescales real weeks to the projections, so
+it has no projection error and no fully-missed weeks, and the full model now carries
+both. A beta below 1 is therefore partly the model being RIGHT about variance the scorer
+cannot see. `check_calibration.py` compares like with like.
 """
 from __future__ import annotations
 
@@ -45,7 +51,6 @@ import json
 import os
 import sys
 import tempfile
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -80,14 +85,13 @@ sys.path.insert(0, str(_ROOT))
 
 from backend.fbb.league.events import Purchase                   # noqa: E402
 from backend.fbb.league.state import derive                      # noqa: E402
-from backend.fbb.model.marginal import live_contributions        # noqa: E402
 from backend.fbb.pricing.board import static_board               # noqa: E402
 from backend.fbb.settings import get_settings                    # noqa: E402
 from backend.fbb.sim.gamelogs import (                           # noqa: E402
     DEFAULT_SEASON, GameLogsUnavailable,
 )
 from backend.fbb.sim.resample import build_donors, resample_scores  # noqa: E402
-from backend.scripts.check_pct_variance import parametric_win_rates  # noqa: E402
+from backend.fbb.sim.scorer import parametric_scores               # noqa: E402
 
 
 def main() -> int:
@@ -104,12 +108,6 @@ def main() -> int:
 
     settings = get_settings()
     board = static_board()
-    layout = live_contributions(board)
-    n_c, n_p = layout.n_counting, layout.n_percentage
-
-    without = np.array(layout.values, copy=True)
-    without[:, 2 * n_c + 3 * n_p: 2 * n_c + 6 * n_p] = 0.0
-    layout_without = replace(layout, values=without)
 
     try:
         donors = build_donors(board)
@@ -132,8 +130,7 @@ def main() -> int:
               f"these are the\n          same drafts, graded on fewer categories.")
     print()
 
-    para_with: list[float] = []
-    para_without: list[float] = []
+    parametric: list[float] = []
     resampled: list[float] = []
     reproduced: list[float] = []
 
@@ -146,8 +143,8 @@ def main() -> int:
         state = derive(purchases)
         teams = tuple(state.teams)
 
-        para_with.extend(parametric_win_rates(board, state, layout))
-        para_without.extend(parametric_win_rates(board, state, layout_without))
+        modelled = parametric_scores(board, state)
+        parametric.extend(modelled.win_rate[name] for name in teams)
         scores = resample_scores(board, state, donors,
                                  weeks=args.weeks, seed=row["seed"])
         resampled.extend(scores.win_rate[name] for name in teams)
@@ -157,30 +154,23 @@ def main() -> int:
         reproduced.append(abs(scores.win_rate[row.get("team", settings.my_team)]
                               - row["engine"]["resample"]))
 
-    x_with = np.array(para_with)
-    x_without = np.array(para_without)
+    x = np.array(parametric)
     y = np.array(resampled)
 
     print(f"{len(y)} team-scores, {args.weeks} resampled weeks per draft\n")
-    print(f"{'parametric arm':22s} {'beta':>8s} {'intercept':>10s} {'corr':>7s} "
-          f"{'|beta - 1|':>11s}")
-    fits = {}
-    for label, x in (("without S4 term", x_without), ("with S4 term", x_with)):
-        beta, intercept = np.polyfit(x, y, 1)
-        fits[label] = (float(beta), float(np.corrcoef(x, y)[0, 1]))
-        print(f"{label:22s} {beta:8.4f} {intercept:10.4f} {fits[label][1]:7.4f} "
-              f"{abs(beta - 1):11.4f}")
+    beta, intercept = np.polyfit(x, y, 1)
+    corr = float(np.corrcoef(x, y)[0, 1])
+    print(f"  beta {beta:.4f}   intercept {intercept:.4f}   corr {corr:.4f}")
 
     print()
     print("  for comparison, holding one axis at a time:")
     print("    phase 8       NINE cats, harness drafts, 800 scores:  beta 0.9030")
     print("    S4's gate    ELEVEN cats, random partitions, 800   :  beta 1.0345")
     print(f"    this run     {len(settings.categories):>2} cats, harness drafts, "
-          f"{len(y):>3} scores  :  beta {fits['with S4 term'][0]:.4f}")
+          f"{len(y):>3} scores  :  beta {beta:.4f}")
 
     print()
-    print(f"  spread of parametric scores: without {x_without.std():.5f}, "
-          f"with {x_with.std():.5f}")
+    print(f"  spread of parametric scores: {x.std():.5f}")
     print(f"  spread of resampled scores : {y.std():.5f}")
 
     # A gate on the RECONSTRUCTION, not on beta. Beta is the finding; what has to be

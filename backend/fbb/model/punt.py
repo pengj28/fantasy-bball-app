@@ -45,10 +45,7 @@ from ..settings import get_settings
 from .imputation import Projection, opponent_weights, project_rosters, top_contributors
 from .marginal import MarginalResult, live_contributions, marginal_values
 from .numerics import safe_zscore, softmax
-from .winprob import (
-    category_moments, category_win_probability, matchup_win_probability, negated_mask,
-    poisson_binomial_slopes,
-)
+from .winprob import category_moments, matchup_grid, negated_mask
 
 
 @dataclass(frozen=True)
@@ -438,15 +435,13 @@ def _roster_fit(
 
     mine = layout.totals(lineup)
     theirs = np.stack([layout.totals(o.lineup) for o in opponents])
-    mu_a, var_a = category_moments(mine, layout)
-    mu_b, var_b = category_moments(theirs, layout)
+    mu_a, cov_a = category_moments(mine, layout)
+    mu_b, cov_b = category_moments(theirs, layout)
 
-    p = category_win_probability(
-        mu_a, var_a, mu_b, var_b, negated_mask(layout.categories)
-    )
+    grid = matchup_grid(mu_a, cov_a, mu_b, cov_b, negated_mask(layout.categories))
     mask = np.array([c in set(strategy.punts) for c in layout.categories], dtype=bool)
     weights = opponent_weights(np.array([o.strength for o in opponents]))
-    return float((matchup_win_probability(p, mask) * weights).sum())
+    return float((grid.matchup(mask) * weights).sum())
 
 
 def _end_state_roster(
@@ -610,7 +605,8 @@ def slope_normalization(
 
         slope(s) = sum over contested c of  top-weighted  dP(>=6)/dp_c
 
-    with `dP(>=6 of 11)/dp_c = P(exactly 5 of the OTHER 10)`. It measures what one unit of
+    with `dP/dp_c` taken through the shared factor (`MatchupGrid.slopes`) -- with
+    independent categories it is `P(exactly T-1 of the OTHERS)`. It measures what one unit of
     category improvement is worth under this build. Conceding categories flattens the
     tail, so a punt build's slope is smaller and its raw marginals are on a smaller
     scale; dividing it out equalises the LEVEL across builds while leaving each build's
@@ -627,11 +623,9 @@ def slope_normalization(
 
     mine = layout.totals(projection.teams[team].lineup)
     theirs = np.stack([layout.totals(o.lineup) for o in opponents])
-    mu_a, var_a = category_moments(mine, layout)
-    mu_b, var_b = category_moments(theirs, layout)
-    p = category_win_probability(
-        mu_a, var_a, mu_b, var_b, negated_mask(layout.categories)
-    )
+    mu_a, cov_a = category_moments(mine, layout)
+    mu_b, cov_b = category_moments(theirs, layout)
+    grid = matchup_grid(mu_a, cov_a, mu_b, cov_b, negated_mask(layout.categories))
     weights = opponent_weights(np.array([o.strength for o in opponents]))
 
     slopes = np.empty(len(menu))
@@ -639,30 +633,28 @@ def slope_normalization(
         mask = np.array(
             [c in set(strategy.punts) for c in layout.categories], dtype=bool
         )
-        # Slopes are evaluated at the strategy's OWN probabilities -- with the punted
-        # categories zeroed -- because that is the landscape those marginals were
-        # computed on. Using the unpunted p here would measure the wrong curve.
-        masked = np.where(mask, 0.0, p)
-        per_category = poisson_binomial_slopes(masked)
-        contested_slope = np.where(mask, 0.0, per_category).sum(axis=-1)
+        # Slopes are evaluated on the strategy's OWN landscape -- with the punted
+        # categories zeroed in every conditional -- because that is the landscape those
+        # marginals were computed on. Using the unpunted one would measure the wrong curve.
+        contested_slope = grid.slopes(mask).sum(axis=-1)
         slopes[i] = float(contested_slope @ weights)
 
     balanced_slope = slopes[0] if menu and menu[0] is BALANCED else _balanced_slope(
-        p, weights, layout
+        grid, weights
     )
     with np.errstate(divide="ignore", invalid="ignore"):
         factors = np.where(slopes > 0, balanced_slope / np.where(slopes > 0, slopes, 1.0), 1.0)
     return factors
 
 
-def _balanced_slope(p: np.ndarray, weights: np.ndarray, layout) -> float:
+def _balanced_slope(grid, weights: np.ndarray) -> float:
     """Balanced's slope, for when a lock has filtered Balanced out of the menu.
 
     The anchor has to stay Balanced even then: it is the scale every OTHER team in the
     league is priced with, so normalising to a surviving punt build instead would bend
     the whole board relative to the room.
     """
-    return float(poisson_binomial_slopes(p).sum(axis=-1) @ weights)
+    return float(grid.slopes().sum(axis=-1) @ weights)
 
 
 # -- opponent build inference --------------------------------------------------

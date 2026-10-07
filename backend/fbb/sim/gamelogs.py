@@ -90,6 +90,26 @@ class WeeklyLogs:
         return len(self.weeks)
 
 
+@dataclass(frozen=True)
+class GameRows:
+    """Every player-game of one season, unaggregated.
+
+    The weekly cache cannot answer two questions the covariance fit asks. A week a player
+    missed entirely has no row at all, so ABSENCE SPELLS are invisible in it -- which team
+    games did he sit out, and in runs of what length? And the regressed carry-forward behind
+    the projection-error fit wants per-game season rates with minutes. Both need the game
+    rows, with the team and the date, so the cache keeps them alongside the weekly totals.
+    """
+
+    season: str
+    person_id: np.ndarray       # (n,) int64
+    team_id: np.ndarray         # (n,) int64 -- the team he played FOR that night
+    game_id: np.ndarray         # (n,) int64
+    date: np.ndarray            # (n,) int64 as YYYYMMDD, sortable
+    stats: np.ndarray           # (n, len(CATEGORY_COLUMNS))
+    minutes: np.ndarray         # (n,)
+
+
 def cache_path(season: str = DEFAULT_SEASON) -> Path:
     return DATA_DIR / f"game_logs_{season.replace('/', '-')}.npz"
 
@@ -123,8 +143,58 @@ def fetch_game_logs(season: str = DEFAULT_SEASON, *, timeout: int = 120) -> Path
         weeks=weeks,
         team_week_games=team_weeks,
         columns=np.array(("person_id", "games", *CATEGORY_COLUMNS)),
+        **_game_rows(rows, headers),
     )
     return path
+
+
+def load_game_rows(season: str = DEFAULT_SEASON) -> GameRows:
+    """The unaggregated player-games. Raises `GameLogsUnavailable` with the fix.
+
+    A cache written before game rows were kept has the weekly arrays and nothing else; it
+    is still valid for the resample scorer, so only THIS loader refuses it.
+    """
+    path = cache_path(season)
+    rebuild = (
+        f"    .venv/bin/python backend/scripts/fetch_game_logs.py --season {season}\n"
+    )
+    if not path.exists():
+        raise GameLogsUnavailable(f"no game-log cache at {path}. Build it with:\n\n{rebuild}")
+    with np.load(path, allow_pickle=False) as data:
+        if "game_person" not in data.files:
+            raise GameLogsUnavailable(
+                f"the cache at {path} predates game-level rows. Rebuild it:\n\n{rebuild}"
+            )
+        return GameRows(
+            season=str(data["season"]),
+            person_id=data["game_person"],
+            team_id=data["game_team"],
+            game_id=data["game_id"],
+            date=data["game_date"],
+            stats=data["game_stats"],
+            minutes=data["game_minutes"],
+        )
+
+
+def _game_rows(rows, headers: Mapping[str, int]) -> dict[str, np.ndarray]:
+    """Arrays for `GameRows`, keyed as they are stored in the cache."""
+    stat_cols = [headers[name] for name in _SOURCE_COLUMNS]
+    return {
+        "game_person": np.array([int(r[headers["PLAYER_ID"]]) for r in rows], dtype=np.int64),
+        "game_team": np.array([int(r[headers["TEAM_ID"]]) for r in rows], dtype=np.int64),
+        "game_id": np.array([int(r[headers["GAME_ID"]]) for r in rows], dtype=np.int64),
+        "game_date": np.array(
+            [int(str(r[headers["GAME_DATE"]])[:10].replace("-", "")) for r in rows],
+            dtype=np.int64,
+        ),
+        "game_stats": np.array(
+            [[float(r[c]) if r[c] is not None else 0.0 for c in stat_cols] for r in rows]
+        ),
+        "game_minutes": np.array(
+            [float(r[headers["MIN"]]) if r[headers["MIN"]] is not None else 0.0
+             for r in rows]
+        ),
+    }
 
 
 def load_weekly_logs(season: str = DEFAULT_SEASON) -> WeeklyLogs:

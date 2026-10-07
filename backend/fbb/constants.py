@@ -76,6 +76,26 @@ DISPERSION = {
 #: file is optional rather than load-bearing -- see `projections/pf.py`.
 PF_RATE_SHRINKAGE = 0.747
 
+#: THE LIVE LAYER'S COVARIANCE IS FITTED TOO, and it lives in a committed artifact rather
+#: than here because it is three 12x12 matrices: `backend/data/covariance_fit.json`,
+#: written by `backend/scripts/build_covariance_fit.py` from two seasons of game logs.
+#: Same rule as everything in this tier -- refit it from data or leave it alone. What it
+#: holds, and the check each part passed before it was trusted:
+#:
+#:   weekly dispersion + correlation   per-game noise as it shows up in a WEEK. The fit
+#:                                     reproduces every DISPERSION value above to three
+#:                                     decimals when run per game, then comes out 5-25%
+#:                                     higher per week: games inside a week are positively
+#:                                     correlated (minutes trends, hot hands). Replicated on
+#:                                     2024-25 to within 0.04 on every correlation.
+#:   replaceable absence share         share of missed games that fall in spells long
+#:                                     enough to IR the player and stream a replacement.
+#:   projection error + skill          how far a season's per-game line lands from its
+#:                                     forecast, and how much of that Hashtag removes.
+#:
+#: DISPERSION above stays the G-score layer's input; see `model/variance.py` for why the
+#: two layers now carry different per-game noise on purpose.
+
 #: Slope of 2025-26 GP on 2024-25 GP (r=0.461, n=464): only ~49% of a player's
 #: deviation from league-mean GP carries to the next season. Used ONLY when a source
 #: supplies a historical game count rather than a forecast -- see GP_SHRINKAGE_ENABLED.
@@ -136,6 +156,25 @@ GP_SHRINKAGE_ENABLED = False
 #: Games in an NBA regular season, for the availability rate a = gp / GAMES_IN_SEASON.
 GAMES_IN_SEASON = 82
 
+#: Gauss-Hermite nodes for the one-factor integral in `winprob.matchup_grid`. A NUMERICAL
+#: setting, not a modelling one: it only controls how exactly the integral is evaluated,
+#: and cost is linear in it -- every node is one conditional DP for every candidate
+#: against every opponent, in the pricing layer's innermost loop.
+#:
+#: Measured against 64 nodes on a 300-candidate batch of the live league, as the worst
+#: error in a candidate's marginal value (typical |value| 0.066): 8 nodes 0.012, 12 0.0037,
+#: 16 0.0013, 24 0.0002. Sixteen keeps that near 2% of a typical value -- and costs only
+#: twelve DPs, because the four outermost nodes are pruned (see `winprob`). The one-factor
+#: approximation itself is off from an exact multivariate Normal by ~0.0035 on average,
+#: so finer quadrature than this buys precision the model does not have.
+MATCHUP_QUADRATURE_NODES = 16
+
+#: Ceiling on a category's loading-squared on the shared factor, so every category keeps at
+#: least 5% idiosyncratic variance. Without it a category almost entirely explained by the
+#: factor turns its conditional win probability into a step function, which a fixed set of
+#: quadrature nodes integrates badly. Never binds on real rosters (min residual 0.11).
+MAX_FACTOR_COMMUNALITY = 0.95
+
 # ---------------------------------------------------------------------------
 # VALIDATED BY TARGETED EXPERIMENT — not by the self-play harness, and not guesses
 # either. A separate tier because the evidence behind them is real but narrow:
@@ -170,6 +209,13 @@ VIABILITY_REST_WEIGHT = 0.15
 
 #: Softmax sharpness when weighting opponents by projected roster strength.
 TOP_TEAM_WEIGHT_BETA = 1.5
+
+#: Team games a manager loses at the start of an absence before knowing it is long enough
+#: to IR the player and pick somebody up. Input to the REPLACEABLE share in
+#: `covariance_fit.json`, which is otherwise measured: with this lag at 1, 2 and 3 games the
+#: share comes out 0.71, 0.59 and 0.50 (2025-26 and 2024-25 averaged). Two is a judgement
+#: about how fast this league reacts to injury news, nothing more.
+IR_REACTION_LAG_GAMES = 2
 
 #: Minimum weeks of real game-log history before empirical tau replaces parametric tau.
 MIN_WEEKS_FOR_EMPIRICAL_TAU = 8

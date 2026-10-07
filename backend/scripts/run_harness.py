@@ -53,7 +53,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend.fbb.pricing.board import static_board              # noqa: E402
 from backend.fbb.settings import get_settings                   # noqa: E402
-from backend.fbb.sim.ablation import zero_schedule_term        # noqa: E402
 from backend.fbb.sim.gamelogs import (                          # noqa: E402
     DEFAULT_SEASON, GameLogsUnavailable, load_weekly_logs,
 )
@@ -87,7 +86,7 @@ def _write_heartbeat(path: Path, label, args, team, seen, done, total,
         "team": team,
         "teams": get_settings().teams,
         "jobs": args.jobs,
-        "ablation": "schedule_term" if args.no_schedule_term else None,
+        "ablation": None,
         "done": done,
         "total": total,
         "started_at": started_wall,
@@ -155,9 +154,6 @@ def main() -> int:
                         help="which mix of opponent archetypes to draft against "
                              f"(default {DEFAULT_ROOM}, the price-taking market every "
                              "earlier measurement was taken in)")
-    parser.add_argument("--no-schedule-term", action="store_true",
-                        help="ABLATION: run the engine and the parametric scorer with "
-                             "S4's schedule-composition variance zeroed")
     args = parser.parse_args()
     label = args.label or args.policy
 
@@ -165,8 +161,6 @@ def main() -> int:
     started_wall = time.time()
     team = args.team or settings.my_team
     board = static_board()
-    if args.no_schedule_term:
-        zero_schedule_term(board)
     print(f"pool: {len(board.pool.players)} players from {board.pool.source_path.name}")
     print(f"league: {settings.teams} teams, ${settings.budget}, "
           f"{settings.roster_spots} spots, {len(settings.categories)} categories, "
@@ -180,10 +174,6 @@ def main() -> int:
     print(f"room:   {args.room} -- "
           + ", ".join(f"{n}x {k}" for k, n in sorted(counts.items()))
           + f"; the control seat plays {room_profiles(args.room, settings.team_names)[0]}")
-    if args.no_schedule_term:
-        print("ABLATION: S4's schedule-composition variance term is ZEROED, in the "
-              "engine\n          and in the parametric scorer. Compare arms on the "
-              "RESAMPLE delta only.")
 
     donors = None
     if not args.no_resample:
@@ -226,7 +216,6 @@ def main() -> int:
         board, n=args.n, policy=args.policy, donors=donors, weeks=args.weeks,
         team=team, first_seed=args.seed, log_path=log_path, progress=progress,
         jobs=args.jobs, season=(args.season if donors is not None else None),
-        ablation=("schedule_term" if args.no_schedule_term else None),
         room=args.room,
     )
     if heartbeat is not None:

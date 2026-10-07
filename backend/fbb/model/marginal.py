@@ -24,9 +24,9 @@ and there is no "would not crack it" case: C always displaces the weakest body. 
 displacement gate that zeroed 368 of 428 candidates was a consequence of the old 7-of-9
 rule, not of this reasoning.
 
-THE ONE CHEAP TRICK. Per-`(team, candidate)` lineup stats and every Phi evaluation are
-independent of which categories a strategy punts -- only the post-Phi mask and the DP
-depend on that. So the punt ensemble in phase 4 is one full pass plus one cheap DP re-run
+THE ONE CHEAP TRICK. Per-`(team, candidate)` lineup stats, the category covariance and the
+factor loadings are independent of which categories a strategy punts -- only the mask and
+the conditional DP depend on that. So the punt ensemble in phase 4 is one full pass plus one cheap DP re-run
 per build, not one pass per build. `marginal_values` takes a LIST of exclusion sets for exactly
 this reason.
 """
@@ -43,9 +43,7 @@ from ..settings import get_settings, settings_version
 from .imputation import (
     Projection, live_contributions, opponent_weights, project_rosters,
 )
-from .winprob import (
-    category_moments, category_win_probability, matchup_win_probability, negated_mask,
-)
+from .winprob import category_moments, matchup_grid, negated_mask
 
 
 @dataclass(frozen=True)
@@ -112,17 +110,13 @@ def objective_for(
     mine = layout.totals(projection.teams[team].lineup)
     theirs = np.stack([layout.totals(o.lineup) for o in opponents])
 
-    mu_a, var_a = category_moments(mine, layout)
-    mu_b, var_b = category_moments(theirs, layout)
-    p = category_win_probability(
-        mu_a, var_a, mu_b, var_b, negated_mask(layout.categories)
-    )
+    mu_a, cov_a = category_moments(mine, layout)
+    mu_b, cov_b = category_moments(theirs, layout)
+    grid = matchup_grid(mu_a, cov_a, mu_b, cov_b, negated_mask(layout.categories))
 
     weights = opponent_weights(np.array([o.strength for o in opponents]))
     masks = exclusion_masks(excluded, layout.categories)
-    return np.array([
-        float((matchup_win_probability(p, mask) * weights).sum()) for mask in masks
-    ])
+    return np.array([float((m * weights).sum()) for m in grid.matchups(masks)])
 
 
 def marginal_values(
@@ -167,7 +161,7 @@ def marginal_values(
 
     base_totals = layout.totals(me.lineup)
     opponent_totals = np.stack([layout.totals(o.lineup) for o in opponents])
-    mu_b, var_b = category_moments(opponent_totals, layout)
+    mu_b, cov_b = category_moments(opponent_totals, layout)
     negated = negated_mask(layout.categories)
 
     # -- candidate lineups ----------------------------------------------------
@@ -204,17 +198,16 @@ def marginal_values(
     # exactly zero at pick 0 only because the same error happened to cancel on both
     # sides. Sharing the path makes both facts structural.
     stacked = np.concatenate([np.zeros((1, delta.shape[1])), delta], axis=0)
-    mu_c, var_c = category_moments(base_totals[None, :] + stacked, layout)
+    mu_c, cov_c = category_moments(base_totals[None, :] + stacked, layout)
 
-    # (1 + candidates, opponents, categories) in one Phi call.
-    p = category_win_probability(
-        mu_c[:, None, :], var_c[:, None, :], mu_b[None, :, :], var_b[None, :, :], negated
-    )
+    # (1 + candidates, opponents) matchups, prepared once; each strategy re-runs only
+    # the conditional DP on top of it.
+    grid = matchup_grid(mu_c[:, None], cov_c[:, None], mu_b[None], cov_b[None], negated)
 
     values = np.empty((len(masks), len(candidates)))
     base_objective = np.empty(len(masks))
-    for s, mask in enumerate(masks):
-        weighted = matchup_win_probability(p, mask) @ weights   # (1 + candidates,)
+    for s, matchup in enumerate(grid.matchups(masks)):
+        weighted = matchup @ weights                            # (1 + candidates,)
         base_objective[s] = weighted[0]
         values[s] = weighted[1:] - weighted[0]
     values[:, already_there] = 0.0

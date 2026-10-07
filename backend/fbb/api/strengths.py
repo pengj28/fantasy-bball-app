@@ -25,9 +25,7 @@ import numpy as np
 
 from ..model.imputation import Projection, opponent_weights
 from ..model.marginal import live_contributions
-from ..model.winprob import (
-    category_moments, category_win_probability, negated_mask,
-)
+from ..model.winprob import category_moments, category_win_probability, negated_mask
 from ..settings import CATEGORY_LABELS
 
 
@@ -52,10 +50,12 @@ def category_strengths(board, projection: Projection, team: str) -> list[dict]:
     weights = opponent_weights(np.array([o.strength for o in opponents]))
     synthetic = weights @ theirs
 
-    mu_a, var_a = category_moments(mine, layout)
-    mu_b, var_b = category_moments(synthetic, layout)
+    # Averaging the opponents' TOTALS averages their covariances too, so the synthetic
+    # opponent carries a typical opponent's variance -- which is what the bars need.
+    mu_a, cov_a = category_moments(mine, layout)
+    mu_b, cov_b = category_moments(synthetic, layout)
     negated = negated_mask(layout.categories)
-    p = category_win_probability(mu_a, var_a, mu_b, var_b, negated)
+    p = category_win_probability(mu_a, cov_a, mu_b, cov_b, negated)
 
     return [
         {

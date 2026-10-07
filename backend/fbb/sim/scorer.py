@@ -39,9 +39,7 @@ from ..league.positions import coverage
 from ..league.state import DraftState
 from ..model.imputation import top_contributors
 from ..model.marginal import live_contributions
-from ..model.winprob import (
-    category_moments, category_win_probability, poisson_binomial_tail, negated_mask,
-)
+from ..model.winprob import category_moments, matchup_grid, negated_mask
 from ..settings import get_settings
 
 
@@ -91,14 +89,10 @@ def parametric_scores(board, state: DraftState) -> LeagueScores:
     chosen = lineups(board, state)
 
     totals = np.stack([layout.totals(chosen[name]) for name in teams])
-    mu, var = category_moments(totals, layout)
-
-    p = category_win_probability(
-        mu[:, None, :], var[:, None, :],
-        mu[None, :, :], var[None, :, :],
-        negated_mask(layout.categories),
-    )
-    matrix = poisson_binomial_tail(p)
+    mu, cov = category_moments(totals, layout)
+    matrix = matchup_grid(
+        mu[:, None], cov[:, None], mu[None], cov[None], negated_mask(layout.categories),
+    ).matchup()
 
     n = len(teams)
     off_diagonal = matrix.sum(axis=1) - np.diagonal(matrix)

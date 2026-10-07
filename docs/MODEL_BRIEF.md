@@ -183,6 +183,25 @@ to win, and that ordering drives the entire punt calculus.
 player's contribution enters through attempt volume. A first-order variance term for
 schedule composition is included — see §19.13.
 
+### 3a. Phase 14: the live layer carries a full covariance
+
+Everything above still describes the **static** G-score layer. Since phase 14 the **live**
+layer — every win probability, marginal value, trade and pickup delta — is computed from a
+different object: each player's weekly box score (12 raw stats) as a mean vector and a
+12×12 covariance, summed over the lineup, with categories derived from team totals by the
+delta method and the matchup computed with categories correlated through one shared
+factor (`winprob.matchup_grid`). Three measured defects drove it, on the live 20×7 league:
+
+| defect | measured | fix |
+|---|---|---|
+| categories treated as independent in the DP | real joint spread **0.77×** the model's | one-factor conditional DP, Gauss–Hermite |
+| projections treated as exact | carry-forward per-game sd PTS 3.5, correlated across stats; Hashtag keeps 0.68 of it | additive `E[G²]·Ω` term |
+| missed games all zeros, iid | 70% of missed games in spells ≥ 4; 59% replaceable at a 2-game lag | Bernoulli long-absence mixture with a wire replacement |
+
+Plus one the old fit could not see: per-game dispersion fitted on **weeks** comes out
+5–25% above `DISPERSION` (games inside a week are correlated). Fitted constants live in
+`backend/data/covariance_fit.json`; `docs/PLAN.md` phase 14 has the derivations and checks.
+
 ---
 
 ## 4. Static value: G-scores

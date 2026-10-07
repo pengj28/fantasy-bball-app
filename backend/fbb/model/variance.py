@@ -16,22 +16,32 @@ build, in two stacked pieces:
     literature-informed guess of 2.0 -- high-volume categories are LESS reliable to win
     than intuition says, and that ordering drives the whole punt calculus.
 
-ONE IMPLEMENTATION, TWO LAYERS. The static G-score layer and the live Model-B layer
-both call `weekly_stats`, differing only in the `availability` argument. That is
-deliberate: landmine 11 was a build where the static layer used sqrt(gp/82) and the
-live layer used gp/82, so the two disagreed exactly at fragile stars and produced a
-phantom positive fit-delta on injury-prone players. Sharing the function makes that
-class of divergence impossible to reintroduce by editing only one side.
+TWO LAYERS, TWO VARIANCE MODELS -- AND WHY THAT IS NOW SAFE. Until phase 14 both the
+static G-score layer and the live Model-B layer called `weekly_stats`, because landmine 11
+was a build where the two treated availability differently and fit delta -- live minus
+neutral -- picked up a phantom on fragile stars. Fit delta is now Model B against Model B
+(`marginal.neutral_marginals` runs the live layer at an empty draft), so the landmine
+cannot recur through the G-score layer, and the two have been allowed to diverge:
+
+  * `weekly_stats` (G-score). Diagonal variances, game-level dispersion. It is a RANKING
+    PRIOR -- a linearised value used to sort players and size opponents -- and the draft
+    it priced is over; re-fitting it would re-price that board for no win-probability gain.
+  * `weekly_covariance` (live). The full 12x12 weekly covariance of a player's box score,
+    which is what every win probability in the app is computed from. See its section below.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from typing import Sequence
 
 import numpy as np
 
 from ..constants import DISPERSION, GAMES_PER_WEEK, GAMES_PER_WEEK_VAR
 from ..projections.schema import PlayerProjection
+from ..settings import DATA_DIR
 from ..settings import COUNTING_CATEGORIES, PERCENTAGE_CATEGORIES, PERCENTAGE_COMPONENTS
 
 
@@ -258,3 +268,283 @@ def _availability_array(
             f"availability has shape {a.shape}, expected ({n},) to match the players"
         )
     return a
+
+
+# =============================================================================
+# THE LIVE LAYER: a player's whole weekly box score, as one covariance matrix
+# =============================================================================
+#
+# Phase 14 replaced the live layer's per-category variances with this, after measuring
+# the old model against real player-weeks on the live 20x7 league. Per category it was
+# well calibrated (slopes 0.95-1.04). It went wrong in three places, all of them
+# variance it could not see:
+#
+#   1. CATEGORIES MOVE TOGETHER. A four-game week lifts a player's PTS, REB, AST, 3PM,
+#      STL, BLK and TO at once, and a hot shooting week wins FG% and PTS together
+#      (shooting luck correlates 0.54 with points). The old model computed the shared
+#      schedule term `Var[G] r^2` per category and then threw its covariance away, so the
+#      Poisson-binomial DP treated nine correlated outcomes as nine coin flips. Measured:
+#      the real joint outcome's spread was 0.77x the model's. That is section 4.2's
+#      threshold amplification, real, but overstated by a third.
+#   2. PROJECTIONS ARE NOT KNOWN. Every scorer in this repo rescaled to the projections,
+#      so none could see their error. A season's per-game line lands ~3.5 PTS from a
+#      regressed carry-forward, and the errors move together (a role change moves
+#      PTS, FGA, AST and TO as one).
+#   3. ABSENCES ARRIVE IN BLOCKS, AND LONG ONES GET A REPLACEMENT. `gp/82` thinned every
+#      game independently and filled nothing. Real absences are clustered -- 70% of
+#      missed games fall in spells of four or more -- and a team with IR slots fills a
+#      long one from the wire.
+#
+# ADDITIVITY SURVIVES, which is the whole reason this is affordable. Players are
+# independent, so a team's covariance is the SUM of its players' 12x12 matrices, exactly
+# as a team's mean is the sum of their means. A lineup is still `values[lineup].sum()`
+# and a swap is still a subtract-and-add; the matrices just make each row wider. The
+# categories -- ratios like FG% included -- are derived from team totals at the end, in
+# `winprob.category_moments`.
+
+#: Raw per-game box-score stats the live covariance is carried in. Every category this
+#: model can score is a function of these: counting ones directly (FGMI is fga - fgm) and
+#: the percentages as ratios. Order matches `sim.gamelogs.CATEGORY_COLUMNS`, which is
+#: what the fit is measured from.
+RAW_STATS: tuple[str, ...] = (
+    "fgm", "fga", "ftm", "fta", "fg3m", "pts", "reb", "ast", "stl", "blk", "tov", "pf",
+)
+
+#: The coordinates per-game noise is FITTED in. As RAW_STATS, except each `makes` column
+#: is replaced by MAKES LUCK: makes minus the player's own percentage times attempts.
+#:
+#: Why not fit makes directly: a quasi-Poisson `phi * rate` is the wrong shape for makes.
+#: Given attempts they are binomial, so their variance depends on the player's percentage
+#: and a pooled phi would misprice a 60% centre against a 35% wing. In these coordinates
+#: makes luck has variance `fga * p * (1 - p)` times a fitted dispersion -- which comes
+#: out 0.93 for FG and 1.05 for FT, i.e. binomial, which is the check -- and it is
+#: uncorrelated with attempts by construction. Makes are recovered linearly afterwards.
+NOISE_COORDS: tuple[str, ...] = (
+    "fga", "fgm_luck", "fta", "ftm_luck",
+    "fg3m", "pts", "reb", "ast", "stl", "blk", "tov", "pf",
+)
+
+COVARIANCE_FIT_PATH = DATA_DIR / "covariance_fit.json"
+
+
+@dataclass(frozen=True)
+class CovarianceFit:
+    """The fitted constants behind `weekly_covariance`. See `build_covariance_fit.py`."""
+
+    #: (12,) over NOISE_COORDS. Per-game-equivalent dispersion, measured on WEEKS.
+    dispersion: np.ndarray
+
+    #: (12, 12) over NOISE_COORDS. Within-player correlation of weekly residuals.
+    correlation: np.ndarray
+
+    #: (12, 12) over RAW_STATS, per-game units squared. Error of a regressed
+    #: carry-forward, net of the sampling noise in the season it is scored against.
+    carry_forward_error: np.ndarray
+
+    #: Share of the carry-forward error variance a real projection system still has.
+    projection_skill: float
+
+    #: Share of missed games that a replacement plays.
+    replaceable_share: float
+
+    @property
+    def projection_error(self) -> np.ndarray:
+        """(12, 12) over RAW_STATS. The error covariance of the projections in use."""
+        return self.projection_skill * self.carry_forward_error
+
+
+def load_covariance_fit(path: Path | None = None) -> CovarianceFit:
+    """Read the committed fit. Raises with the rebuild command if it is missing."""
+    return _load_covariance_fit(str(path or COVARIANCE_FIT_PATH))
+
+
+@lru_cache(maxsize=4)
+def _load_covariance_fit(path: str) -> CovarianceFit:
+    if not Path(path).exists():
+        raise FileNotFoundError(
+            f"no covariance fit at {path}. It is committed; if it is genuinely missing, "
+            f"rebuild it (needs both seasons' game-log caches):\n\n"
+            f"    .venv/bin/python backend/scripts/build_covariance_fit.py\n"
+        )
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    if tuple(raw["noise_coords"]) != NOISE_COORDS or tuple(raw["raw_stats"]) != RAW_STATS:
+        # A fit laid out for a different column order would silently mis-assign every
+        # number in three matrices. The names are stored precisely so this can be checked.
+        raise ValueError(f"{path} was fitted for a different stat layout; rebuild it")
+    return CovarianceFit(
+        dispersion=np.array([raw["weekly_dispersion"][c] for c in NOISE_COORDS]),
+        correlation=np.array(raw["weekly_correlation"], dtype=float),
+        carry_forward_error=np.array(raw["carry_forward_error"], dtype=float),
+        projection_skill=float(raw["projection_skill"]),
+        replaceable_share=float(raw["replaceable_absence_share"]),
+    )
+
+
+@dataclass(frozen=True)
+class Replacement:
+    """What plays an absent player's slot during a long absence: the waiver wire.
+
+    A per-game line and an availability, nothing more. It is a STATISTICAL stand-in for
+    "whoever you pick up", in the same spirit as imputation's stand-ins, and it is never a
+    reservation -- every team's injuries draw on the same notional wire.
+    """
+
+    rates: np.ndarray       # (12,) per-game, over RAW_STATS
+    availability: float
+
+
+@dataclass(frozen=True)
+class WeeklyCovariance:
+    """Per-player weekly moments of the raw box score, aligned to one player ordering."""
+
+    person_ids: np.ndarray
+    mean: np.ndarray        # (n, 12) over RAW_STATS
+    cov: np.ndarray         # (n, 12, 12) over RAW_STATS
+
+    def __len__(self) -> int:
+        return len(self.person_ids)
+
+
+def raw_rates(players: Sequence[PlayerProjection]) -> np.ndarray:
+    """(n, 12) per-game rates over RAW_STATS."""
+    return np.array(
+        [[getattr(p, stat) for stat in RAW_STATS] for p in players], dtype=float
+    ).reshape(len(players), len(RAW_STATS))
+
+
+def replacement_level(
+    players: Sequence[PlayerProjection], tier: Sequence[int]
+) -> Replacement:
+    """The average per-game line across `tier`, at the tier's MEDIAN availability.
+
+    Median, not mean, because the tier holds a few players projected for 20-30 games --
+    hurt, or not in a rotation yet -- and nobody streams an injured man into an injury
+    slot. Their per-game lines still count: per game is per game.
+    """
+    if not len(tier):
+        return Replacement(rates=np.zeros(len(RAW_STATS)), availability=0.0)
+    chosen = [players[i] for i in tier]
+    return Replacement(
+        rates=raw_rates(chosen).mean(axis=0),
+        availability=float(np.median(player_availability(chosen))),
+    )
+
+
+def per_game_covariance(rates: np.ndarray, fit: CovarianceFit) -> np.ndarray:
+    """(n, 12, 12) over RAW_STATS: one game's box-score covariance for each player.
+
+    Built in NOISE_COORDS, where the fitted structure is simple -- `sd_k = sqrt(phi_k *
+    scale_k)` with a pooled correlation -- then mapped to RAW_STATS by the linear map
+    `makes = pct * attempts + luck`. Everything here is per player, so a team's figure is
+    still a plain sum.
+    """
+    n = rates.shape[0]
+    fgm, fga, ftm, fta = rates[:, 0], rates[:, 1], rates[:, 2], rates[:, 3]
+    p = np.divide(fgm, fga, out=np.zeros(n), where=fga > 0)
+    q = np.divide(ftm, fta, out=np.zeros(n), where=fta > 0)
+
+    scale = np.column_stack([fga, fga * p * (1 - p), fta, fta * q * (1 - q), rates[:, 4:]])
+    sd = np.sqrt(fit.dispersion * np.clip(scale, 0.0, None))
+    coord_cov = fit.correlation[None] * sd[:, :, None] * sd[:, None, :]
+
+    # raw = T @ coords. Rows are RAW_STATS, columns NOISE_COORDS.
+    T = np.zeros((n, len(RAW_STATS), len(NOISE_COORDS)))
+    T[:, 0, 0], T[:, 0, 1] = p, 1.0          # fgm = p * fga + fgm_luck
+    T[:, 1, 0] = 1.0                         # fga
+    T[:, 2, 2], T[:, 2, 3] = q, 1.0          # ftm = q * fta + ftm_luck
+    T[:, 3, 2] = 1.0                         # fta
+    for k in range(4, len(RAW_STATS)):
+        T[:, k, k] = 1.0
+    return T @ coord_cov @ T.transpose(0, 2, 1)
+
+
+def _active_week(
+    rates: np.ndarray, availability: np.ndarray, fit: CovarianceFit
+) -> tuple[np.ndarray, np.ndarray]:
+    """Weekly mean and covariance for a player who is NOT in a long absence.
+
+    `G` is games played this week. With per-game noise `S`, per-game rate `r` and a
+    projection error `delta` on `r` (mean zero, covariance Omega, independent of `G`):
+
+        week      = sum of G games, each r + delta + noise
+        E[week]   = E[G] r
+        Cov[week] = E[G] S  +  Var[G] r r^T  +  E[G^2] Omega
+
+    The middle term is the schedule term this module has always had, now kept as a full
+    outer product -- it is the SAME random G for every stat, which is precisely the
+    covariance the old per-category layer discarded. The last is new: a projection that
+    is off by delta is off by G * delta that week.
+    """
+    expected, variance = games_played_moments(availability)
+    eg = expected[:, None, None]
+    vg = variance[:, None, None]
+    S = per_game_covariance(rates, fit)
+    mean = expected[:, None] * rates
+    cov = (
+        eg * S
+        + vg * rates[:, :, None] * rates[:, None, :]
+        + (eg**2 + vg) * fit.projection_error[None]
+    )
+    return mean, cov
+
+
+def weekly_covariance(
+    players: Sequence[PlayerProjection],
+    *,
+    replacement: Replacement | None,
+    fit: CovarianceFit | None = None,
+) -> WeeklyCovariance:
+    """Each player's weekly box score as a mean vector and a 12x12 covariance.
+
+    AVAILABILITY IS A MIXTURE OF TWO KINDS OF WEEK. With `a = gp/82` and `s` the fitted
+    replaceable share of missed games:
+
+        pi = (1 - a) * s                       P(this is a long-absence week)
+        long-absence week   the replacement plays the slot
+        ordinary week       the player plays, missing games independently at a rate
+                            that makes the overall availability come out to exactly a:
+                            a_active = a / (1 - pi)
+
+    and the mixture's moments are
+
+        mean = (1 - pi) m_p + pi m_r
+        cov  = (1 - pi) C_p + pi C_r + pi (1 - pi) (m_p - m_r)(m_p - m_r)^T
+
+    The last term is what clustering buys: a week the star is out is a whole week of the
+    wire, not a game thinned off each of four weeks, and that bigger swing is real
+    variance the old per-game thinning understated.
+
+    GP UNCERTAINTY NEEDS NO TERM OF ITS OWN, and that is a result rather than an omission.
+    If true availability A is unknown with mean `a`, a long-absence week is Bernoulli(A),
+    and a Bernoulli whose probability is itself uncertain is just Bernoulli(E[A]) for one
+    week. The forecast's error moves the season, not the week.
+
+    `replacement=None` turns the wire off: every missed game is a zero, as before phase 14.
+    """
+    fit = fit or load_covariance_fit()
+    rates = raw_rates(players)
+    a = player_availability(players)
+
+    if replacement is None:
+        mean, cov = _active_week(rates, a, fit)
+    else:
+        pi = (1.0 - a) * fit.replaceable_share
+        active = np.divide(a, 1.0 - pi, out=np.zeros_like(a), where=pi < 1.0)
+        mean_p, cov_p = _active_week(rates, active, fit)
+        mean_r, cov_r = _active_week(
+            replacement.rates[None, :], np.array([replacement.availability]), fit
+        )
+        gap = mean_p - mean_r
+        w = pi[:, None]
+        mean = (1.0 - w) * mean_p + w * mean_r
+        cov = (
+            (1.0 - w)[:, :, None] * cov_p
+            + w[:, :, None] * cov_r
+            + (pi * (1.0 - pi))[:, None, None] * gap[:, :, None] * gap[:, None, :]
+        )
+
+    return WeeklyCovariance(
+        person_ids=np.array([p.person_id for p in players], dtype=np.int64),
+        mean=mean,
+        cov=cov,
+    )

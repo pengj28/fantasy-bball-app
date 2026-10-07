@@ -10,8 +10,12 @@ import numpy as np
 import pytest
 
 from backend.fbb.constants import DISPERSION, GAMES_PER_WEEK, GAMES_PER_WEEK_VAR
+from dataclasses import replace
+
 from backend.fbb.model.variance import (
-    games_played_moments, player_availability, weekly_stats,
+    NOISE_COORDS, RAW_STATS, CovarianceFit, Replacement, games_played_moments,
+    load_covariance_fit, per_game_covariance, player_availability, raw_rates,
+    weekly_covariance, weekly_stats,
 )
 from backend.tests.conftest import make_player
 
@@ -131,3 +135,116 @@ def test_player_availability_reads_gp_over_82():
 def test_availability_shape_is_validated():
     with pytest.raises(ValueError, match="shape"):
         weekly_stats([make_player(), make_player()], availability=np.array([1.0]))
+
+
+# =============================================================================
+# The live layer's full covariance (phase 14)
+# =============================================================================
+
+#: Poisson noise, no correlation, no projection error: hand-checkable algebra.
+PLAIN = CovarianceFit(
+    dispersion=np.ones(len(NOISE_COORDS)),
+    correlation=np.eye(len(NOISE_COORDS)),
+    carry_forward_error=np.zeros((len(RAW_STATS), len(RAW_STATS))),
+    projection_skill=1.0,
+    replaceable_share=0.6,
+)
+
+PTS = RAW_STATS.index("pts")
+
+
+def test_without_the_wire_availability_is_linear_in_the_mean():
+    """`replacement=None` is the pre-phase-14 semantics: every missed game is a zero."""
+    player = make_player(gp=41, pts=20.0)
+    weekly = weekly_covariance([player], replacement=None, fit=PLAIN)
+    assert weekly.mean[0, PTS] == pytest.approx(GAMES_PER_WEEK * 0.5 * 20.0)
+
+
+def test_the_wire_plays_only_the_replaceable_share_of_missed_games():
+    """mean = own expected production + pi * the replacement's, pi = (1 - a) * share.
+    The player's own contribution is unchanged: a_active is chosen so that overall
+    availability still comes out at exactly gp/82."""
+    player = make_player(gp=41, pts=20.0)
+    wire = Replacement(rates=raw_rates([make_player(pts=10.0)])[0], availability=1.0)
+    weekly = weekly_covariance([player], replacement=wire, fit=PLAIN)
+
+    pi = 0.5 * PLAIN.replaceable_share
+    expected = GAMES_PER_WEEK * 0.5 * 20.0 + pi * GAMES_PER_WEEK * 10.0
+    assert weekly.mean[0, PTS] == pytest.approx(expected)
+
+
+def test_a_player_who_never_misses_never_meets_the_replacement():
+    player = make_player(gp=82)
+    wire = Replacement(rates=raw_rates([make_player(pts=5.0)])[0], availability=1.0)
+    with_wire = weekly_covariance([player], replacement=wire, fit=PLAIN)
+    without = weekly_covariance([player], replacement=None, fit=PLAIN)
+    assert with_wire.mean == pytest.approx(without.mean)
+    assert with_wire.cov == pytest.approx(without.cov)
+
+
+def test_a_clustered_absence_is_a_bigger_swing_than_the_same_games_missed_singly():
+    """Same expected production either way -- a replacement who produces nothing adds no
+    mean -- but missing a whole week at once is a larger week-to-week swing than losing a
+    game off each of several weeks. That gap is the variance iid thinning understated."""
+    player = make_player(gp=41, pts=20.0)
+    nobody = Replacement(rates=np.zeros(len(RAW_STATS)), availability=0.0)
+    clustered = weekly_covariance([player], replacement=nobody, fit=PLAIN)
+    singly = weekly_covariance([player], replacement=None, fit=PLAIN)
+
+    assert clustered.mean[0, PTS] == pytest.approx(singly.mean[0, PTS])
+    assert clustered.cov[0, PTS, PTS] > 1.2 * singly.cov[0, PTS, PTS]
+
+
+def test_makes_are_binomial_given_attempts():
+    """In noise coordinates makes = p * attempts + luck, luck binomial and independent of
+    attempts. So per game Var(makes) = p^2 Var(attempts) + fga p (1-p), and
+    Cov(makes, attempts) = p Var(attempts)."""
+    rates = raw_rates([make_player(fgm=6.0, fga=12.0)])
+    S = per_game_covariance(rates, PLAIN)[0]
+    fgm, fga = RAW_STATS.index("fgm"), RAW_STATS.index("fga")
+    assert S[fga, fga] == pytest.approx(12.0)                  # phi = 1: Poisson
+    assert S[fgm, fga] == pytest.approx(0.5 * 12.0)
+    assert S[fgm, fgm] == pytest.approx(0.25 * 12.0 + 12.0 * 0.25)
+
+
+def test_projection_error_enters_as_expected_games_squared():
+    """A per-game error delta becomes G * delta in a week, so it adds E[G^2] * Omega."""
+    omega = np.zeros((len(RAW_STATS), len(RAW_STATS)))
+    omega[PTS, PTS] = 9.0
+    fit = replace(PLAIN, carry_forward_error=omega, projection_skill=0.5)
+    player = make_player()
+    with_error = weekly_covariance([player], replacement=None, fit=fit)
+    without = weekly_covariance([player], replacement=None, fit=PLAIN)
+
+    second_moment = GAMES_PER_WEEK**2 + GAMES_PER_WEEK_VAR
+    assert with_error.cov[0, PTS, PTS] - without.cov[0, PTS, PTS] == pytest.approx(
+        second_moment * 0.5 * 9.0
+    )
+
+
+def test_the_committed_fit_is_well_formed():
+    """The artifact every win probability is computed from. Shape and sanity only -- the
+    numbers' provenance is `build_covariance_fit.py`, which refuses to write a fit whose
+    estimator does not reproduce DISPERSION."""
+    fit = load_covariance_fit()
+    assert fit.correlation == pytest.approx(fit.correlation.T)
+    assert np.diag(fit.correlation) == pytest.approx(np.ones(len(NOISE_COORDS)))
+    assert np.abs(fit.correlation).max() <= 1.0
+    assert np.linalg.eigvalsh(fit.correlation).min() > 0
+    assert np.linalg.eigvalsh(fit.carry_forward_error).min() > -1e-9
+    assert 0.0 < fit.projection_skill <= 1.0
+    assert 0.0 < fit.replaceable_share < 1.0
+    # makes luck should be close to binomial; the check the fit passed when it was built
+    for coord in ("fgm_luck", "ftm_luck"):
+        assert 0.85 < fit.dispersion[NOISE_COORDS.index(coord)] < 1.15
+
+
+def test_every_players_weekly_matrix_is_a_covariance():
+    players = [make_player(gp=gp, pts=pts, fgm=f, fga=2 * f + 1)
+               for gp, pts, f in ((82, 30.0, 10.0), (45, 12.0, 4.0), (0, 8.0, 3.0))]
+    wire = Replacement(rates=raw_rates([make_player()])[0], availability=0.9)
+    weekly = weekly_covariance(players, replacement=wire)
+    for cov in weekly.cov:
+        assert cov == pytest.approx(cov.T)
+        assert np.linalg.eigvalsh(cov).min() > -1e-9
+

@@ -173,6 +173,22 @@ def test_fit_delta_steers_away_from_what_you_already_have(board, tmp_path):
        would assert the coincidence rather than the mechanism. This is the same kind of
        entry as point 3 -- a real modelling consequence of a roster-rule change, recorded
        with its numbers instead of quietly asserting less.
+
+    5. PHASE 14 TOOK THE ABSOLUTE `blk` CLAIM, and the reason is the same shape again.
+
+       The stockpiled arm never LOCKED blocks: its projected BLK win rate is ~0.60 under
+       both models, because the four positionally forced picks are guards and the team
+       is weak in REB (0.34) and FG% (0.41). So the old -0.37 was never saturation. Under
+       independent categories a big's REB, FG% and BLK were three separate bets; with the
+       correlated matchup they are one bundle, and a big helps this arm in the two big
+       categories it is LOSING. The block-specific swing washes out:
+
+                     fg_pct   reb     blk     pts     ast     tov
+           phase 13  -0.426  -0.185  -0.373  +0.694  +0.832  -0.751
+           phase 14  -0.006  +0.057  -0.050  +0.308  +0.529  -0.459
+
+       What survives in both is the thing the test is named after, stated relatively: the
+       swing points AWAY from what the three picks gave and TOWARD what they did not.
     """
     sc = board.scored
     blk = sc.category_index("blk")
@@ -221,9 +237,8 @@ def test_fit_delta_steers_away_from_what_you_already_have(board, tmp_path):
     def corr(category):
         return float(np.corrcoef(swing, g[shared, sc.category_index(category)])[0, 1])
 
-    # What I now have, I want less of. Blocks only: `reb` went to zero when the position
-    # maximums were removed, because both arms now impute the same big. See point 4.
-    assert corr("blk") < -0.2
+    # What I now have, I want less of THAN what I lack. Relative, not absolute: see 5.
+    assert corr("blk") < corr("ast") - 0.3
     # And what those three picks did NOT give me, I want more of. Assists only: `pts`
     # is confounded by positional forcing at seven spots. See point 3 above.
     assert corr("ast") > 0.2

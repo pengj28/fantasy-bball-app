@@ -133,6 +133,7 @@ Plus two invariants this build established that the spec states only implicitly:
 | 10 | **The league added two categories** | §2–§4 amendments | ✅ built and re-measured — and the two are why β moved |
 | 11 | Outside review + seven measurements | — | ✅ done — two of its own verdicts withdrawn |
 | 12 | **The remodel** | §12, §16.5 | 🚧 S1–S6 built and measured; the sign flipped to **+0.0158**, S7 is next |
+| 14 | **Live-layer calibration remodel** | — | ✅ correlated categories, projection error, clustered absences; matchup slope vs real weeks 0.80 → 1.03 |
 
 **354 backend tests + 13 frontend tests passing.** The tool is usable: one command, one
 URL, keyboard-driven live entry. Four of the five planned tabs are built; "My Team" stays
@@ -2930,3 +2931,138 @@ New, and pinned by tests:
   appears and `Punt PTS` withdraws, with no restart;
 - **no two builds in the active menu concede the same set** — the generalised form of the
   duplicate-Balanced bug.
+
+---
+
+# Phase 14 — The live layer stops treating a week as nine coin flips ✅ (2026-10-07)
+
+**Why.** Leaguemates' models put this league's best team at ~62% against the field; this
+one said 70.2%, put the worst team in the 30s, and swung trade deltas far harder. The top
+three agreed. An audit (2026-10-06) found the gap was not one bug but three variance
+sources the live layer could not see, all overstating confidence in the same direction,
+and every in-repo check was blind to them because every scorer — the resample one
+included — rescales to the projections and shares the independence assumption's inputs.
+
+## What was measured before anything changed
+
+On the live 20×7, nine-category league, against real 2025-26 player-weeks:
+
+| check | result | reading |
+|---|---|---|
+| per-category win probability, model vs real weeks | slopes 0.95–1.04 | the per-category layer was **fine** |
+| matchup (≥5 of 9), model vs real JOINT weeks | slope **0.77** | the DP's independence overstated every edge by ~⅓ |
+| same, with the DP fed the real marginals | slope 0.79 | the error is the independence, not the marginals |
+| per-game rate, regressed carry-forward → next season | rel. error ~20%, GP r = **0.20** | projections were treated as exact |
+| missed games in spells ≥ 4 games | **70%** | absences are clustered, and long ones get a pickup |
+
+`gp/82` with no replacement also moved rankings more than anything else: rank correlation
+0.72 against a per-game ranking, with teams moving up to ten places.
+
+## What changed
+
+**One object replaces the per-category variances**: each player's weekly box score — the 12
+raw stats in `variance.RAW_STATS` — as a mean vector and a 12×12 covariance. Players are
+independent, so a team's covariance is the sum of its players' matrices exactly as its mean
+is the sum of their means; the subtract-and-add swap and every vectorised candidate batch
+survive. Categories are derived from team totals at the end by the delta method
+(`winprob.category_moments`), which reproduces phase 12's S4 schedule-composition term as
+a special case rather than as three bolted-on accumulators.
+
+A player's week (`variance.weekly_covariance`):
+
+```
+active week   E = E[G] r        Cov = E[G] S  +  Var[G] r rᵀ  +  E[G²] Ω
+mixture       pi = (1 − a) · s                     long absence → the wire plays the slot
+              mean = (1 − pi) m_p + pi m_r
+              cov  = (1 − pi) C_p + pi C_r + pi (1 − pi)(m_p − m_r)(m_p − m_r)ᵀ
+```
+
+`S` is the fitted per-game covariance (weekly-conditional), `Var[G] r rᵀ` is the schedule
+term the old layer had but kept only on the diagonal, `Ω` is projection error. GP
+uncertainty needs no term of its own: a Bernoulli whose probability is uncertain is a
+Bernoulli at its mean, for one week.
+
+**The matchup** (`winprob.matchup_grid`): the nine category differences are jointly Normal;
+their correlation is approximated by ONE shared factor (one-step principal-axis factoring),
+and given the factor the categories are independent, so the existing DP runs conditionally
+at each Gauss–Hermite node and the results are averaged. Marginals stay exactly Φ(z);
+`P(A beats B) + P(B beats A) = 1` stays exact; identity correlation reproduces the old DP to
+1e-16.
+
+## Fitted constants (`backend/data/covariance_fit.json`, `build_covariance_fit.py`)
+
+| quantity | value | check it passed |
+|---|---|---|
+| weekly dispersion | PTS 4.10, REB 1.80, AST 1.62 … (5–25% above `DISPERSION`) | same estimator run per GAME reproduces `DISPERSION` to 0.0003 |
+| makes-luck dispersion | FG 0.93, FT 1.05 | binomial, as theory says |
+| stat correlation | e.g. shooting luck × PTS 0.54 | replicated on 2024-25 within 0.04 everywhere |
+| replaceable share | 0.588 | 0.599 / 0.577 in the two seasons; at a 2-game reaction lag (GUESS) |
+| carry-forward error | per-game sd PTS 3.5, REB 0.84, AST 0.97 | absolute error flat across minutes tiers; relative error halves for stars |
+| projection skill | 0.678 | efficient-forecaster identity: Var(T−CF) = Var(H err) + Var(H−CF) |
+
+The pooled correlation came out with one eigenvalue at −0.002 — not noise: PTS is an exact
+linear combination of the shooting stats, so the coordinates are collinear and pairwise
+pooling need not give a valid matrix. It is projected to the nearest valid one (largest
+change 0.002), which a test caught before it shipped.
+
+## Alternatives measured and rejected
+
+- **Plain PCA loadings** — equal accuracy on real rosters, wrong limit: near-identity R hands
+  one category the whole factor and the quadrature integrates a step function.
+- **SMC starting communalities** — the textbook choice; no more accurate against an exact
+  multivariate-Normal answer (mean error 0.0036 vs 0.0039 for max-|r|) and needs a matrix
+  inverse per pair, which was a quarter of the runtime.
+- **Two factors** — worst-case error 0.0097 vs 0.0139, at 7× the cost.
+- **Relative projection error** — fit is clean but heteroscedastic by minutes tier; would
+  overstate star uncertainty by ~2×.
+- **Re-fitting the G-score layer** — it is a ranking prior for a finished draft; re-fitting
+  re-prices that board for no win-probability gain. `weekly_stats` is deliberately unchanged
+  and `variance.py` says why the two layers may now diverge (fit delta is Model B vs Model B).
+
+## Results
+
+`check_calibration.py`, like for like (projection error and absences off, since the
+resample has neither):
+
+| scorer | slope vs real joint weeks | mean \|err\| | worst |
+|---|---|---|---|
+| independent DP (phase 13) | 0.801 | 0.0254 | 0.075 |
+| **phase 14** | **1.027** | **0.0088** | **0.034** |
+
+The live league, same state, old code vs new: spread (sd of vs-field) **0.080 → 0.049**;
+top three 66.9 / 62.4 / 60.6 → 62.7 / 57.9 / 56.7 (same three, same order); bottom
+37.5 → ~43. Rank moves come mostly from availability: the kim clan 5 → 10, mippers 9 → 6,
+arib 6 → 4. Mean |Δ vs field| over eight realistic one-for-ones: **0.59×** the old.
+
+Punt normalisation now depends on WHICH category is conceded: at pick 0 Punt PTS 0.988,
+REB 1.005, 3PM 1.026, FT% 1.088, TO 1.229, where independence made every single punt
+1.125. PTS is the most redundant with the shared factor; TO moves against it.
+
+## What it cost
+
+The matchup does ~12 conditional DPs plus a normal CDF per node instead of one DP. After
+a count-first capped DP (5× on its own), power iteration in place of `eigh`, node pruning
+and a shared prefix/suffix DP across punt masks (exact, pinned by a test), the draft-time
+pricing paths run **~3.5–4× slower**: full suite 18 → ~65 minutes, the WTP-heavy
+`test_trades` fixture 40 → 150 s. A locked-draft snapshot — the in-season path — is ~3 s.
+If next season's draft night needs it faster, the lever is the WTP frontier's number of
+objective calls, not the matchup.
+
+## Open, and stated rather than hidden
+
+- **Projection skill is the optimistic end.** Efficiency credits any noise in Hashtag's
+  departures from carry-forward as skill.
+- **One-factor approximation error**: mean 0.0035, worst ~0.016 against exact MVN.
+- **Mid-draft trade analysis.** Fourteen empty bystanders are identical imputed rosters,
+  and the analyzer re-fits them after a trade. Giving Jokic away for nothing on the trades
+  fixture: −0.182 with the league held still, **+0.008** in the payload, because the clones'
+  best response to the new superteam moved (+0.03 in phase 13, +0.19 now). The sign test now
+  asserts the held-still effect and the top-weighted column. Whether empty bystanders
+  should re-plan at all is a product decision, not a modelling one; post-draft it does not
+  arise (nobody has an open slot unless on IR).
+- **Not modelled**: players on the same NBA team share a schedule; the replacement tier is
+  static (ranks 141–160 by baseline value); the 2-game IR reaction lag is a GUESS.
+- **Retired**: `check_pct_variance.py` and the harness's `--no-schedule-term` ablation —
+  the columns they zeroed no longer exist, and zeroing their old positions would have
+  silently corrupted the covariance. Every harness number in phases 8–13 was measured
+  under the old engine.

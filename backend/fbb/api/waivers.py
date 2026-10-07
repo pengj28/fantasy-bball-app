@@ -52,9 +52,7 @@ import numpy as np
 from ..league.state import DraftState
 from ..model.imputation import Projection, opponent_weights, project_rosters
 from ..model.marginal import live_contributions, undrafted_candidates
-from ..model.winprob import (
-    category_moments, category_win_probability, matchup_win_probability, negated_mask,
-)
+from ..model.winprob import category_moments, matchup_grid, negated_mask
 from ..settings import CATEGORY_LABELS, get_settings
 
 
@@ -181,7 +179,7 @@ def _score(board, projection: Projection, team: str, candidates, layout) -> dict
 
     base_totals = layout.totals(me.lineup)
     opponent_totals = np.stack([layout.totals(o.lineup) for o in opponents])
-    mu_b, var_b = category_moments(opponent_totals, layout)
+    mu_b, cov_b = category_moments(opponent_totals, layout)
 
     candidate_idx = np.asarray(candidates, dtype=int)
     # WITH AN OPEN SLOT, THE SIGNING REPLACES THE STAND-IN, not your weakest starter.
@@ -208,17 +206,15 @@ def _score(board, projection: Projection, team: str, candidates, layout) -> dict
     delta = np.where(already[:, None], 0.0, delta)
 
     stacked = np.concatenate([np.zeros((1, delta.shape[1])), delta], axis=0)
-    mu_c, var_c = category_moments(base_totals[None, :] + stacked, layout)
+    mu_c, cov_c = category_moments(base_totals[None, :] + stacked, layout)
 
-    # (1 + candidates, opponents, categories) in one call.
-    p = category_win_probability(
-        mu_c[:, None, :], var_c[:, None, :], mu_b[None, :, :], var_b[None, :, :], negated
-    )
-    matchup = matchup_win_probability(p)              # (1 + candidates, opponents)
+    # (1 + candidates, opponents) in one batch.
+    grid = matchup_grid(mu_c[:, None], cov_c[:, None], mu_b[None], cov_b[None], negated)
+    matchup = grid.matchup()                          # (1 + candidates, opponents)
 
     win = matchup.mean(axis=1)
     objective = matchup @ weights
-    per_category = p.mean(axis=1)                     # (1 + candidates, categories)
+    per_category = grid.category.mean(axis=1)         # (1 + candidates, categories)
 
     return {
         "win": win[1:] - win[0],

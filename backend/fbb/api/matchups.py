@@ -49,9 +49,7 @@ import numpy as np
 
 from ..model.imputation import Projection, opponent_weights
 from ..model.marginal import live_contributions
-from ..model.winprob import (
-    category_moments, category_win_probability, matchup_win_probability, negated_mask,
-)
+from ..model.winprob import category_moments, matchup_grid, negated_mask
 from ..settings import CATEGORY_LABELS, get_settings
 
 
@@ -98,14 +96,13 @@ def league_board(board, projection: Projection) -> LeagueBoard:
     n = len(names)
 
     totals = np.stack([layout.totals(projection.teams[name].lineup) for name in names])
-    mu, var = category_moments(totals, layout)
+    mu, cov = category_moments(totals, layout)
     negated = negated_mask(layout.categories)
 
-    # (n, 1, c) against (1, n, c): row A, column B, one Phi call for the whole grid.
-    category = category_win_probability(
-        mu[:, None, :], var[:, None, :], mu[None, :, :], var[None, :, :], negated
-    )
-    matchup = matchup_win_probability(category)
+    # (n, 1, ...) against (1, n, ...): row A, column B, the whole league in one batch.
+    grid = matchup_grid(mu[:, None], cov[:, None], mu[None], cov[None], negated)
+    category = grid.category
+    matchup = grid.matchup()
 
     off_diagonal = ~np.eye(n, dtype=bool)
     vs_field = np.zeros(n)

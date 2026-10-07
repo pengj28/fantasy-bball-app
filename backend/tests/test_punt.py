@@ -24,9 +24,7 @@ from backend.fbb.model.punt import (
     infer_opponent_strategy,
     punt_ensemble,
 )
-from backend.fbb.model.winprob import (
-    category_moments, category_win_probability, matchup_win_probability, negated_mask,
-)
+from backend.fbb.model.winprob import category_moments, matchup_grid, negated_mask
 from backend.fbb.pricing.board import static_board
 from backend.fbb.settings import get_settings, reset_settings
 
@@ -68,14 +66,12 @@ def _current_roster_fit(board, state, team, strategy):
 
     mine = layout.totals(projection.teams[team].lineup)
     theirs = np.stack([layout.totals(o.lineup) for o in opponents])
-    mu_a, var_a = category_moments(mine, layout)
-    mu_b, var_b = category_moments(theirs, layout)
-    p = category_win_probability(
-        mu_a, var_a, mu_b, var_b, negated_mask(layout.categories)
-    )
+    mu_a, cov_a = category_moments(mine, layout)
+    mu_b, cov_b = category_moments(theirs, layout)
+    grid = matchup_grid(mu_a, cov_a, mu_b, cov_b, negated_mask(layout.categories))
     mask = np.array([c in set(strategy.punts) for c in layout.categories], dtype=bool)
     weights = opponent_weights(np.array([o.strength for o in opponents]))
-    return float((matchup_win_probability(p, mask) * weights).sum())
+    return float((grid.matchup(mask) * weights).sum())
 
 
 # -- the menu ------------------------------------------------------------------
@@ -199,17 +195,35 @@ def test_end_state_equals_current_only_when_the_roster_is_full(board, draft):
 def test_punt_marginals_are_rescaled_before_blending(board):
     """Conceding categories flattens the P(>=T) tail, so punt marginals live on a
     smaller scale. Blending them raw deflates the ensemble's LEVEL below the Balanced
-    values every other team is priced with, and the whole board gets underbid."""
+    values every other team is priced with, and the whole board gets underbid.
+
+    PHASE 14 CHANGED WHAT "FLATTENS" MEANS, and this test used to assert the old answer.
+    With independent categories every single punt cost the same by symmetry -- each factor
+    was exactly 1.125 at pick 0, each double 1.5 -- so "every punt is scaled UP" held as an
+    identity. With correlated categories the cost depends on WHICH category goes. Measured
+    at pick 0:
+
+        Punt PTS 0.988   Punt REB 1.005   Punt 3PM 1.026   Punt FT% 1.088   Punt TO 1.229
+        Punt FG%+AST 1.212   Punt FT%+TO 1.408
+
+    PTS loads hardest on the shared factor, so its wins were largely redundant with the
+    other counting stats and conceding it barely flattens the tail; TO moves AGAINST them,
+    so conceding it flattens it most. A factor a hair under 1 is that redundancy, not a
+    deflation bug. What still has to hold: Balanced is the anchor, nothing is rescaled
+    by enough to bend the board, and conceding two costs more than conceding one."""
     state = derive(())
     candidates = undrafted_candidates(board, state)[:60]
     ensemble = punt_ensemble(board, state, "Me", candidates)
 
     by_name = ensemble.by_name()
     assert by_name["Balanced"].normalization == pytest.approx(1.0)
-    # Every punt build is scaled UP toward Balanced's level, never down past it.
-    for standing in ensemble.standings:
-        if standing.strategy.punts:
-            assert standing.normalization > 1.0
+    singles = [s.normalization for s in ensemble.standings if len(s.strategy.punts) == 1]
+    doubles = [s.normalization for s in ensemble.standings if len(s.strategy.punts) == 2]
+    for factor in singles + doubles:
+        assert 0.95 < factor < 2.0
+    assert min(doubles) > float(np.mean(singles))
+    # And the correlation is doing work: under independence these would all be equal.
+    assert max(singles) - min(singles) > 0.05
 
 
 def test_slope_normalisation_stays_in_a_bounded_band(board, draft):

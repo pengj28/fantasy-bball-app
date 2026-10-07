@@ -284,13 +284,16 @@ _WORKER: dict = {}
 
 def _init_worker(policy, weeks, team, season, ablation, room=DEFAULT_ROOM) -> None:
     from ..pricing.board import static_board
-    from .ablation import zero_schedule_term
     from .gamelogs import load_weekly_logs
     from .resample import build_donors
 
+    if ablation is not None:
+        # Phase 14 retired the only ablation there was (S4's schedule term: its columns
+        # no longer exist, and zeroing their old positions would silently corrupt the
+        # covariance). An ablation name this worker does not know must not run as if it
+        # had been applied -- that is an A/B with both arms identical, reported as a result.
+        raise ValueError(f"unknown ablation {ablation!r}")
     board = static_board()
-    if ablation == "schedule_term":
-        zero_schedule_term(board)
     donors = build_donors(board, load_weekly_logs(season)) if season else None
     _WORKER.update(board=board, donors=donors, policy=policy, weeks=weeks, team=team,
                    room=room)

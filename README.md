@@ -286,12 +286,29 @@ Three more, none of which needs to run on draft day:
 ```bash
 .venv/bin/python backend/scripts/check_continuation.py   # S1: the frontier is monotone
 .venv/bin/python backend/scripts/check_lineup.py         # S3: what the 7-slot cap costs
-.venv/bin/python backend/scripts/check_pct_variance.py   # S4: the schedule variance term
+.venv/bin/python backend/scripts/check_calibration.py    # phase 14: matchups vs real joint weeks
 ```
 
 `check_lineup.py` needs the schedule cache, which is one command and one network call:
-`.venv/bin/python backend/scripts/fetch_schedule.py`. `check_pct_variance.py` needs the
+`.venv/bin/python backend/scripts/fetch_schedule.py`. `check_calibration.py` needs the
 game-log cache from `fetch_game_logs.py`.
+
+### The covariance fit
+
+Every win probability in the app is computed from `backend/data/covariance_fit.json`, which
+is committed: weekly per-game noise and its correlation between stats, how often an absence
+is long enough to cover from the wire, and how far projections land from the season they
+forecast. Refit it only when a new season of game logs exists:
+
+```bash
+.venv/bin/python backend/scripts/fetch_game_logs.py --season 2025-26
+.venv/bin/python backend/scripts/fetch_game_logs.py --season 2024-25
+.venv/bin/python backend/scripts/build_covariance_fit.py
+```
+
+The script refuses to write if its estimator fails to reproduce the fitted `DISPERSION`
+constants, which is the check that it is measuring what it claims to. Phase 14 in
+`docs/PLAN.md` explains every part of it.
 
 ## Draft day
 
