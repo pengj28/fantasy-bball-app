@@ -809,3 +809,16 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   margin-right: auto;   /* sit beside the name; the money stays right-aligned */
 }
 .board-value .money { color: inherit; font-weight: 600; }
+
+/* Pickup analyzer, above the waiver table. */
+.pickup { margin-bottom: 10px; }
+.pickup-actions { flex-wrap: wrap; }
+.pickup-drop select {
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: 4px;
+  padding: 2px 4px; font: inherit;
+}
+.stat-swing { margin: 10px 0 12px; width: auto; }
+.stat-swing .swing-row td { border-top: 1px solid var(--line); font-weight: 600; }
+.waiver-table tbody tr.analyzing td { background: rgba(110, 168, 254, .10); }
+.pickup-recorded { margin: 0 0 10px; }

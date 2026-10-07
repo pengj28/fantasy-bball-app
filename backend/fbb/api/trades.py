@@ -235,25 +235,29 @@ def trade_payload(
         },
         "before": league_board_payload(board, base, team=me, scored=before_scored),
         "after": league_board_payload(board, after, team=me, scored=after_scored),
-        "deltas": _deltas(before_scored, after_scored, trade, me),
+        "deltas": league_deltas(
+            before_scored, after_scored, {trade.team_a, trade.team_b}, me
+        ),
         "warnings": _warnings(state, trade),
     }
 
 
-def _deltas(
-    before: LeagueBoard, after: LeagueBoard, trade: Trade, me: str
+def league_deltas(
+    before: LeagueBoard, after: LeagueBoard, involved: set[str], me: str
 ) -> list[dict]:
-    """Every team's movement, not just the two in the room.
+    """Every team's movement, not just the ones making the move.
 
-    The fourteen bystanders move because their opponents changed, and that is exactly
-    the number a "should I be worried about that trade?" question is asking for.
+    The bystanders move because their opponents changed, and that is exactly the number a
+    "should I be worried about that move?" question is asking for. `involved` is the teams
+    that made it -- the two sides of a trade, or the team signing a free agent -- and only
+    marks rows; every team is scored either way. Shared with `pickups.py` so the two
+    analyzers report one shape.
     """
-    traded = {trade.team_a, trade.team_b}
     return [
         {
             "name": name,
             "is_me": name == me,
-            "traded": name in traded,
+            "involved": name in involved,
             "vs_field": float(after.vs_field[i] - before.vs_field[i]),
             "top_weighted": float(after.top_weighted[i] - before.top_weighted[i]),
             "categories": [

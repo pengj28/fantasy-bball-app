@@ -42,6 +42,7 @@ from ..pricing.board import static_board
 from ..settings import get_settings, reset_settings, update_settings
 from . import snapshot as snapshot_module
 from .matchups import league_board_payload
+from .pickups import Pickup, pickup_payload
 from .predraft import SnapshotMissing, load_snapshot
 from .snapshot import snapshot
 from .trades import Trade, trade_payload, validate_trade
@@ -115,6 +116,14 @@ class TradeBody(BaseModel):
     team_b: str
     a_sends: list[int] = Field(default_factory=list)
     b_sends: list[int] = Field(default_factory=list)
+
+
+class PickupBody(BaseModel):
+    """A proposed waiver pickup. `drop` is required only when the roster is full."""
+
+    team: str
+    add: int
+    drop: int | None = None
 
 
 # -- helpers -------------------------------------------------------------------
@@ -252,6 +261,19 @@ def analyse_trade(body: TradeBody, team: str | None = None) -> dict:
 
 
 # -- mutations -----------------------------------------------------------------
+
+@app.post("/api/pickup")
+def analyse_pickup(body: PickupBody, team: str | None = None) -> dict:
+    """Score a proposed waiver pickup as a move of the whole league board.
+
+    Writes nothing, like `/api/trade`. Recording it is the ordinary `/api/purchase` at $0
+    into an open slot, or `/api/edit` with `person_id` on the dropped player's entry --
+    the same state this analysis built, so the two cannot disagree.
+    """
+    board = static_board()
+    pickup = Pickup(team=body.team, add=body.add, drop=body.drop)
+    return _guard(lambda: pickup_payload(board, _draft().state(), pickup, team=team))
+
 
 @app.post("/api/trade/execute")
 def execute_trade(body: TradeBody, team: str | None = None) -> dict:

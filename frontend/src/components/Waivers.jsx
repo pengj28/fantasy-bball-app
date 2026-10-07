@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as api from '../api'
 import { heat, pct, signedPct, tone } from '../format'
+import PickupAnalyzer from './PickupAnalyzer'
 
 // The Waiver Wire tab: every undrafted player, priced in win probability.
 //
@@ -28,6 +29,10 @@ import { heat, pct, signedPct, tone } from '../format'
 // two conditions the backend checks -- offering it anywhere else would just invite a
 // refusal. It takes two clicks, because a table row is an easy place to misclick and the
 // lock exists to stop phantom picks.
+//
+// ANALYZE COMES BEFORE SIGN. Every row has it, full roster or not: it opens the Pickup
+// Analyzer above the table, which scores the signing against the whole league -- and, on
+// a full roster, makes you choose who is dropped first, since that is half the move.
 
 // `heat` is built for PROBABILITIES, where 0.5 is neutral and 1.0 is full tint. These
 // cells hold DELTAS, and a big one is about 0.24, so mapping them onto that scale
@@ -47,10 +52,14 @@ const SORTS = {
 // for the moment a leaguemate's pickup needs recording. `team` is the selection and
 // `teams` the league; a selection that no longer names a team (a rename) falls back to
 // `me` rather than asking the backend for a team it would refuse.
-export default function Waivers({ version, team, me, teams, onTeam, locked, busy, onSign }) {
+export default function Waivers({
+  version, team, me, teams, roster, onTeam, locked, busy, onSign, onSwap,
+}) {
   const current = teams.includes(team) ? team : me
   const [payload, setPayload] = useState(null)
   const [error, setError] = useState('')
+  const [analyzing, setAnalyzing] = useState(null)   // the waiver row being analyzed
+  const [recorded, setRecorded] = useState(null)     // { text, restore? } from the analyzer
 
   // Keyed on the draft version AND the team, so an IR move or a correction re-fetches
   // -- which matters here more than on any other tab, since opening a roster slot
@@ -79,9 +88,42 @@ export default function Waivers({ version, team, me, teams, onTeam, locked, busy
 
   if (error) return <div className="tab-body"><div className="error">{error}</div></div>
   if (!payload) return <div className="tab-body dim">Scoring every free agent…</div>
+  // A player who has just been signed is no longer on the wire, so his analysis closes.
+  const stillFree = analyzing && payload.rows.some((r) => r.person_id === analyzing.person_id)
   return (
     <div className="tab-body">
+      {recorded && (
+        <div className="trade-recorded pickup-recorded">
+          Recorded: {recorded.text}{' '}
+          {recorded.restore ? (
+            <button
+              className="link"
+              disabled={busy}
+              onClick={async () => { if (await onSwap(recorded.restore)) setRecorded(null) }}
+            >
+              reverse it
+            </button>
+          ) : <span className="dim">Undo with ⌘Z.</span>}
+          {' '}<button className="link" onClick={() => setRecorded(null)}>dismiss</button>
+        </div>
+      )}
+      {stillFree && (
+        <PickupAnalyzer
+          team={current}
+          roster={roster(current)}
+          openSlots={payload.open_slots}
+          player={analyzing}
+          locked={locked}
+          busy={busy}
+          onSign={(personId) => onSign(personId, current)}
+          onSwap={onSwap}
+          onRecorded={(notice) => { setRecorded(notice); setAnalyzing(null) }}
+          onClose={() => setAnalyzing(null)}
+        />
+      )}
       <WaiverView
+        onAnalyze={setAnalyzing}
+        analyzingId={stillFree ? analyzing.person_id : null}
         payload={payload}
         picker={picker}
         mine={current === me}
@@ -93,7 +135,9 @@ export default function Waivers({ version, team, me, teams, onTeam, locked, busy
   )
 }
 
-export function WaiverView({ payload, picker, mine = true, locked, busy, onSign }) {
+export function WaiverView({
+  payload, picker, mine = true, locked, busy, onSign, onAnalyze, analyzingId,
+}) {
   const { rows, categories, base, team, available, open_slots: openSlots } = payload
   const [sort, setSort] = useState('win')
   const [showAll, setShowAll] = useState(false)
@@ -183,6 +227,7 @@ export function WaiverView({ payload, picker, mine = true, locked, busy, onSign 
         <table className="waiver-table">
           <thead>
             <tr>
+              {onAnalyze && <th />}
               {canSign && <th />}
               <th className="num" title="Rank in the whole pool by baseline value — how
 good he is in the abstract, regardless of your roster">#</th>
@@ -204,7 +249,22 @@ quantity the engine actually maximises. Trust this one when the two disagree.">O
           </thead>
           <tbody>
             {visible.map((row) => (
-              <tr key={row.person_id} className={row.win_delta > 0 ? 'helps' : ''}>
+              <tr
+                key={row.person_id}
+                className={`${row.win_delta > 0 ? 'helps' : ''} ${
+                  analyzingId === row.person_id ? 'analyzing' : ''}`}
+              >
+                {onAnalyze && (
+                  <td>
+                    <button
+                      className="sign-button"
+                      title={`What signing ${row.name} does to every team in the league`}
+                      onClick={() => onAnalyze(row)}
+                    >
+                      Analyze
+                    </button>
+                  </td>
+                )}
                 {canSign && (
                   <td>
                     <button
@@ -260,7 +320,7 @@ he adds nothing to a weekly total at any price.">bench</span>
               </tr>
             ))}
             {visible.length === 0 && (
-              <tr><td colSpan={(canSign ? 6 : 5) + categories.length} className="dim">
+              <tr><td colSpan={5 + (canSign ? 1 : 0) + (onAnalyze ? 1 : 0) + categories.length} className="dim">
                 Nobody matches.
               </td></tr>
             )}

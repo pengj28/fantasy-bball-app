@@ -284,7 +284,9 @@ export default function App() {
           onTeam={setWaiverTeam}
           locked={league.draft_locked}
           busy={busy}
+          roster={(name) => snap.teams.find((t) => t.name === name)?.roster || []}
           onSign={(person_id, team) => run(() => api.purchase(person_id, team, 0))}
+          onSwap={(body) => run(() => api.editPick(body))}
         />
       )}
       {tab === 'board' && <LeagueBoard version={snap.draft.version} />}

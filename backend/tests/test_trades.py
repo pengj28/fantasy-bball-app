@@ -183,7 +183,7 @@ def test_giving_away_your_best_player_costs_you_and_helps_them(client, drafted):
 
     assert giver["vs_field"] < 0
     assert taker["vs_field"] > 0
-    assert giver["traded"] and taker["traded"]
+    assert giver["involved"] and taker["involved"]
 
 
 def test_the_fourteen_teams_not_in_the_room_move_too(client, drafted):
@@ -194,7 +194,7 @@ def test_the_fourteen_teams_not_in_the_room_move_too(client, drafted):
         client, team_a="Team 2", team_b="Team 3", a_sends=[best], b_sends=[],
     )
 
-    bystanders = [d for d in payload["deltas"] if not d["traded"]]
+    bystanders = [d for d in payload["deltas"] if not d["involved"]]
     assert len(bystanders) == get_settings().teams - 2
     # Their opponents changed, so their numbers did. Not by much, but not by nothing.
     assert any(abs(d["vs_field"]) > 1e-9 for d in bystanders)
@@ -299,7 +299,7 @@ def test_the_top_weighted_column_is_not_conserved_and_must_not_be_made_to_be():
     assert sum(d["vs_field"] for d in deltas) == pytest.approx(0.0, abs=1e-9)
     assert abs(sum(d["top_weighted"] for d in deltas)) > 1e-3
 
-    bystanders = [d for d in deltas if not d["traded"]]
+    bystanders = [d for d in deltas if not d["involved"]]
     moved_more_under_weighting = [
         d for d in bystanders if abs(d["top_weighted"]) > abs(d["vs_field"])
     ]
