@@ -225,7 +225,9 @@ def read_matchups(team: str | None = None) -> dict:
 
 
 @app.get("/api/waivers")
-def read_waivers(team: str | None = None, limit: int | None = None) -> dict:
+def read_waivers(
+    team: str | None = None, limit: int | None = None, drop: int | None = None,
+) -> dict:
     """Every undrafted player, scored as what he would add to ONE roster.
 
     Its own endpoint for the same reason `/api/matchups` is: this is a post-draft tool on
@@ -235,10 +237,13 @@ def read_waivers(team: str | None = None, limit: int | None = None) -> dict:
     NOT GATED ON `draft_locked`. The lock changes what the UI leads with, not what the
     backend will answer -- "who is left and what would they do for me" is a legitimate
     question mid-draft too, and refusing it would make the tab break rather than inform.
+
+    `drop` (a person id) overrides the suggested drop on a full roster; see
+    `waiver_payload`.
     """
     board = static_board()
     return _guard(lambda: waiver_payload(
-        board, _draft().state(), team=team, limit=limit
+        board, _draft().state(), team=team, limit=limit, drop=drop
     ))
 
 

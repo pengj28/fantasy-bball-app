@@ -99,17 +99,23 @@ def test_the_base_matches_the_league_boards_own_number(board):
 
 
 def test_a_pickup_that_cannot_crack_the_lineup_is_exactly_zero(board):
-    """Exactly, not approximately -- the page's default filter rests on it.
+    """Exactly, not approximately -- the open-slot filter rests on it.
 
     Row 0 travels the identical code path as every candidate for this reason; computing
     the base separately accumulates in a different order and lands on 5.6e-17 instead of
     0. `marginal.py` documents the same trap.
+
+    OPEN SLOT ON PURPOSE. A full roster is scored as a forced swap for a named drop, so a
+    worse free agent reads NEGATIVE there, not zero; the exact zero only exists where
+    signing him would displace nobody -- a free agent below the stand-in.
     """
     _fill("Me", get_settings().roster_spots)
-    payload = waiver_payload(board, _state(), team="Me")
+    draft = Draft(get_draft_log())
+    state = draft.edit(draft.state().team("Me").purchases[0].event_id, ir=True)
+    payload = waiver_payload(board, state, team="Me")
 
     benched = [r for r in payload["rows"] if r["value_note"] == "no_lineup_gain"]
-    assert benched, "expected some free agents below the weakest starter"
+    assert benched, "expected some free agents below the stand-in"
     for row in benched:
         assert row["win_delta"] == 0.0
         assert row["objective_delta"] == 0.0
@@ -181,6 +187,98 @@ def test_the_wire_is_answered_for_the_team_that_asks(board):
     assert any(
         r["win_delta"] != by_id[r["person_id"]] for r in mine if r["person_id"] in by_id
     ), "two different rosters valued every free agent identically"
+
+
+# -- the named drop on a full roster ---------------------------------------------
+
+def _full_league() -> None:
+    """Every team full, so no opponent's stand-in can move when one roster changes and a
+    realized delta is exactly the one counterfactual being tested."""
+    spots = get_settings().roster_spots
+    for n, name in enumerate(get_settings().team_names):
+        _fill(name, spots, price=1, skip=60 if name == "Me" else 100 + 10 * n)
+
+
+def test_a_full_roster_names_the_drop_and_it_allows_the_best_swap(board):
+    """The suggestion is the drop whose best swap is best, and the page says who it is.
+
+    Pinned against the alternatives the payload itself lists, so the suggestion cannot
+    quietly drift back to "lowest baseline value" -- the rule it replaced, which ignores
+    which categories YOUR roster can spare.
+    """
+    _fill("Me", get_settings().roster_spots, skip=60)
+    payload = waiver_payload(board, _state(), team="Me")
+
+    drop = payload["drop"]
+    roster_ids = {p.person_id for p in _state().team("Me").active}
+    assert drop["person_id"] in roster_ids and drop["suggested"]
+    assert payload["suggested_drop"] == drop["person_id"]
+    assert len(payload["drops"]) == len(roster_ids)
+
+    best = max(d["best_objective"] for d in payload["drops"])
+    assert payload["drops"][0]["person_id"] == drop["person_id"]
+    assert payload["drops"][0]["best_objective"] == best
+    assert max(r["objective_delta"] for r in payload["rows"]) == pytest.approx(best)
+
+
+@pytest.mark.parametrize("contributors", [None, 5])
+def test_a_rows_delta_is_what_swapping_him_for_the_drop_does(board, contributors):
+    """Record the swap the row describes; the base must move by exactly the row's delta.
+
+    At `contributors = 5` two rostered players are bench, which is the case where
+    "his values minus the drop's values" is wrong and `_swap_delta` has to rebuild the
+    lineup. Both drops are checked there: the suggested one and a bench body.
+    """
+    if contributors is not None:
+        update_settings(contributors=contributors)
+    _full_league()
+    update_settings(draft_locked=True)
+    me = _state().team("Me")
+
+    before = waiver_payload(board, _state(), team="Me")
+    drops = [before["drop"]["person_id"]]
+    if contributors is not None:
+        lineup = set(project_rosters(board, _state()).teams["Me"].lineup)
+        index_by_id = board.scored.index_by_id()
+        bench = [p.person_id for p in me.active if index_by_id[p.person_id] not in lineup]
+        assert bench, "contributors < roster_spots should leave somebody on the bench"
+        drops.append(bench[0])
+
+    for drop in drops:
+        scored = waiver_payload(board, _state(), team="Me", drop=drop)
+        assert scored["drop"]["person_id"] == drop
+        row = scored["rows"][0]
+        entry = next(p for p in me.active if p.person_id == drop)
+
+        draft = Draft(get_draft_log())
+        draft.edit(entry.event_id, person_id=row["person_id"])
+        after = waiver_payload(board, _state(), team="Me")
+        draft.edit(entry.event_id, person_id=drop)           # put him back
+
+        assert row["win_delta"] == pytest.approx(
+            after["base"]["win"] - scored["base"]["win"], abs=1e-9
+        )
+        assert row["objective_delta"] == pytest.approx(
+            after["base"]["objective"] - scored["base"]["objective"], abs=1e-9
+        )
+
+
+def test_a_chosen_drop_must_be_on_the_roster_and_needs_a_full_one(board, client):
+    _fill("Me", get_settings().roster_spots)
+    _fill("Team 2", get_settings().roster_spots, skip=40)
+    theirs = _state().team("Team 2").purchases[0].person_id
+    with pytest.raises(DraftError, match="not on Me's active roster"):
+        waiver_payload(board, _state(), team="Me", drop=theirs)
+
+    mine = _state().team("Me").purchases[-1].person_id
+    via_api = client.get("/api/waivers", params={"drop": mine}).json()
+    assert via_api["drop"]["person_id"] == mine
+
+    draft = Draft(get_draft_log())
+    state = draft.edit(draft.state().team("Me").purchases[0].event_id, ir=True)
+    assert waiver_payload(board, state, team="Me")["drop"] is None
+    with pytest.raises(DraftError, match="open roster spot"):
+        waiver_payload(board, state, team="Me", drop=mine)
 
 
 # -- the latch -----------------------------------------------------------------

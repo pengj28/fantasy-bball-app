@@ -36,11 +36,18 @@ function swing(row) {
 
 export default function PickupAnalyzer({
   team, roster, openSlots, player, locked, busy: appBusy, onSign, onSwap, onRecorded,
-  onClose,
+  onClose, defaultDrop = null,
 }) {
   const active = roster.filter((p) => !p.ir)
   const needsDrop = openSlots <= 0
-  const [drop, setDrop] = useState('')            // event_id of the player to drop
+  // Opened from the waiver table, the drop starts as the one that table's numbers were
+  // measured against -- otherwise the analysis would answer a different question from
+  // the row the button sits on.
+  const preset = () => {
+    const entry = active.find((p) => p.person_id === defaultDrop)
+    return entry ? String(entry.event_id) : ''
+  }
+  const [drop, setDrop] = useState(preset)        // event_id of the player to drop
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
   const [scoring, setScoring] = useState(false)
@@ -54,7 +61,7 @@ export default function PickupAnalyzer({
 
   // A new free agent or team starts a fresh analysis: a drop chosen for the last one
   // belongs to that question, not this one.
-  useEffect(() => { setDrop('') }, [player.person_id, team])
+  useEffect(() => { setDrop(preset()) }, [player.person_id, team, defaultDrop])
 
   // Score as soon as the move is fully specified. Keyed on the roster too, so a write
   // anywhere in the app (an IR move on another tab, a recorded pickup) re-scores rather

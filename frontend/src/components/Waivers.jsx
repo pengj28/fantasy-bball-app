@@ -30,6 +30,12 @@ import PickupAnalyzer from './PickupAnalyzer'
 // refusal. It takes two clicks, because a table row is an easy place to misclick and the
 // lock exists to stop phantom picks.
 //
+// A FULL ROSTER IS SCORED AS ONE NAMED SWAP. Every row then means "drop X, sign him",
+// with X the backend's suggestion (the drop that allows the best single swap) unless a
+// different one is picked here. The choice is held per team, so switching teams falls
+// back to that team's own suggestion, and a drop who has since left the roster falls back
+// too rather than asking the backend to score a player the team no longer has.
+//
 // ANALYZE COMES BEFORE SIGN. Every row has it, full roster or not: it opens the Pickup
 // Analyzer above the table, which scores the signing against the whole league -- and, on
 // a full roster, makes you choose who is dropped first, since that is half the move.
@@ -60,6 +66,10 @@ export default function Waivers({
   const [error, setError] = useState('')
   const [analyzing, setAnalyzing] = useState(null)   // the waiver row being analyzed
   const [recorded, setRecorded] = useState(null)     // { text, restore? } from the analyzer
+  const [chosenDrop, setChosenDrop] = useState(null) // { team, personId } picked over the suggestion
+  const activeIds = roster(current).filter((p) => !p.ir).map((p) => p.person_id)
+  const drop = chosenDrop && chosenDrop.team === current
+    && activeIds.includes(chosenDrop.personId) ? chosenDrop.personId : null
 
   // Keyed on the draft version AND the team, so an IR move or a correction re-fetches
   // -- which matters here more than on any other tab, since opening a roster slot
@@ -67,11 +77,11 @@ export default function Waivers({
   useEffect(() => {
     let live = true
     setPayload(null)
-    api.getWaivers(current)
+    api.getWaivers(current, drop)
       .then((next) => { if (live) { setPayload(next); setError('') } })
       .catch((e) => { if (live) setError(e.message) })
     return () => { live = false }
-  }, [version, current])
+  }, [version, current, drop])
 
   const picker = (
     <select
@@ -119,6 +129,7 @@ export default function Waivers({
           onSwap={onSwap}
           onRecorded={(notice) => { setRecorded(notice); setAnalyzing(null) }}
           onClose={() => setAnalyzing(null)}
+          defaultDrop={payload.drop?.person_id ?? null}
         />
       )}
       <WaiverView
@@ -130,15 +141,24 @@ export default function Waivers({
         locked={locked}
         busy={busy}
         onSign={onSign && ((person_id) => onSign(person_id, current))}
+        onDrop={(personId) => setChosenDrop(
+          personId === payload.suggested_drop ? null : { team: current, personId },
+        )}
       />
     </div>
   )
 }
 
+// Rows that cannot help: below the stand-in with an open slot, or no better than the
+// named drop on a full roster. Both fold away by default.
+const NO_GAIN = new Set(['no_lineup_gain', 'not_an_upgrade'])
+
 export function WaiverView({
-  payload, picker, mine = true, locked, busy, onSign, onAnalyze, analyzingId,
+  payload, picker, mine = true, locked, busy, onSign, onAnalyze, analyzingId, onDrop,
 }) {
   const { rows, categories, base, team, available, open_slots: openSlots } = payload
+  const drop = payload.drop ?? null
+  const drops = payload.drops ?? []
   const [sort, setSort] = useState('win')
   const [showAll, setShowAll] = useState(false)
   const [query, setQuery] = useState('')
@@ -153,7 +173,7 @@ export function WaiverView({
     // "Would not crack my lineup" is the fold, not "delta is zero": a player can be
     // displacing somebody and still come out at a rounded zero, and that is a different
     // statement worth leaving on screen.
-    const useful = searched.filter((r) => r.value_note !== 'no_lineup_gain')
+    const useful = searched.filter((r) => !NO_GAIN.has(r.value_note))
     const shown = showAll || q ? searched : useful
     return {
       visible: [...shown].sort(SORTS[sort]),
@@ -179,11 +199,10 @@ export function WaiverView({
 
       <p className="note">
         <strong>Every number is a change to {mine ? 'your own' : `${team}’s`} win
-        probability</strong>, measured against the player he would displace — the weakest
-        starter, or the stand-in
-        filling a slot an IR move opened. Not against an empty slot: that would make
-        every pickup look like a windfall.{' '}
-        {base.imputed > 0 ? (
+        probability</strong>, measured against the player he would displace
+        {drop ? ' — the drop named below' : ' — the stand-in filling a slot an IR move opened'}.
+        Not against an empty slot: that would make every pickup look like a windfall.{' '}
+        {drop ? null : base.imputed > 0 ? (
           <>
             {mine ? 'You have' : `${team} has`} <strong>{base.imputed} open{' '}
             {base.imputed === 1 ? 'slot' : 'slots'}</strong>, so the comparison is against
@@ -194,7 +213,7 @@ export function WaiverView({
           <>{mine ? 'Your' : 'Their'} roster is full, so a pickup means dropping
           somebody.</>
         )}{' '}
-        Base: <strong>{pct(base.win, 1)}</strong> of weeks won.
+        {!drop && <>Base: <strong>{pct(base.win, 1)}</strong> of weeks won.</>}
         {!locked ? (
           <> The draft is not marked concluded yet — these are still live auction
           players, bought from the Draft tab. Conclude it to sign free agents here.</>
@@ -206,6 +225,35 @@ export function WaiverView({
           Rosters tab.</>
         )}
       </p>
+
+      {drop && (
+        <div className="waiver-drop">
+          <span>
+            {mine ? 'Your' : `${team}’s`} roster is full, so every row is a swap:{' '}
+            <strong>drop</strong>
+          </span>
+          <select
+            value={drop.person_id}
+            onChange={(e) => onDrop?.(Number(e.target.value))}
+            disabled={!onDrop}
+            title="Who leaves to make room. Each option shows the best single swap it allows."
+          >
+            {drops.map((d) => (
+              <option key={d.person_id} value={d.person_id}>
+                {d.name}{d.person_id === payload.suggested_drop ? ' (suggested)' : ''}
+                {' — best swap '}{signedPct(d.best_objective, 1)} obj
+                {d.best_add ? ` with ${d.best_add}` : ''}
+              </option>
+            ))}
+          </select>
+          <span className="dim">
+            {drop.suggested
+              ? 'Suggested: the drop that makes room for the best single pickup, by objective.'
+              : 'Your pick, not the suggestion.'}{' '}
+            Base: <strong>{pct(base.win, 1)}</strong> of weeks won.
+          </span>
+        </div>
+      )}
 
       <div className="waiver-sorts">
         <span className="dim">Sort</span>
@@ -296,6 +344,10 @@ nothing about the projected lineup. A zero here means “already counted”, not
                       assumed
                     </span>
                   )}
+                  {row.value_note === 'not_an_upgrade' && drop && (
+                    <span className="note-mark" title={`Swapping him in for ${drop.name}
+does not help — ${team} is better off keeping ${drop.name}.`}>no gain</span>
+                  )}
                   {row.value_note === 'no_lineup_gain' && (
                     <span className="note-mark" title="He would not crack your lineup, so
 he adds nothing to a weekly total at any price.">bench</span>
@@ -332,17 +384,22 @@ he adds nothing to a weekly total at any price.">bench</span>
         {hidden > 0 && !showAll ? (
           <>
             <strong>{hidden} free {hidden === 1 ? 'agent is' : 'agents are'} hidden.</strong>{' '}
-            They cannot displace anyone in {mine ? 'your' : `${team}’s`} lineup, so they
-            add exactly nothing to a
-            weekly total — a real answer rather than a missing one.{' '}
+            {drop ? (
+              <>Swapping any of them in for {drop.name} would leave{' '}
+              {mine ? 'you' : team} no better off.{' '}</>
+            ) : (
+              <>They cannot displace anyone in {mine ? 'your' : `${team}’s`} lineup, so
+              they add exactly nothing to a weekly total — a real answer rather than a
+              missing one.{' '}</>
+            )}
             <button className="link" onClick={() => setShowAll(true)}>show them</button>
           </>
         ) : hidden > 0 ? (
           <button className="link" onClick={() => setShowAll(false)}>
-            hide the {hidden} who cannot crack the lineup
+            hide the {hidden} who {drop ? `are no upgrade on ${drop.name}` : 'cannot crack the lineup'}
           </button>
         ) : (
-          <>Every free agent shown would displace somebody in{' '}
+          <>Every free agent shown would improve{' '}
           {mine ? 'your' : `${team}’s`} lineup.</>
         )}
       </p>

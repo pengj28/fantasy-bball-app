@@ -722,6 +722,23 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   font-weight: 600;
 }
 
+/* The named drop on a full roster: every row's delta is a swap for this player. */
+.waiver-drop {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  margin: 8px 0 4px;
+  font-size: 0.76rem;
+}
+.waiver-drop select {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font: inherit;
+  font-weight: 600;
+  max-width: 100%;
+}
+
 .waiver-sorts {
   display: flex; align-items: center; gap: 6px;
   margin: 8px 0 4px;

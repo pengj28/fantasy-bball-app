@@ -51,8 +51,14 @@ export const exportLog = () => call('/export')
 // are not on the draft-day path and must not be able to slow down or break the one
 // request that has to work on the night -- see the comment in api/app.py.
 export const getMatchups = () => call('/matchups')
-export const getWaivers = (team) =>
-  call(`/waivers${team ? `?team=${encodeURIComponent(team)}` : ''}`)
+// `drop` overrides the suggested drop on a full roster; omitted, the backend suggests one.
+export const getWaivers = (team, drop) => {
+  const params = new URLSearchParams()
+  if (team) params.set('team', team)
+  if (drop != null) params.set('drop', drop)
+  const query = params.toString()
+  return call(`/waivers${query ? `?${query}` : ''}`)
+}
 export const analyseTrade = (trade) => post('/trade', trade)
 // Writes nothing. A pickup is recorded by `purchase` at $0 or, with a drop, `editPick`.
 export const analysePickup = (pickup) => post('/pickup', pickup)
