@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import threading
 
+from ..espn.config import get_config
 from ..league.positions import coverage
 from ..league.state import DraftState
 from ..pricing.board import StaticBoard
@@ -101,14 +102,25 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
     index_by_id = board.scored.index_by_id()
     strategy_by_team = dict(zip(live.opponents.teams, live.opponents.strategies))
 
+    # Names for rostered players the projections do not cover -- a midseason signing the
+    # ESPN sync brought in. Read once per build; the memo key already changes whenever a
+    # roster does, which is the only time this can.
+    offpool_names = get_config().offpool_names
+
     def roster_entry(purchase) -> dict:
         index = index_by_id.get(purchase.person_id)
         player = players[index] if index is not None else None
         return {
             "event_id": purchase.event_id,
             "person_id": purchase.person_id,
-            "name": player.name if player else f"unknown ({purchase.person_id})",
+            "name": player.name if player else offpool_names.get(
+                purchase.person_id, f"unknown ({purchase.person_id})"
+            ),
             "positions": list(player.positions) if player else [],
+            # False for a player with no projection. The season model fills his slot with
+            # a waiver-wire stand-in (imputation skips ids not on the board), and the
+            # Rosters tab says so rather than letting him look like a normal entry.
+            "projected": player is not None,
             "price": purchase.price,
             # On injured reserve. The UI partitions the roster on this rather than
             # receiving two lists, so "move to IR" and "activate" are one toggle.

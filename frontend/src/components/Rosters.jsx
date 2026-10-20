@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as api from '../api'
+import EspnSync from './EspnSync'
 
 // THE WHOLE LEAGUE, EDITABLE. Section 9.5 keeps the draft screen to one roster on
 // purpose -- yours -- because mid-auction you cannot afford to go looking. This page is
@@ -29,12 +30,18 @@ import * as api from '../api'
 // so counting his price would credit a team for a body it cannot play. It reads the same
 // frozen file as the Pre-draft tab, fetched once, and simply does not show if that file
 // has not been made: it is an addendum, not something this page needs to work.
+//
+// THE ESPN SYNC PANEL SITS ON TOP because these are the rosters it writes. The App runs
+// the poll; this page passes its props through. A synced trade or pickup arrives as
+// ordinary log events, so it shows up here the same way a hand edit does.
 
 function Money({ value }) {
   return <span className="money">${value}</span>
 }
 
-export default function Rosters({ snap, busy, onEdit, onDelete, onRename, onUndo }) {
+export default function Rosters({
+  snap, busy, onEdit, onDelete, onRename, onUndo, espn,
+}) {
   const { teams, league, draft } = snap
   const [editing, setEditing] = useState(null)      // event_id being price-edited
   const [price, setPrice] = useState('')
@@ -125,7 +132,19 @@ export default function Rosters({ snap, busy, onEdit, onDelete, onRename, onUndo
     }
     return (
       <>
-        <span className="grow">{pick.name}</span>
+        <span className="grow">
+          {pick.name}
+          {pick.projected === false && (
+            <span
+              className="no-proj"
+              title={'Not in the projections. He is on this roster, but every matchup '
+                + 'number models his slot as a waiver-wire stand-in until a projections '
+                + 'refresh includes him.'}
+            >
+              no projection
+            </span>
+          )}
+        </span>
         <span className="dim pos">{pick.positions.join('/')}</span>
         <button
           className="price-button"
@@ -181,6 +200,17 @@ export default function Rosters({ snap, busy, onEdit, onDelete, onRename, onUndo
 
   return (
     <section className="rosters">
+      {espn && (
+        <EspnSync
+          status={espn.status}
+          syncing={espn.syncing}
+          league={league}
+          picksMade={draft.picks_made}
+          onSync={espn.sync}
+          onStatus={espn.setStatus}
+          onAdopted={espn.refresh}
+        />
+      )}
       <div className="rosters-head">
         <h2>Every roster</h2>
         <span className="dim">

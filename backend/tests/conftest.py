@@ -22,6 +22,13 @@ os.environ["FBB_DRAFT_LOG_PATH"] = str(
     Path(tempfile.mkdtemp(prefix="fbb-test-draft-")) / "draft_log.jsonl"
 )
 
+# And for the ESPN link and its cookies. The sync's own tests write both files constantly.
+_espn_dir = Path(tempfile.mkdtemp(prefix="fbb-test-espn-"))
+os.environ["FBB_ESPN_PATH"] = str(_espn_dir / "espn.json")
+os.environ["FBB_ESPN_CREDENTIALS_PATH"] = str(_espn_dir / "espn_credentials.json")
+os.environ.pop("ESPN_S2", None)
+os.environ.pop("ESPN_SWID", None)
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 HEADERS = ["R#", "PLAYER", "ADP", "POS", "TEAM", "GP", "MPG", "FG%", "FT%",

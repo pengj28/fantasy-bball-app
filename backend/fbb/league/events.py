@@ -144,6 +144,10 @@ def replay(events: Iterable[DraftEvent]) -> tuple[Purchase, ...]:
                 person_id=int(event.person_id),
                 team=event.team,
                 price=int(event.price),
+                # A record MAY arrive on IR: the ESPN sync importing a roster whose
+                # injured man is already parked there. Absent -- every hand-entered
+                # record -- means active, so older logs replay exactly as before.
+                ir=bool(event.ir),
             )
         elif event.kind == EDIT:
             current = live.get(event.event_id)
@@ -275,6 +279,33 @@ class DraftLog:
             self._events.extend(events)
             self._version += 1
             return tuple(events)
+
+    def append_many(self, events: Sequence[DraftEvent], *,
+                    expected_version: int | None = None) -> tuple[DraftEvent, ...]:
+        """Any mix of records, edits and deletes as ONE write -- an ESPN sync.
+
+        `edit_many`'s reasoning, widened: a sync that brings in a trade, a waiver claim
+        and a drop is only a legal league once all of it is on disk, so it is one
+        `write` and one `fsync`. The caller checks the league rules on the candidate first
+        (`Draft.apply_batch`); this checks only that the log has not moved underneath that
+        check. `expected_version` is the version the candidate was built from, and a
+        mismatch means another write landed in between, so the batch is refused rather
+        than appended on top of a state nobody checked.
+        """
+        if not events:
+            raise DraftLogError("nothing to apply")
+        with self._lock:
+            if expected_version is not None and expected_version != self._version:
+                raise DraftLogError(
+                    "the rosters changed while this was being prepared; run it again"
+                )
+            replay((*self._events, *events))        # structural check before writing
+            stamp = _now()
+            stamped = [e if e.ts else replace(e, ts=stamp) for e in events]
+            _append_lines(self.path, stamped)
+            self._events.extend(stamped)
+            self._version += 1
+            return tuple(stamped)
 
     def delete(self, event_id: int) -> DraftEvent:
         with self._lock:

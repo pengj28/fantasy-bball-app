@@ -7,7 +7,7 @@ Categories** league. Five tabs:
 |---|---|---|
 | **Draft Helper** | Live auction pricing — market price, walk-away bid, punt standings | built |
 | **League Settings** | Team count, roster spots, budget, position rules — live-editable | built |
-| **Rosters** | All sixteen rosters live; rename teams, fix prices, move or delete any pick | built |
+| **Rosters** | Every roster live; rename teams, fix prices, move or delete any pick; mirror an ESPN league's trades, pickups, drops and IR moves | built |
 | **League Board** | All-pairs matchup win probabilities across every team | built |
 | **Trade Analyzer** | How a proposed trade moves the league board | built |
 | **Matchup sim** | Play one live week between two teams as box scores, 1 to 10,000 times | built |
@@ -554,6 +554,69 @@ on the same week; with ties split, the simulation should match it to within Mont
 error, and `tests/test_simulator.py` pins that. A tied category is a tie and the week goes
 to whoever wins more categories, as on ESPN. Writes nothing.
 
+## ESPN sync — trades, pickups, drops and IR moves, mirrored
+
+A panel at the top of the **Rosters** tab links this tool to a real ESPN league, and from
+then on the rosters here follow ESPN's: a trade, a waiver claim, a free-agent add, a drop
+or an IR move made on ESPN shows up here without being retyped. It works for any ESPN
+fantasy basketball league in any season. The league id, the season and the team links are
+data, so next year's league, or a different one, means entering a new id.
+
+**Linking a league.** Enter the league id (the number after `leagueId=` in the league's
+URL) and, for a private league, your `espn_s2` and `SWID` cookies. To get them: in a
+logged-in browser, open the developer tools → Application → Cookies → espn.com. They are
+stored in `backend/data/espn_credentials.json`, which is gitignored; `ESPN_S2` /
+`ESPN_SWID` environment variables override the file. The season defaults to the current
+one. **ESPN numbers a season by the year it ends, so 2026-27 is `2027`.** Then link each
+ESPN team to a team here, once. Exact and truncated names are pre-filled as suggestions.
+Links key on ESPN's team id, so a leaguemate renaming their team on ESPN changes nothing.
+
+**A different league, from scratch.** On an empty league, **Set this league up from ESPN**
+takes the team count, names, roster spots, IR slots, starters, auction budget and (for a
+category league whose stats this model supports) the categories from ESPN. It links every
+team, and the next sync imports the rosters. Draftees still on the team that bought them
+come in at their real auction price; everyone else comes in at $0.
+
+**How it runs.** Opening the app syncs at once, then every five minutes while it is open.
+**Sync now** forces one. A sync **diffs ESPN's current rosters against the log** rather
+than reading the transaction feed. That makes it idempotent, so running it twice changes
+nothing the second time. It also self-heals: miss a week and the next sync catches up.
+What it writes are ordinary log events, the same ones the manual buttons write:
+
+| On ESPN | Here |
+|---|---|
+| Trade leg, or an add paired with a drop | one `edit` of that roster slot's player; the slot keeps its auction price |
+| Unpaired drop | `delete` |
+| Unpaired add (e.g. into a slot an IR move opened) | `record` at $0 |
+| IR move | `edit` of `ir` |
+
+With **apply automatically** on (the default), a sync with nothing that needs you is written
+straight away. Off, it waits for an **Apply** button. **A sync with any problem never
+applies, and it applies all-or-nothing**, because a half-applied trade is a corrupt
+league. The problems that block a sync:
+
+- **An ESPN name that might be a projected player** but is not an exact match: same
+  surname, and either no NBA id or a projected namesake whose id is synthetic. You choose
+  once, either "same as …" or "a different player", and the answer is remembered. The
+  matcher never guesses, because a wrong guess grafts one player's projection onto
+  another's slot and looks like an ordinary number.
+- **An unlinked team**, or ESPN rosters this league's settings cannot hold.
+- **The draft still open.** Syncing needs **Conclude draft**, which keeps the auction
+  itself from ever depending on ESPN.
+
+**A rostered player with no projection** (a midseason signing Hashtag does not cover) is
+added under his NBA id and tagged **no projection** on the Rosters tab. His slot is
+modelled as a waiver-wire stand-in until a projections refresh includes him, and then the
+next sync picks him up on its own.
+
+**ESPN being down or a cookie expiring costs the sync and nothing else.** Nothing on the
+read path calls ESPN; the panel shows the error and every other tab works as before. With
+the sync on, **ESPN is the source of truth for rosters**. A pickup signed here but not yet
+on ESPN is undone by the next sync, so make the move on ESPN and let it arrive. The
+Waivers tab's analysis is unaffected. Before the first sync ever writes, the log is copied
+to `backend/data/draft_log.pre-espn-sync.jsonl`. Design and decisions:
+[`docs/espn-integration.md`](docs/espn-integration.md).
+
 ## The self-play harness
 
 Phase 8. **This exists so that nothing else gets tuned without it** — every constant in
@@ -732,4 +795,5 @@ backend/scripts/    built    check_import.py, check_board.py, check_bids.py,
   dependency on a gitignored cache plus a network call is exactly the failure this repo
   keeps designing away from. Regenerate it with `build_pf_rates.py`, do not hand-edit it;
   per-player corrections belong in `overrides.json`.
-- ESPN cookies (`SWID` / `espn_s2`) must never be committed. `.env` is gitignored.
+- ESPN cookies (`SWID` / `espn_s2`) must never be committed. `.env` and
+  `backend/data/espn_credentials.json` are gitignored, as is the link itself (`espn.json`).

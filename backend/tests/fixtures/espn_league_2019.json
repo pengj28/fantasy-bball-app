@@ -1,0 +1,2577 @@
+{
+ "id": 123456,
+ "seasonId": 2019,
+ "scoringPeriodId": 178,
+ "settings": {
+  "name": "Scrubbed League",
+  "size": 12,
+  "rosterSettings": {
+   "lineupSlotCounts": {
+    "0": 1,
+    "1": 1,
+    "2": 1,
+    "3": 1,
+    "4": 1,
+    "5": 1,
+    "6": 1,
+    "7": 1,
+    "8": 0,
+    "9": 1,
+    "10": 0,
+    "11": 2,
+    "12": 5,
+    "13": 2,
+    "14": 0
+   },
+   "isBenchUnlimited": true
+  },
+  "draftSettings": {
+   "auctionBudget": 250,
+   "availableDate": 1539565200000,
+   "date": 1539568800000,
+   "isTradingEnabled": false,
+   "keeperCount": 0,
+   "keeperCountFuture": 3,
+   "keeperOrderType": "TRADITIONAL",
+   "leagueSubType": "NONE",
+   "orderType": "DRAFT_START",
+   "timePerSelection": 90,
+   "type": "AUCTION"
+  },
+  "scoringSettings": {
+   "scoringType": "H2H_POINTS",
+   "scoringItems": [
+    {
+     "statId": 6,
+     "isReverseItem": false
+    },
+    {
+     "statId": 7,
+     "isReverseItem": false
+    },
+    {
+     "statId": 23,
+     "isReverseItem": false
+    },
+    {
+     "statId": 24,
+     "isReverseItem": false
+    },
+    {
+     "statId": 1,
+     "isReverseItem": false
+    },
+    {
+     "statId": 2,
+     "isReverseItem": false
+    },
+    {
+     "statId": 11,
+     "isReverseItem": false
+    },
+    {
+     "statId": 12,
+     "isReverseItem": false
+    },
+    {
+     "statId": 13,
+     "isReverseItem": false
+    },
+    {
+     "statId": 15,
+     "isReverseItem": false
+    },
+    {
+     "statId": 37,
+     "isReverseItem": false
+    },
+    {
+     "statId": 39,
+     "isReverseItem": false
+    },
+    {
+     "statId": 10,
+     "isReverseItem": false
+    },
+    {
+     "statId": 0,
+     "isReverseItem": false
+    },
+    {
+     "statId": 38,
+     "isReverseItem": false
+    },
+    {
+     "statId": 3,
+     "isReverseItem": false
+    }
+   ]
+  },
+  "acquisitionSettings": {
+   "acquisitionBudget": 100,
+   "acquisitionLimit": 0,
+   "acquisitionType": "WAIVERS_TRADITIONAL",
+   "finalPlaceTransactionEligible": 0,
+   "isUsingAcquisitionBudget": false,
+   "matchupAcquisitionLimit": 1.0,
+   "matchupLimitPerScoringPeriod": true,
+   "minimumBid": 1,
+   "transactionLockingEnabled": false,
+   "waiverHours": 24,
+   "waiverOrderReset": false,
+   "waiverProcessDays": [
+    "SUNDAY"
+   ],
+   "waiverProcessHour": 11
+  }
+ },
+ "teams": [
+  {
+   "id": 1,
+   "divisionId": 0,
+   "playoffSeed": 1,
+   "record": {
+    "away": {
+     "gamesBack": 0.0,
+     "losses": 0,
+     "percentage": 1.0,
+     "pointsAgainst": 0.0,
+     "pointsFor": 0.0,
+     "streakLength": 9,
+     "streakType": "WIN",
+     "ties": 0,
+     "wins": 9
+    },
+    "division": {
+     "gamesBack": 0.0,
+     "losses": 0,
+     "percentage": 1.0,
+     "pointsAgainst": 0.0,
+     "pointsFor": 0.0,
+     "streakLength": 10,
+     "streakType": "WIN",
+     "ties": 0,
+     "wins": 10
+    },
+    "home": {
+     "gamesBack": 0.0,
+     "losses": 0,
+     "percentage": 1.0,
+     "pointsAgainst": 0.0,
+     "pointsFor": 0.0,
+     "streakLength": 9,
+     "streakType": "WIN",
+     "ties": 0,
+     "wins": 9
+    },
+    "overall": {
+     "gamesBack": 0.0,
+     "losses": 0,
+     "percentage": 1.0,
+     "pointsAgainst": 23041.5,
+     "pointsFor": 29917.0,
+     "streakLength": 18,
+     "streakType": "WIN",
+     "ties": 0,
+     "wins": 18
+    }
+   },
+   "abbrev": "T1",
+   "name": "  Team  A ",
+   "owners": [
+    "{OWNER-1}"
+   ],
+   "roster": {
+    "entries": [
+     {
+      "acquisitionDate": 1539576848119,
+      "acquisitionType": "DRAFT",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 4,
+      "playerId": 6585,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 6585,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 5,
+        "droppable": true,
+        "eligibleSlots": [
+         4,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Andre",
+        "fullName": "Andre Drummond",
+        "id": 6585,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Drummond",
+        "proTeamId": 8,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1539576848119,
+      "acquisitionType": "DRAFT",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 2,
+      "playerId": 4251,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 4251,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 3,
+        "droppable": false,
+        "eligibleSlots": [
+         2,
+         6,
+         7,
+         8,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Paul",
+        "fullName": "Paul George",
+        "id": 4251,
+        "injured": false,
+        "injuryStatus": "DAY_TO_DAY",
+        "lastName": "George",
+        "proTeamId": 25,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1539795785546,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 5,
+      "playerId": 6479,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 6479,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 1,
+        "droppable": false,
+        "eligibleSlots": [
+         0,
+         5,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Kemba",
+        "fullName": "Kemba Walker",
+        "id": 6479,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Walker",
+        "proTeamId": 30,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1539795785546,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 13,
+      "playerId": 3995,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3995,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 1,
+        "droppable": true,
+        "eligibleSlots": [
+         0,
+         1,
+         5,
+         7,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Jrue",
+        "fullName": "Jrue Holiday",
+        "id": 3995,
+        "injured": true,
+        "injuryStatus": "OUT",
+        "lastName": "Holiday",
+        "proTeamId": 3,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1540666503976,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 9,
+      "playerId": 3136195,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3136195,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 5,
+        "droppable": false,
+        "eligibleSlots": [
+         4,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Karl-Anthony",
+        "fullName": "Karl-Anthony Towns",
+        "id": 3136195,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Towns",
+        "proTeamId": 16,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1541868791575,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 3064514,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3064514,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 4,
+        "droppable": true,
+        "eligibleSlots": [
+         3,
+         4,
+         6,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Julius",
+        "fullName": "Julius Randle",
+        "id": 3064514,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Randle",
+        "proTeamId": 3,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1545231781474,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 13,
+      "playerId": 4277961,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 4277961,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 4,
+        "droppable": true,
+        "eligibleSlots": [
+         3,
+         4,
+         6,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Jaren",
+        "fullName": "Jaren Jackson Jr.",
+        "id": 4277961,
+        "injured": true,
+        "injuryStatus": "OUT",
+        "lastName": "Jackson Jr.",
+        "proTeamId": 29,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1545951608255,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 0,
+      "playerId": 3908809,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3908809,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 2,
+        "droppable": true,
+        "eligibleSlots": [
+         0,
+         1,
+         5,
+         7,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Donovan",
+        "fullName": "Donovan Mitchell",
+        "id": 3908809,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Mitchell",
+        "proTeamId": 26,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1547721446585,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 3452,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3452,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 5,
+        "droppable": true,
+        "eligibleSlots": [
+         4,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "JaVale",
+        "fullName": "JaVale McGee",
+        "id": 3452,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "McGee",
+        "proTeamId": 13,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1549157163397,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 1,
+      "playerId": 6609,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 6609,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 3,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         2,
+         5,
+         6,
+         7,
+         8,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Khris",
+        "fullName": "Khris Middleton",
+        "id": 6609,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Middleton",
+        "proTeamId": 15,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1549630913028,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 6,
+      "playerId": 3978,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3978,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 2,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         2,
+         5,
+         6,
+         7,
+         8,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "DeMar",
+        "fullName": "DeMar DeRozan",
+        "id": 3978,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "DeRozan",
+        "proTeamId": 24,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1553554830970,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 7,
+      "playerId": 2991274,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 2991274,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 1,
+        "droppable": true,
+        "eligibleSlots": [
+         0,
+         1,
+         5,
+         7,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Shaquille",
+        "fullName": "Shaquille Harrison",
+        "id": 2991274,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Harrison",
+        "proTeamId": 4,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1553845968101,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 11,
+      "playerId": 4066383,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 4066383,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 3,
+        "droppable": true,
+        "eligibleSlots": [
+         2,
+         6,
+         7,
+         8,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Miles",
+        "fullName": "Miles Bridges",
+        "id": 4066383,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Bridges",
+        "proTeamId": 30,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1554476876260,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 3,
+      "playerId": 2608891,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 2608891,
+       "onTeamId": 1,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 4,
+        "droppable": true,
+        "eligibleSlots": [
+         3,
+         6,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "JaKarr",
+        "fullName": "JaKarr Sampson",
+        "id": 2608891,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Sampson",
+        "proTeamId": 4,
+        "universeId": 1
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 2,
+   "divisionId": 0,
+   "playoffSeed": 8,
+   "record": {
+    "away": {
+     "gamesBack": 0.0,
+     "losses": 6,
+     "percentage": 0.3333333333333333,
+     "pointsAgainst": 0.0,
+     "pointsFor": 0.0,
+     "streakLength": 1,
+     "streakType": "LOSS",
+     "ties": 0,
+     "wins": 3
+    },
+    "division": {
+     "gamesBack": 5.0,
+     "losses": 5,
+     "percentage": 0.5,
+     "pointsAgainst": 0.0,
+     "pointsFor": 0.0,
+     "streakLength": 1,
+     "streakType": "WIN",
+     "ties": 0,
+     "wins": 5
+    },
+    "home": {
+     "gamesBack": 0.0,
+     "losses": 5,
+     "percentage": 0.4444444444444444,
+     "pointsAgainst": 0.0,
+     "pointsFor": 0.0,
+     "streakLength": 1,
+     "streakType": "LOSS",
+     "ties": 0,
+     "wins": 4
+    },
+    "overall": {
+     "gamesBack": 11.0,
+     "losses": 11,
+     "percentage": 0.3888888888888889,
+     "pointsAgainst": 25006.5,
+     "pointsFor": 25052.0,
+     "streakLength": 2,
+     "streakType": "LOSS",
+     "ties": 0,
+     "wins": 7
+    }
+   },
+   "abbrev": "T2",
+   "name": "  Team  B ",
+   "owners": [
+    "{OWNER-2}"
+   ],
+   "roster": {
+    "entries": [
+     {
+      "acquisitionDate": 1539576848119,
+      "acquisitionType": "DRAFT",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 11,
+      "playerId": 3059318,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3059318,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 5,
+        "droppable": false,
+        "eligibleSlots": [
+         4,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Joel",
+        "fullName": "Joel Embiid",
+        "id": 3059318,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Embiid",
+        "proTeamId": 20,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1539576848119,
+      "acquisitionType": "DRAFT",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 3,
+      "playerId": 4066336,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 4066336,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 4,
+        "droppable": true,
+        "eligibleSlots": [
+         3,
+         6,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Lauri",
+        "fullName": "Lauri Markkanen",
+        "id": 4066336,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Markkanen",
+        "proTeamId": 4,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1539576848119,
+      "acquisitionType": "DRAFT",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 3917376,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3917376,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 2,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         2,
+         5,
+         6,
+         7,
+         8,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Jaylen",
+        "fullName": "Jaylen Brown",
+        "id": 3917376,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Brown",
+        "proTeamId": 2,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1539576848119,
+      "acquisitionType": "DRAFT",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 6,
+      "playerId": 4278075,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 4278075,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 3,
+        "droppable": true,
+        "eligibleSlots": [
+         2,
+         6,
+         7,
+         8,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Kevin",
+        "fullName": "Kevin Knox",
+        "id": 4278075,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Knox",
+        "proTeamId": 18,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1540077242962,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 4066636,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 4066636,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 1,
+        "droppable": true,
+        "eligibleSlots": [
+         0,
+         1,
+         5,
+         7,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Markelle",
+        "fullName": "Markelle Fultz",
+        "id": 4066636,
+        "injured": true,
+        "injuryStatus": "OUT",
+        "lastName": "Fultz",
+        "proTeamId": 19,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1543070970499,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 4066297,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 4066297,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 3,
+        "droppable": true,
+        "eligibleSlots": [
+         2,
+         6,
+         7,
+         8,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Josh",
+        "fullName": "Josh Jackson",
+        "id": 4066297,
+        "injured": false,
+        "injuryStatus": "DAY_TO_DAY",
+        "lastName": "Jackson",
+        "proTeamId": 21,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1545451809235,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 5,
+      "playerId": 3012,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3012,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 1,
+        "droppable": true,
+        "eligibleSlots": [
+         0,
+         5,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Kyle",
+        "fullName": "Kyle Lowry",
+        "id": 3012,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Lowry",
+        "proTeamId": 28,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1545867900862,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 3202,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3202,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 3,
+        "droppable": false,
+        "eligibleSlots": [
+         2,
+         3,
+         6,
+         7,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Kevin",
+        "fullName": "Kevin Durant",
+        "id": 3202,
+        "injured": true,
+        "injuryStatus": "OUT",
+        "lastName": "Durant",
+        "proTeamId": 9,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1546072649016,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 2,
+      "playerId": 3416,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3416,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 2,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         2,
+         5,
+         6,
+         7,
+         8,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Nicolas",
+        "fullName": "Nicolas Batum",
+        "id": 3416,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Batum",
+        "proTeamId": 30,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1546531176852,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 9,
+      "playerId": 3449,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3449,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 4,
+        "droppable": true,
+        "eligibleSlots": [
+         3,
+         4,
+         6,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Kevin",
+        "fullName": "Kevin Love",
+        "id": 3449,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Love",
+        "proTeamId": 5,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1546531176852,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 4,
+      "playerId": 3206,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3206,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 5,
+        "droppable": true,
+        "eligibleSlots": [
+         4,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Marc",
+        "fullName": "Marc Gasol",
+        "id": 3206,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Gasol",
+        "proTeamId": 28,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1546592498086,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 3147657,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3147657,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 3,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         2,
+         5,
+         6,
+         7,
+         8,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Mikal",
+        "fullName": "Mikal Bridges",
+        "id": 3147657,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Bridges",
+        "proTeamId": 21,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1546624663522,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 1,
+      "playerId": 6580,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 6580,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 2,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         5,
+         7,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Bradley",
+        "fullName": "Bradley Beal",
+        "id": 6580,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Beal",
+        "proTeamId": 27,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1551089273908,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 11,
+      "playerId": 2968436,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 2968436,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 3,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         2,
+         5,
+         6,
+         7,
+         8,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Joe",
+        "fullName": "Joe Ingles",
+        "id": 2968436,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Ingles",
+        "proTeamId": 26,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1554260125663,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 0,
+      "playerId": 3078576,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3078576,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 1,
+        "droppable": true,
+        "eligibleSlots": [
+         0,
+         5,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Derrick",
+        "fullName": "Derrick White",
+        "id": 3078576,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "White",
+        "proTeamId": 24,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1554714677883,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 7,
+      "playerId": 6579,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 6579,
+       "onTeamId": 2,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 3,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         2,
+         5,
+         6,
+         7,
+         8,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Will",
+        "fullName": "Will Barton",
+        "id": 6579,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Barton",
+        "proTeamId": 7,
+        "universeId": 2
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 3,
+   "divisionId": 0,
+   "playoffSeed": 6,
+   "record": {
+    "away": {
+     "gamesBack": 0.0,
+     "losses": 4,
+     "percentage": 0.5555555555555556,
+     "pointsAgainst": 0.0,
+     "pointsFor": 0.0,
+     "streakLength": 1,
+     "streakType": "LOSS",
+     "ties": 0,
+     "wins": 5
+    },
+    "division": {
+     "gamesBack": 5.0,
+     "losses": 5,
+     "percentage": 0.5,
+     "pointsAgainst": 0.0,
+     "pointsFor": 0.0,
+     "streakLength": 1,
+     "streakType": "WIN",
+     "ties": 0,
+     "wins": 5
+    },
+    "home": {
+     "gamesBack": 0.0,
+     "losses": 6,
+     "percentage": 0.3333333333333333,
+     "pointsAgainst": 0.0,
+     "pointsFor": 0.0,
+     "streakLength": 2,
+     "streakType": "LOSS",
+     "ties": 0,
+     "wins": 3
+    },
+    "overall": {
+     "gamesBack": 10.0,
+     "losses": 10,
+     "percentage": 0.4444444444444444,
+     "pointsAgainst": 22552.5,
+     "pointsFor": 23112.5,
+     "streakLength": 2,
+     "streakType": "LOSS",
+     "ties": 0,
+     "wins": 8
+    }
+   },
+   "abbrev": "T3",
+   "name": "  Team  C ",
+   "owners": [
+    "{OWNER-3}"
+   ],
+   "roster": {
+    "entries": [
+     {
+      "acquisitionDate": 1546524227807,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 3,
+      "playerId": 2983,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 2983,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 4,
+        "droppable": true,
+        "eligibleSlots": [
+         3,
+         4,
+         6,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "LaMarcus",
+        "fullName": "LaMarcus Aldridge",
+        "id": 2983,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Aldridge",
+        "proTeamId": 24,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1549553624773,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 4278129,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 4278129,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 5,
+        "droppable": true,
+        "eligibleSlots": [
+         4,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Deandre",
+        "fullName": "Deandre Ayton",
+        "id": 4278129,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Ayton",
+        "proTeamId": 21,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1549573258814,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 5,
+      "playerId": 2799,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 2799,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 2,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         5,
+         7,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Lou",
+        "fullName": "Lou Williams",
+        "id": 2799,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Williams",
+        "proTeamId": 12,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1549573258814,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 2779,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 2779,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 1,
+        "droppable": true,
+        "eligibleSlots": [
+         0,
+         5,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Chris",
+        "fullName": "Chris Paul",
+        "id": 2779,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Paul",
+        "proTeamId": 10,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1549672859161,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 1,
+      "playerId": 6475,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 6475,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 2,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         5,
+         7,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Klay",
+        "fullName": "Klay Thompson",
+        "id": 6475,
+        "injured": true,
+        "injuryStatus": "OUT",
+        "lastName": "Thompson",
+        "proTeamId": 9,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1549672859161,
+      "acquisitionType": "TRADE",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 6442,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 6442,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 1,
+        "droppable": true,
+        "eligibleSlots": [
+         0,
+         5,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Kyrie",
+        "fullName": "Kyrie Irving",
+        "id": 6442,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Irving",
+        "proTeamId": 2,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1549895136190,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 9,
+      "playerId": 3447,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3447,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 5,
+        "droppable": true,
+        "eligibleSlots": [
+         4,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Robin",
+        "fullName": "Robin Lopez",
+        "id": 3447,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Lopez",
+        "proTeamId": 4,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1551976600434,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 2,
+      "playerId": 4269,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 4269,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 4,
+        "droppable": true,
+        "eligibleSlots": [
+         2,
+         3,
+         6,
+         7,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Nemanja",
+        "fullName": "Nemanja Bjelica",
+        "id": 4269,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Bjelica",
+        "proTeamId": 23,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1553474117166,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 0,
+      "playerId": 2326307,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 2326307,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 2,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         5,
+         7,
+         8,
+         11,
+         12,
+         13,
+         0
+        ],
+        "firstName": "Seth",
+        "fullName": "Seth Curry",
+        "id": 2326307,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Curry",
+        "proTeamId": 22,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1553474310368,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 3934723,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3934723,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 5,
+        "droppable": true,
+        "eligibleSlots": [
+         4,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Thomas",
+        "fullName": "Thomas Bryant",
+        "id": 3934723,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Bryant",
+        "proTeamId": 27,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1553528025182,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 4,
+      "playerId": 4017837,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 4017837,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 5,
+        "droppable": true,
+        "eligibleSlots": [
+         4,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Ivica",
+        "fullName": "Ivica Zubac",
+        "id": 4017837,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Zubac",
+        "proTeamId": 12,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1553528525206,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 13,
+      "playerId": 4240,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 4240,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 2,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         5,
+         7,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Avery",
+        "fullName": "Avery Bradley",
+        "id": 4240,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Bradley",
+        "proTeamId": 29,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1553697415644,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 4244,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 4244,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 2,
+        "droppable": true,
+        "eligibleSlots": [
+         1,
+         2,
+         5,
+         6,
+         7,
+         8,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Lance",
+        "fullName": "Lance Stephenson",
+        "id": 4244,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Stephenson",
+        "proTeamId": 13,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1553714955584,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 2990992,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 2990992,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 2,
+        "droppable": true,
+        "eligibleSlots": [
+         0,
+         1,
+         5,
+         7,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Marcus",
+        "fullName": "Marcus Smart",
+        "id": 2990992,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Smart",
+        "proTeamId": 2,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1553718850511,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 6,
+      "playerId": 3970,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3970,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 3,
+        "droppable": true,
+        "eligibleSlots": [
+         2,
+         3,
+         6,
+         7,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "DeMarre",
+        "fullName": "DeMarre Carroll",
+        "id": 3970,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Carroll",
+        "proTeamId": 17,
+        "universeId": 1
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1553750594093,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 11,
+      "playerId": 3059310,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3059310,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 1,
+        "droppable": true,
+        "eligibleSlots": [
+         0,
+         5,
+         8,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Monte",
+        "fullName": "Monte Morris",
+        "id": 3059310,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Morris",
+        "proTeamId": 7,
+        "universeId": 2
+       }
+      }
+     },
+     {
+      "acquisitionDate": 1553869561135,
+      "acquisitionType": "ADD",
+      "injuryStatus": "NORMAL",
+      "lineupSlotId": 12,
+      "playerId": 3058254,
+      "status": "NORMAL",
+      "playerPoolEntry": {
+       "id": 3058254,
+       "onTeamId": 3,
+       "status": "ONTEAM",
+       "player": {
+        "active": true,
+        "defaultPositionId": 4,
+        "droppable": true,
+        "eligibleSlots": [
+         3,
+         6,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13
+        ],
+        "firstName": "Christian",
+        "fullName": "Christian Wood",
+        "id": 3058254,
+        "injured": false,
+        "injuryStatus": "ACTIVE",
+        "lastName": "Wood",
+        "proTeamId": 3,
+        "universeId": 2
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "draftDetail": {
+  "drafted": true,
+  "inProgress": false,
+  "picks": [
+   {
+    "bidAmount": 89,
+    "id": 6,
+    "keeper": false,
+    "nominatingTeamId": 3,
+    "overallPickNumber": 6,
+    "playerId": 3136195,
+    "roundId": 1,
+    "roundPickNumber": 6,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 82,
+    "id": 8,
+    "keeper": false,
+    "nominatingTeamId": 10,
+    "overallPickNumber": 8,
+    "playerId": 3202,
+    "roundId": 1,
+    "roundPickNumber": 8,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 70,
+    "id": 17,
+    "keeper": false,
+    "nominatingTeamId": 1,
+    "overallPickNumber": 17,
+    "playerId": 6606,
+    "roundId": 2,
+    "roundPickNumber": 5,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 46,
+    "id": 23,
+    "keeper": false,
+    "nominatingTeamId": 12,
+    "overallPickNumber": 23,
+    "playerId": 2983,
+    "roundId": 2,
+    "roundPickNumber": 11,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 41,
+    "id": 27,
+    "keeper": false,
+    "nominatingTeamId": 6,
+    "overallPickNumber": 27,
+    "playerId": 6479,
+    "roundId": 3,
+    "roundPickNumber": 3,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 49,
+    "id": 30,
+    "keeper": false,
+    "nominatingTeamId": 3,
+    "overallPickNumber": 30,
+    "playerId": 6585,
+    "roundId": 3,
+    "roundPickNumber": 6,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 53,
+    "id": 31,
+    "keeper": false,
+    "nominatingTeamId": 8,
+    "overallPickNumber": 31,
+    "playerId": 3059318,
+    "roundId": 3,
+    "roundPickNumber": 7,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 28,
+    "id": 37,
+    "keeper": false,
+    "nominatingTeamId": 11,
+    "overallPickNumber": 37,
+    "playerId": 3995,
+    "roundId": 4,
+    "roundPickNumber": 1,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 44,
+    "id": 40,
+    "keeper": false,
+    "nominatingTeamId": 5,
+    "overallPickNumber": 40,
+    "playerId": 4251,
+    "roundId": 4,
+    "roundPickNumber": 4,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 40,
+    "id": 42,
+    "keeper": false,
+    "nominatingTeamId": 3,
+    "overallPickNumber": 42,
+    "playerId": 6442,
+    "roundId": 4,
+    "roundPickNumber": 6,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 16,
+    "id": 46,
+    "keeper": false,
+    "nominatingTeamId": 2,
+    "overallPickNumber": 46,
+    "playerId": 2384,
+    "roundId": 4,
+    "roundPickNumber": 10,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 20,
+    "id": 49,
+    "keeper": false,
+    "nominatingTeamId": 11,
+    "overallPickNumber": 49,
+    "playerId": 2490149,
+    "roundId": 5,
+    "roundPickNumber": 1,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 10,
+    "id": 53,
+    "keeper": false,
+    "nominatingTeamId": 1,
+    "overallPickNumber": 53,
+    "playerId": 4066336,
+    "roundId": 5,
+    "roundPickNumber": 5,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 23,
+    "id": 57,
+    "keeper": false,
+    "nominatingTeamId": 4,
+    "overallPickNumber": 57,
+    "playerId": 3059319,
+    "roundId": 5,
+    "roundPickNumber": 9,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 9,
+    "id": 69,
+    "keeper": false,
+    "nominatingTeamId": 4,
+    "overallPickNumber": 69,
+    "playerId": 3064440,
+    "roundId": 6,
+    "roundPickNumber": 9,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 19,
+    "id": 70,
+    "keeper": false,
+    "nominatingTeamId": 2,
+    "overallPickNumber": 70,
+    "playerId": 4065697,
+    "roundId": 6,
+    "roundPickNumber": 10,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 10,
+    "id": 74,
+    "keeper": false,
+    "nominatingTeamId": 7,
+    "overallPickNumber": 74,
+    "playerId": 1975,
+    "roundId": 7,
+    "roundPickNumber": 2,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 5,
+    "id": 82,
+    "keeper": false,
+    "nominatingTeamId": 2,
+    "overallPickNumber": 82,
+    "playerId": 3133628,
+    "roundId": 7,
+    "roundPickNumber": 10,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 8,
+    "id": 83,
+    "keeper": false,
+    "nominatingTeamId": 12,
+    "overallPickNumber": 83,
+    "playerId": 4066259,
+    "roundId": 7,
+    "roundPickNumber": 11,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 14,
+    "id": 87,
+    "keeper": false,
+    "nominatingTeamId": 6,
+    "overallPickNumber": 87,
+    "playerId": 4262,
+    "roundId": 8,
+    "roundPickNumber": 3,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 6,
+    "id": 97,
+    "keeper": false,
+    "nominatingTeamId": 11,
+    "overallPickNumber": 97,
+    "playerId": 3136776,
+    "roundId": 9,
+    "roundPickNumber": 1,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 101,
+    "keeper": false,
+    "nominatingTeamId": 1,
+    "overallPickNumber": 101,
+    "playerId": 4257,
+    "roundId": 9,
+    "roundPickNumber": 5,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 8,
+    "id": 106,
+    "keeper": false,
+    "nominatingTeamId": 2,
+    "overallPickNumber": 106,
+    "playerId": 3917376,
+    "roundId": 9,
+    "roundPickNumber": 10,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 113,
+    "keeper": false,
+    "nominatingTeamId": 1,
+    "overallPickNumber": 113,
+    "playerId": 3983,
+    "roundId": 10,
+    "roundPickNumber": 5,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 114,
+    "keeper": false,
+    "nominatingTeamId": 3,
+    "overallPickNumber": 114,
+    "playerId": 3064427,
+    "roundId": 10,
+    "roundPickNumber": 6,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 8,
+    "id": 117,
+    "keeper": false,
+    "nominatingTeamId": 4,
+    "overallPickNumber": 117,
+    "playerId": 4278075,
+    "roundId": 10,
+    "roundPickNumber": 9,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 118,
+    "keeper": false,
+    "nominatingTeamId": 2,
+    "overallPickNumber": 118,
+    "playerId": 2990984,
+    "roundId": 10,
+    "roundPickNumber": 10,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 10,
+    "id": 121,
+    "keeper": false,
+    "nominatingTeamId": 11,
+    "overallPickNumber": 121,
+    "playerId": 4066297,
+    "roundId": 11,
+    "roundPickNumber": 1,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 2,
+    "id": 124,
+    "keeper": false,
+    "nominatingTeamId": 5,
+    "overallPickNumber": 124,
+    "playerId": 4066383,
+    "roundId": 11,
+    "roundPickNumber": 4,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 125,
+    "keeper": false,
+    "nominatingTeamId": 1,
+    "overallPickNumber": 125,
+    "playerId": 3986,
+    "roundId": 11,
+    "roundPickNumber": 5,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 2,
+    "id": 126,
+    "keeper": false,
+    "nominatingTeamId": 3,
+    "overallPickNumber": 126,
+    "playerId": 3064291,
+    "roundId": 11,
+    "roundPickNumber": 6,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 5,
+    "id": 128,
+    "keeper": false,
+    "nominatingTeamId": 10,
+    "overallPickNumber": 128,
+    "playerId": 3102531,
+    "roundId": 11,
+    "roundPickNumber": 8,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 2,
+    "id": 133,
+    "keeper": false,
+    "nominatingTeamId": 11,
+    "overallPickNumber": 133,
+    "playerId": 6472,
+    "roundId": 12,
+    "roundPickNumber": 1,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 134,
+    "keeper": false,
+    "nominatingTeamId": 7,
+    "overallPickNumber": 134,
+    "playerId": 3064482,
+    "roundId": 12,
+    "roundPickNumber": 2,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 5,
+    "id": 135,
+    "keeper": false,
+    "nominatingTeamId": 6,
+    "overallPickNumber": 135,
+    "playerId": 6588,
+    "roundId": 12,
+    "roundPickNumber": 3,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 2,
+    "id": 138,
+    "keeper": false,
+    "nominatingTeamId": 3,
+    "overallPickNumber": 138,
+    "playerId": 2991055,
+    "roundId": 12,
+    "roundPickNumber": 6,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 143,
+    "keeper": false,
+    "nominatingTeamId": 12,
+    "overallPickNumber": 143,
+    "playerId": 6474,
+    "roundId": 12,
+    "roundPickNumber": 11,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 144,
+    "keeper": false,
+    "nominatingTeamId": 9,
+    "overallPickNumber": 144,
+    "playerId": 3037789,
+    "roundId": 12,
+    "roundPickNumber": 12,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 147,
+    "keeper": false,
+    "nominatingTeamId": 6,
+    "overallPickNumber": 147,
+    "playerId": 6461,
+    "roundId": 13,
+    "roundPickNumber": 3,
+    "teamId": 2,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 152,
+    "keeper": false,
+    "nominatingTeamId": 10,
+    "overallPickNumber": 152,
+    "playerId": 3907497,
+    "roundId": 13,
+    "roundPickNumber": 8,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 153,
+    "keeper": false,
+    "nominatingTeamId": 4,
+    "overallPickNumber": 153,
+    "playerId": 3026,
+    "roundId": 13,
+    "roundPickNumber": 9,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 2,
+    "id": 155,
+    "keeper": false,
+    "nominatingTeamId": 12,
+    "overallPickNumber": 155,
+    "playerId": 6637,
+    "roundId": 13,
+    "roundPickNumber": 11,
+    "teamId": 1,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 160,
+    "keeper": false,
+    "nominatingTeamId": 5,
+    "overallPickNumber": 160,
+    "playerId": 3133603,
+    "roundId": 14,
+    "roundPickNumber": 4,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 167,
+    "keeper": false,
+    "nominatingTeamId": 12,
+    "overallPickNumber": 167,
+    "playerId": 3418,
+    "roundId": 14,
+    "roundPickNumber": 11,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 172,
+    "keeper": false,
+    "nominatingTeamId": 5,
+    "overallPickNumber": 172,
+    "playerId": 2580913,
+    "roundId": 15,
+    "roundPickNumber": 4,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 176,
+    "keeper": false,
+    "nominatingTeamId": 10,
+    "overallPickNumber": 176,
+    "playerId": 2327577,
+    "roundId": 15,
+    "roundPickNumber": 8,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 180,
+    "keeper": false,
+    "nominatingTeamId": 9,
+    "overallPickNumber": 180,
+    "playerId": 3062679,
+    "roundId": 15,
+    "roundPickNumber": 12,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   },
+   {
+    "bidAmount": 1,
+    "id": 184,
+    "keeper": false,
+    "nominatingTeamId": 5,
+    "overallPickNumber": 184,
+    "playerId": 2991230,
+    "roundId": 16,
+    "roundPickNumber": 4,
+    "teamId": 3,
+    "memberId": "{MEMBER}"
+   }
+  ]
+ },
+ "members": []
+}

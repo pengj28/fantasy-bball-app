@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
 import Board from './components/Board'
 import EntryBar from './components/EntryBar'
@@ -30,6 +30,11 @@ import Waivers from './components/Waivers'
 // misheard or a lot was recorded against the wrong team, and that moment is exactly when
 // you need every roster at once instead of your own. It renders from the same snapshot,
 // so it is never a stale copy of anything.
+
+// How often the ESPN sync polls while the app is open. Minutes, not seconds: rosters
+// change a few times a day, and the diff is self-healing, so a late poll only delays a
+// change and can never miss one. Opening the app syncs at once.
+const ESPN_SYNC_EVERY_MS = 5 * 60 * 1000
 
 const TABS = [
   ['draft', 'Draft'],
@@ -79,6 +84,45 @@ export default function App() {
   )
 
   useEffect(() => { refresh() }, [refresh])
+
+  // THE ESPN SYNC. Its own state, outside `run`, and that is the point: an ESPN outage or
+  // an expired cookie lands in the sync panel and never in the app's error banner, so the
+  // rest of the tool behaves exactly as it does with no sync at all. A sync that wrote
+  // something refetches the snapshot through the ordinary path, punt lock and all.
+  //
+  // `refresh` is read through a ref so the poll does not restart -- and fire an extra
+  // ESPN request -- every time the punt lock changes.
+  const [espn, setEspn] = useState(null)
+  const [espnSyncing, setEspnSyncing] = useState(false)
+  const refreshRef = useRef(refresh)
+  refreshRef.current = refresh
+
+  const syncEspn = useCallback(async (apply = null) => {
+    setEspnSyncing(true)
+    try {
+      const out = await api.espnSync(apply)
+      setEspn(out.status)
+      if (out.changed) await refreshRef.current()
+    } catch (e) {
+      setEspn((current) => current && {
+        ...current,
+        last: { status: 'error', message: e.message, at: new Date().toISOString(),
+          changes: [], problems: [], notes: [] },
+      })
+    } finally {
+      setEspnSyncing(false)
+    }
+  }, [])
+
+  useEffect(() => { api.getEspn().then(setEspn).catch(() => {}) }, [])
+
+  const espnLinked = Boolean(espn?.configured)
+  useEffect(() => {
+    if (!espnLinked) return undefined
+    syncEspn()
+    const timer = setInterval(() => syncEspn(), ESPN_SYNC_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [espnLinked, espn?.league_id, espn?.effective_season, syncEspn])
 
   // Undo is a prominent hotkey because the recovery path has to be as fast as the
   // entry path -- a wrong price you cannot take back quickly is worse than a slow one.
@@ -156,6 +200,18 @@ export default function App() {
         </nav>
 
         <div className="header-actions">
+          {espn?.configured && espn.last && (
+            <button
+              className={`ghost espn-indicator ${espn.last.status}`}
+              title={espn.last.status === 'error' ? espn.last.message
+                : 'ESPN roster sync — open the Rosters tab for details'}
+              onClick={() => setTab('rosters')}
+            >
+              ESPN {espnSyncing ? '…'
+                : { applied: '✓', clean: '✓', pending: '•', blocked: '!', error: '!' }[
+                  espn.last.status] ?? ''}
+            </button>
+          )}
           {/* The latch, not an inference. It only stops NEW purchases -- every edit,
               move, delete and IR toggle stays available, because the reason to reopen a
               concluded draft is exactly the reason the Rosters tab exists. */}
@@ -274,6 +330,13 @@ export default function App() {
           onDelete={(id) => run(() => api.deletePick(id))}
           onRename={(team, name) => run(() => api.renameTeam(team, name))}
           onUndo={() => run(api.undo).then(() => setPreviewOf(null))}
+          espn={espn && {
+            status: espn,
+            syncing: espnSyncing,
+            sync: syncEspn,
+            setStatus: setEspn,
+            refresh,
+          }}
         />
       )}
 

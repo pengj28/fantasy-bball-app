@@ -35,6 +35,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from ..espn import config as espn_config
+from ..espn.client import EspnError
+from ..espn.sync import adopt_league, run_sync
 from ..league.events import DraftLogError, get_draft_log
 from ..league.state import Draft, DraftError, check_state, derive
 from ..model.imputation import project_rosters
@@ -42,6 +45,7 @@ from ..projections.overrides import OverrideError
 from ..pricing.board import static_board
 from ..settings import get_settings, reset_settings, update_settings
 from . import snapshot as snapshot_module
+from .espn import fetch_configured, league_payload, save_config_payload, status_payload
 from .matchups import league_board_payload
 from .pickups import Pickup, pickup_payload
 from .predraft import SnapshotMissing, load_snapshot
@@ -130,6 +134,34 @@ class SimulateBody(BaseModel):
     seed: int | None = None
 
 
+class EspnConfigBody(BaseModel):
+    """A partial edit of the ESPN link. Unset fields are left alone; `season: null`
+    means "follow the current season"."""
+
+    league_id: int | None = None
+    season: int | None = None
+    auto_apply: bool | None = None
+    espn_s2: str | None = None
+    swid: str | None = None
+    clear_credentials: bool = False
+    #: ESPN team id (a string, as JSON keys are) -> our team name, or null to unlink.
+    team_map: dict[str, str | None] | None = None
+
+
+class EspnSyncBody(BaseModel):
+    """`apply: null` follows the saved auto-apply setting; the Apply button sends true."""
+
+    apply: bool | None = None
+
+
+class EspnResolveBody(BaseModel):
+    """A human's answer for one ESPN name: this projected player, or `null` for "he is
+    not in the projections"."""
+
+    espn_player_id: int
+    person_id: int | None = None
+
+
 class PickupBody(BaseModel):
     """A proposed waiver pickup. `drop` is required only when the roster is full."""
 
@@ -165,7 +197,7 @@ def _guard(fn, *args, **kwargs):
     """
     try:
         return fn(*args, **kwargs)
-    except (DraftError, DraftLogError, OverrideError, ValueError) as error:
+    except (DraftError, DraftLogError, OverrideError, EspnError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
 
@@ -371,6 +403,8 @@ def rename_team(body: RenameBody, team: str | None = None) -> dict:
 
     def go():
         state = draft.rename_team(body.team, body.name)
+        # The ESPN link keys on our team name too, so it moves with the rename.
+        espn_config.rename_team(body.team, body.name.strip())
         viewing = body.name.strip() if team == body.team else team
         return _view(state, team=viewing)
 
@@ -422,6 +456,82 @@ def edit_many(body: EditsBody, team: str | None = None) -> dict:
 def delete(body: EditBody, team: str | None = None) -> dict:
     draft = _draft()
     return _guard(lambda: _view(draft.delete(body.event_id), team=team))
+
+
+# -- the ESPN sync ---------------------------------------------------------------
+# Mirrors a real ESPN league's rosters into the log. See docs/espn-integration.md and
+# `espn/sync.py`. The poll that drives it lives in the frontend, and nothing on the read
+# path calls ESPN, so a dead cookie costs the sync and nothing else.
+
+
+def _pool() -> list[tuple[int, str]]:
+    return [(p.person_id, p.name) for p in static_board().scored.players]
+
+
+@app.get("/api/espn")
+def read_espn() -> dict:
+    """The link, the last sync result and recent history. Never calls ESPN."""
+    return status_payload()
+
+
+@app.post("/api/espn/config")
+def write_espn(body: EspnConfigBody) -> dict:
+    return _guard(lambda: save_config_payload(body.model_dump(exclude_unset=True)))
+
+
+@app.post("/api/espn/league")
+def read_espn_league() -> dict:
+    """Fetch the linked league's teams for the link table. Writes nothing here."""
+    return _guard(lambda: league_payload(fetch_configured()))
+
+
+@app.post("/api/espn/sync")
+def sync_espn(body: EspnSyncBody) -> dict:
+    """Fetch ESPN's rosters, diff them against the log, and apply the difference when it
+    is clean and applying was asked for.
+
+    Returns `changed` rather than a snapshot. The frontend's snapshot carries its own punt
+    lock, which this request does not know, so it refetches through its usual path -- and
+    only when something was written, so a no-op poll costs a snapshot nothing."""
+    def go():
+        result = run_sync(_draft(), _pool(), apply=body.apply)
+        return {
+            "result": result,
+            "status": status_payload(),
+            "changed": result.get("status") == "applied",
+        }
+
+    return _guard(go)
+
+
+@app.post("/api/espn/resolve")
+def resolve_espn_player(body: EspnResolveBody) -> dict:
+    """Remember a human's answer for one name, so the sync stops asking."""
+    def go():
+        if body.person_id is not None and body.person_id not in dict(_pool()):
+            raise ValueError(f"player {body.person_id} is not in the projections")
+        config = espn_config.get_config()
+        espn_config.update_config(player_map={
+            **config.player_map, body.espn_player_id: body.person_id,
+        })
+        return status_payload()
+
+    return _guard(go)
+
+
+@app.post("/api/espn/adopt")
+def adopt_espn_league() -> dict:
+    """Set an EMPTY league up from ESPN: teams, names, roster shape, budget, categories
+    and links. The next sync then brings the rosters in. The frontend refetches its
+    snapshot afterwards; every team name it held is gone."""
+    draft = _draft()
+
+    def go():
+        notes = adopt_league(draft, fetch_configured(), espn_config.get_credentials())
+        snapshot_module.invalidate()
+        return {"notes": notes, "status": status_payload()}
+
+    return _guard(go)
 
 
 # -- settings, overrides, backup -----------------------------------------------

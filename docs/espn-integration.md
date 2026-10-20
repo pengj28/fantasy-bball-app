@@ -1,7 +1,13 @@
 # ESPN integration: auto-registering in-season transactions
 
-**Status: plan only. Nothing in this document is built.** Written 2026-09-29, against
-`54b36b0`. Every claim about current behaviour was read out of the code and is cited by
+**Status: BUILT, 2026-10-20.** Phases 1–4 are in `backend/fbb/espn/`, `api/espn.py` and
+`EspnSync.jsx`. Phase 0 was measured against a real public ESPN league rather than this
+one (no league id or cookies were on hand), and this league's no-op and trade syncs were
+measured on a copy of its log with ESPN faked from its own rosters. The places where the
+build departs from the plan below, and why, are in **Build notes** at the end. The plan
+is kept as written, because its reasoning is still the reasoning.
+
+Originally written 2026-09-29, against `54b36b0`. Every claim about current behaviour was read out of the code and is cited by
 file and line; every claim about what a change would do is marked as a prediction until
 Phase 0 measures it.
 
@@ -215,7 +221,7 @@ application of a multi-leg trade is a corrupt league state with no single event 
 
 ## Phases
 
-### Phase 0 — measure the real league, write nothing ⬜
+### Phase 0 — measure the real league, write nothing ✅ (see Build notes)
 
 Before any design is committed to code, a throwaway script in the scratchpad answers what
 the league actually returns.
@@ -240,7 +246,7 @@ the league actually returns.
 ones that do not, and the count of unmatched names is the single biggest unknown in this
 plan.
 
-### Phase 1 — the read-only client ⬜
+### Phase 1 — the read-only client ✅
 
 - [ ] `backend/fbb/espn/client.py` — league id, season and team map from settings;
       credentials from `.env`; two GETs; returns `{espn_team_id: [ (espn_player_id, name,
@@ -255,7 +261,7 @@ plan.
 - [ ] Cookie expiry is an ordinary, named error: "ESPN rejected the cookie — refresh
       `espn_s2` from a logged-in browser." Not a 500.
 
-### Phase 2 — identity and the diff ⬜
+### Phase 2 — identity and the diff ✅
 
 - [ ] `espn/identity.py` — `espn_player_id → person_id`, persisted. Matches against pool ids
       only. **Never calls `IdentityResolver.resolve`** (§4.1), and there is a test that
@@ -272,7 +278,7 @@ plan.
       a leaguemate renaming their ESPN team producing an **empty** diff; running the same
       diff twice producing an empty second one.
 
-### Phase 3 — the mode switch and apply ⬜
+### Phase 3 — the mode switch and apply ✅
 
 Backend changes to existing code, smallest first:
 
@@ -293,7 +299,7 @@ Backend changes to existing code, smallest first:
 - [ ] **Before the first apply, `GET /api/export`.** The apply path writes to the one file
       everything derives from. An export button already exists; the plan is to use it.
 
-### Phase 4 — the frontend ⬜
+### Phase 4 — the frontend ✅ (money relabel not built)
 
 - [ ] A sixth tab in `App.jsx`'s `TABS`, showing the pending diff with per-line accept and
       one Apply, plus the blocking problems and an alias-accept control
@@ -350,3 +356,76 @@ The bar the last three commits set, and the one this should meet:
      roster.
 - One measured number: the same league's `vs_field` for an unchanged team, before and after
   a no-op sync, equal to 1e-12. A sync that changes nothing must change nothing.
+
+---
+
+## Build notes (2026-10-20)
+
+### Phase 0 findings
+
+Measured against public ESPN league `411647` (2019, 12-team auction), the only real
+basketball league reachable without cookies:
+
+- **Endpoint confirmed:** `lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/{year}/
+  segments/0/leagues/{id}` with `view=mTeam,mRoster,mSettings,mDraftDetail`, one GET. The
+  `leagueHistory` path 404s for this league; the seasons path serves past seasons too.
+- **IR is `lineupSlotId == 13`**, bench is 12, and both are distinguishable in `mRoster`.
+  Roster shape is `settings.rosterSettings.lineupSlotCounts`. The auction budget is
+  `draftSettings.auctionBudget`, and winning bids are `draftDetail.picks[].bidAmount`.
+- **Team names arrive padded and double-spaced** (`'Flight  9 '`), so they are
+  whitespace-collapsed on parse.
+- **`isBenchUnlimited` makes the slot count a floor, not a cap.** One team held 17 non-IR
+  players against 16 slots, and the first import was correctly refused as illegal.
+  Setting a league up from ESPN now sizes the roster to the largest real roster.
+- **The transaction feed is worse than the plan assumed.** espn-api's own code notes that
+  `mTransactions2` omits the player lists on other teams' trades. Reconciling rosters
+  (section 2) was the right call, by more than section 2 argued.
+- **Name matching, 2019 rosters against the 2026-27 projections:** 208 rostered players.
+  Surname-collision blocking alone (section 4.1 taken literally) blocked **29**. With the
+  NBA-id narrowing below it blocks **4**, all of them 2026 rookies on synthetic ids, which
+  is exactly the case that should still ask. The rest split into exact or NBA-id matches
+  and 113 off-pool players (retired since 2019). Answering the 4 imported all 12 rosters,
+  with draftees at their real bids, and a second sync was a no-op.
+
+**On this league** (a copy of the live 20×7 log, ESPN faked from its own rosters with every
+team name changed): the no-op sync was `clean`, **max |Δ vs_field| = 0.0** over all 20
+teams, and the log was unchanged. That meets the bar in Verification. A trade plus a waiver
+swap then applied, left every team's `spent` unchanged, and the second sync was clean.
+
+### Where the build departs from the plan, and why
+
+1. **Auto-apply, not review-only (section 6).** The operator asked for transactions to
+   appear automatically. Section 6's risk was an unattended bad parse writing confident
+   wrong numbers. That risk is now handled where it arises rather than by a human gate on
+   every sync. Every name that is not an exact or NBA-id match and could be a projected
+   player blocks the whole sync until answered; so does an unlinked team, an illegal
+   result, or an open draft. Apply is all-or-nothing, through `check_state`. A clean sync
+   applies. **apply automatically** can be turned off, which restores review-then-apply
+   exactly.
+2. **Config in its own file, not a `LeagueSettings` field (section 5).** Every settings
+   edit bumps `settings_version`, which keys the static board, the replacement levels
+   and the snapshot memo, so recording a sync result would have rebuilt the board.
+   `backend/data/espn.json` holds the league, links, decisions and history. Cookies are in
+   `espn_credentials.json`, both gitignored.
+3. **A real NBA id narrows ambiguity (section 4.1).** If ESPN's spelling resolves through
+   nba_api to a real person id that is not in the projections, every same-surname
+   projected player who also has a real id is provably someone else. Only namesakes on
+   synthetic ids remain a doubt. This took 29 blocks to 4 (above) without letting an
+   unresolvable spelling ("Moe Wagner") through.
+4. **A `record` can carry `ir`.** An unpaired arrival on IR has no slot to inherit the
+   flag from, and without it an injured import landed active and overfilled the roster.
+   Records without `ir` replay as active, as before.
+5. **Draftees missing from the log come in at their bid**, not $0, when ESPN still has them
+   on the team that drafted them (`acquisitionType == "DRAFT"`). This is what makes
+   importing a league this tool never drafted keep its money straight.
+6. **No undo button for a sync.** While the sync is on, undoing one only lasts until the
+   next poll, which re-applies it, because ESPN still says so. The fix for a wrong sync
+   is to correct its cause (a player decision, a link), and the next sync heals the
+   rosters. The log is append-only and copied aside before the first sync writes.
+
+### Not built
+
+- Money relabelling for season mode (Phase 4, "auction cost, no max-bid"). It is
+  cosmetic, independent of the sync, and touches every tab's header.
+- Transaction timestamps in the history. History records when *this tool* saw a change,
+  not when ESPN processed it.

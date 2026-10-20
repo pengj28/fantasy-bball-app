@@ -423,6 +423,41 @@ class Draft:
         self._log.edit_many(edits)
         return self.state()
 
+    def apply_batch(self, ops: Sequence[dict], *,
+                    expected_version: int | None = None) -> DraftState:
+        """Records, edits and deletes, checked as ONE candidate state and written as one.
+
+        This is how an ESPN sync lands. Each op is `{"kind": "record", person_id, team,
+        price}`, `{"kind": "edit", event_id, ...fields}` or `{"kind": "delete",
+        event_id}`. It goes through `check_state` on the whole result -- every league rule
+        the manual buttons are held to -- and never through `validate_purchase`, for the
+        reason `edit_many` gives: the legs of a trade are only legal together.
+
+        Nothing is written unless all of it is legal. Partial application of a multi-leg
+        trade is a corrupt league with no single event to undo (section 6).
+        """
+        version = self._log.version if expected_version is None else expected_version
+        events = self.check_batch(ops)
+        self._log.append_many(events, expected_version=version)
+        return self.state()
+
+    def check_batch(self, ops: Sequence[dict]) -> list:
+        """`apply_batch` without the write: the events it would append, or the refusal."""
+        from .events import DELETE, EDIT, RECORD, DraftEvent
+        next_id = self._log.next_event_id()
+        events = []
+        for op in ops:
+            fields = {k: v for k, v in op.items() if k != "kind"}
+            if op["kind"] == RECORD:
+                events.append(DraftEvent(kind=RECORD, event_id=next_id, **fields))
+                next_id += 1
+            elif op["kind"] in (EDIT, DELETE):
+                events.append(DraftEvent(kind=op["kind"], **fields))
+            else:
+                raise DraftError(f"unknown operation {op['kind']!r}")
+        check_state(derive(replay((*self._log.events, *events))))
+        return events
+
     def trade(self, team_a: str, team_b: str,
               a_sends: Sequence[int], b_sends: Sequence[int]) -> DraftState:
         """Record a trade between two rosters, as one atomic set of edits.

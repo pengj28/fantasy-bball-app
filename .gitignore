@@ -31,10 +31,15 @@ backend/data/predraft_*.json
 
 # Draft state (local, personal)
 backend/data/draft_log.jsonl
+# The one-time copy taken before the ESPN sync first writes to the log.
+backend/data/draft_log.*.jsonl
+# The ESPN link: league id, team and player links, sync history. Personal, not secret.
+backend/data/espn.json
 backend/data/overrides.json
 backend/data/settings.json
 
 # Credentials — ESPN SWID / espn_s2 must never be committed
+backend/data/espn_credentials.json
 .env
 .env.*
 secrets.json

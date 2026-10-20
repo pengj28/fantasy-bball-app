@@ -893,3 +893,63 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
 .sim-table.box tr.box-game td { font-size: 0.72rem; color: var(--dim); border-bottom-color: #1a1e28; }
 .sim-table.box tr.box-game td.name { padding-left: 20px; }
 .caret { display: inline-block; width: 12px; color: var(--dim); }
+
+/* ---- ESPN sync ------------------------------------------------------------- */
+/* One panel above the roster grid. Quiet when in sync -- a dim line -- and loud only when
+   it needs a human: a problem gets the error palette, a waiting change the money one. */
+.espn-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.45rem 0.7rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.8rem;
+}
+.espn-panel.blocked, .espn-panel.error { border-color: #6d3230; }
+.espn-panel.pending { border-color: var(--money); }
+.espn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.espn-head .dim { flex: 1; min-width: 12rem; }
+.espn-status { font-size: 0.74rem; color: var(--dim); }
+.espn-status.applied, .espn-status.clean { color: var(--good); }
+.espn-status.pending { color: var(--money); }
+.espn-status.blocked, .espn-status.error { color: var(--bad); }
+.espn-auto { display: flex; align-items: center; gap: 0.3rem; color: var(--dim); }
+.espn-auto input { margin: 0; }
+.espn-problems { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.espn-problem {
+  margin-top: 0.35rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: 4px;
+  background: #3a1f1f;
+  color: #ffc9c4;
+}
+.espn-choices { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; margin-left: 0.5rem; }
+.espn-choices button { padding: 1px 8px; font-size: 0.74rem; }
+.espn-note { margin-top: 0.35rem; color: var(--money); font-size: 0.76rem; }
+.espn-pending { margin-top: 0.4rem; }
+.espn-pending ul, .espn-history ul { margin: 0.2rem 0 0.4rem; padding-left: 1.1rem; }
+.espn-history { margin-top: 0.35rem; font-size: 0.76rem; }
+.espn-history > ul { list-style: none; padding-left: 0; }
+.espn-editor { margin-top: 0.5rem; }
+.espn-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; }
+.espn-form label { display: flex; flex-direction: column; gap: 2px; font-size: 0.72rem; color: var(--dim); }
+.espn-form input { width: 11rem; }
+.espn-links { margin-top: 0.6rem; }
+.espn-links-head { display: flex; gap: 0.6rem; align-items: baseline; }
+.espn-links table { border-collapse: collapse; margin-top: 0.4rem; }
+.espn-links th { text-align: left; font-weight: normal; color: var(--dim); font-size: 0.72rem; padding: 0 0.8rem 0.2rem 0; }
+.espn-links td { padding: 0.12rem 0.8rem 0.12rem 0; border-top: 1px solid var(--line); }
+.espn-links select.dup { border-color: var(--bad); }
+.espn-actions { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+.espn-indicator.blocked, .espn-indicator.error { color: var(--bad); border-color: #6d3230; }
+.espn-indicator.pending { color: var(--money); }
+.espn-indicator.applied, .espn-indicator.clean { color: var(--good); }
+
+/* A rostered player the projections do not cover -- the ESPN sync brought him in. */
+.no-proj {
+  margin-left: 0.35rem;
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--money);
+}

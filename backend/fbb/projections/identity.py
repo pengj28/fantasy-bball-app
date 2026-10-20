@@ -114,6 +114,20 @@ class IdentityResolver:
         self._assigned.add(pid)
         return pid, False
 
+    def find(self, name: str) -> int | None:
+        """The real NBA person id for `name`, or None. NEVER mints a synthetic id.
+
+        `resolve` invents an id for anything it cannot match, which is right for a
+        projections row (a rookie must not vanish) and wrong for a roster sync, where an
+        invented id is a phantom player that looks like a normal roster entry. The ESPN
+        sync uses this instead.
+        """
+        key = normalize_name(name)
+        if key in self._aliases:
+            key = normalize_name(self._aliases[key])
+        found = self._by_norm.get(key)
+        return int(found["id"]) if found is not None else None
+
     def suggest_alias(self, name: str, *, active_only: bool = True) -> list[str]:
         """Conservative alias candidates for an unresolved name.
 

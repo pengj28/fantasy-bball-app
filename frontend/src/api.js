@@ -73,3 +73,16 @@ export const getPredraft = () => call('/predraft')
 export const getSimulator = (week) =>
   call(`/simulator${week ? `?week=${encodeURIComponent(week)}` : ''}`)
 export const simulate = (body) => post('/simulate', body)
+
+// The ESPN roster sync (docs/espn-integration.md). Its own calls, never part of the
+// snapshot: a dead cookie or an ESPN outage must cost the sync and nothing else. Only
+// `espnSync` and `espnLeague` actually reach ESPN; the rest read and write the link.
+export const getEspn = () => call('/espn')
+export const saveEspn = (changes) => post('/espn/config', changes)
+export const espnLeague = () => post('/espn/league')
+// `apply: null` follows the saved auto-apply setting; true is the Apply button.
+export const espnSync = (apply = null) => post('/espn/sync', { apply })
+// `person_id: null` answers "he is not anyone in the projections".
+export const espnResolve = (espn_player_id, person_id) =>
+  post('/espn/resolve', { espn_player_id, person_id })
+export const espnAdopt = () => post('/espn/adopt')

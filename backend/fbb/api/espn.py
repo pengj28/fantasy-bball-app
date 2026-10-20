@@ -1,0 +1,141 @@
+"""Payloads for the ESPN sync panel on the Rosters tab. Routes live in `app.py`.
+
+NOTHING IN THE READ PATH DEPENDS ON THIS. `/api/snapshot` never calls ESPN; a sync is its
+own request, made by a poll the frontend runs, and every ESPN failure comes back as a
+result with `status: "error"` and a sentence rather than as an HTTP error. So when ESPN is
+down or a cookie has expired the tool works exactly as it did before the sync existed,
+and manual entry is untouched (docs/espn-integration.md section 0).
+"""
+from __future__ import annotations
+
+from ..espn.client import EspnLeague, fetch_league
+from ..espn.config import (
+    default_season, get_config, get_credentials, save_credentials, update_config,
+)
+from ..espn.sync import my_espn_team, suggest_links
+from ..settings import get_settings
+
+
+def status_payload() -> dict:
+    config = get_config()
+    creds = get_credentials()
+    return {
+        "configured": config.configured,
+        "league_id": config.league_id,
+        "season": config.season,
+        "effective_season": config.effective_season,
+        "default_season": default_season(),
+        "auto_apply": config.auto_apply,
+        # Whether cookies are stored -- never the cookies themselves. The page has no
+        # reason to hold them once they are saved.
+        "has_credentials": bool(creds.get("espn_s2") and creds.get("SWID")),
+        "team_map": {str(k): v for k, v in config.team_map.items()},
+        "decided_players": len(config.player_map),
+        "last": config.last,
+        "history": list(config.history),
+    }
+
+
+def save_config_payload(body: dict) -> dict:
+    """Partial edit. A changed league or season drops the team links and player
+    decisions, because ESPN team ids are only unique within one league-season."""
+    config = get_config()
+    changes: dict = {}
+    if "league_id" in body:
+        league_id = body["league_id"]
+        changes["league_id"] = int(league_id) if league_id not in (None, "") else None
+    if "season" in body:
+        season = body["season"]
+        changes["season"] = int(season) if season not in (None, "") else None
+    if "auto_apply" in body and body["auto_apply"] is not None:
+        changes["auto_apply"] = bool(body["auto_apply"])
+    if "team_map" in body and body["team_map"] is not None:
+        names = set(get_settings().team_names)
+        changes["team_map"] = {
+            int(k): v for k, v in body["team_map"].items() if v and v in names
+        }
+
+    moved = (
+        changes.get("league_id", config.league_id) != config.league_id
+        or changes.get("season", config.season) != config.season
+    )
+    if moved and "team_map" not in changes:
+        changes["team_map"] = {}
+    if moved:
+        changes.update(player_map={}, last=None, history=())
+    if changes:
+        update_config(**changes)
+
+    if body.get("clear_credentials"):
+        save_credentials(None, None)
+    elif body.get("espn_s2") or body.get("swid"):
+        current = get_credentials()
+        save_credentials(body.get("espn_s2") or current.get("espn_s2"),
+                         body.get("swid") or current.get("SWID"))
+    return status_payload()
+
+
+def fetch_configured() -> EspnLeague:
+    config = get_config()
+    if not config.configured:
+        raise ValueError("no ESPN league is linked yet; enter its league id first")
+    return fetch_league(config.league_id, config.effective_season, get_credentials())
+
+
+def league_payload(league: EspnLeague) -> dict:
+    """ESPN's teams beside ours, with suggested links, for the link table."""
+    config = get_config()
+    settings = get_settings()
+    links = suggest_links(league, settings.team_names, config.team_map)
+    mine = my_espn_team(league, get_credentials())
+    info = league.info
+    return {
+        "name": league.name,
+        "league_id": league.league_id,
+        "season": league.season,
+        "teams": [
+            {
+                "espn_team_id": t.team_id,
+                "name": t.name,
+                "abbrev": t.abbrev,
+                "players": len(t.roster),
+                "linked": config.team_map.get(t.team_id),
+                "suggested": links.get(t.team_id),
+                "mine": t.team_id == mine,
+            }
+            for t in league.teams
+        ],
+        "info": {
+            "teams": len(league.teams),
+            "roster_spots": info.roster_spots,
+            "starters": info.starters,
+            "ir_slots": info.ir_slots,
+            "draft_type": info.draft_type,
+            "budget": info.budget,
+            "scoring_type": info.scoring_type,
+            "categories": list(info.categories),
+            "unsupported": list(info.unsupported),
+            "drafted": bool(league.draft),
+        },
+        # What would block a straight mirror under the settings here, said up front so a
+        # different league's shape is visible before the first sync refuses it.
+        "mismatches": _mismatches(league),
+    }
+
+
+def _mismatches(league: EspnLeague) -> list[str]:
+    settings = get_settings()
+    info = league.info
+    out = []
+    if len(league.teams) != settings.teams:
+        out.append(f"ESPN has {len(league.teams)} teams; this league has {settings.teams}.")
+    if info.roster_spots and info.roster_spots != settings.roster_spots:
+        out.append(f"ESPN rosters {info.roster_spots} non-IR players; this league is set "
+                   f"to {settings.roster_spots}.")
+    if info.ir_slots != settings.ir_slots:
+        out.append(f"ESPN gives {info.ir_slots} IR slots; this league is set to "
+                   f"{settings.ir_slots}.")
+    if info.categories and not info.unsupported and \
+            set(info.categories) != set(settings.categories):
+        out.append("ESPN scores a different set of categories than this league is set to.")
+    return out
