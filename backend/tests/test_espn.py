@@ -195,6 +195,42 @@ def test_the_parser_reads_a_real_espn_response():
     assert len(league.draft) == 48 and all(bid >= 0 for _, bid in league.draft.values())
 
 
+def test_rosters_are_read_as_of_the_transaction_period():
+    """A trade ESPN processed overnight only shows in the NEXT scoring period's rosters,
+    and it has already left the pending list -- so today's rosters would undo it."""
+    from backend.fbb.espn.client import fetch_league
+    today = espn_base()
+    tomorrow = espn_base()
+    tomorrow[1][0], tomorrow[2][0] = entry(104), entry(101)
+    calls = []
+
+    def fake(league_id, season, credentials, scoring_period=None):
+        calls.append(scoring_period)
+        raw = raw_league(tomorrow if scoring_period == 2 else today)
+        raw.update(scoringPeriodId=scoring_period or 1,
+                   status={"transactionScoringPeriod": 2})
+        return raw
+
+    league = fetch_league(777, 2027, {}, fetch=fake)
+    assert calls == [None, 2]
+    assert {e.name for e in league.team(1).roster} == {"Herbert Jones", "Jalen Williams",
+                                                       "Jalen Wilson"}
+
+
+def test_a_finished_season_is_read_in_one_request():
+    from backend.fbb.espn.client import fetch_league
+    calls = []
+
+    def fake(league_id, season, credentials, scoring_period=None):
+        calls.append(scoring_period)
+        raw = raw_league(espn_base())
+        raw.update(scoringPeriodId=178, status={"transactionScoringPeriod": 178})
+        return raw
+
+    fetch_league(777, 2019, {}, fetch=fake)
+    assert calls == [None]
+
+
 def test_the_season_is_numbered_by_the_year_it_ends():
     from datetime import date
     assert default_season(date(2026, 10, 20)) == 2027

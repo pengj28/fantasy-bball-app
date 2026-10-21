@@ -447,9 +447,18 @@ the panel says so with its due date, and a veto (the league vetoed several this 
 reverses it on the next sync. Repaired on the live log by re-syncing, plus one same-team
 slot swap so Queen and Wallace kept their own auction prices.
 
-A second reverted "trade" (ming ↔ shaurya: Coby White and Yaxel Lendeborg for Naz Reid,
-with Cameron Johnson and an Ingram IR move) is NOT in ESPN's pending list, so it is left
-for the operator to settle. A pending WAIVER claim is private to its team and invisible
+The second reverted trade (ming ↔ shaurya: Coby White and Yaxel Lendeborg for Naz Reid)
+was a different gap. ESPN had PROCESSED it at 12:32 am, minutes after the first sync read
+the league, and still the default roster view showed the old teams. **ESPN applies a
+processed transaction from the next scoring day.** `scoringPeriodId` was 1 and
+`status.transactionScoringPeriod` was 2, and only `?scoringPeriodId=2` showed the trade;
+it had also left `pendingTransactions`. So for most of a day it was in neither place the
+sync looked. Fix: `fetch_league` reads the status and, when the transaction period is
+ahead of today's, fetches the rosters at that period. That view also carries lineup moves
+already made for tomorrow; it showed Kon Knueppel to IR.
+
+Left as ESPN has it: before the first sync, ming had Cameron Johnson recorded here, and
+he is on no ESPN roster. That is consistent with a pending waiver claim. A pending WAIVER claim is private to its team and invisible
 without that team's cookies; if one is recorded here early, the sync will revert it until
 ESPN processes it.
 

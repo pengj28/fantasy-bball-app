@@ -19,6 +19,7 @@ THE RESPONSE SHAPE, as far as this module depends on it:
     settings.draftSettings.type / .auctionBudget
     settings.scoringSettings.scoringType / .scoringItems[].statId
     draftDetail.drafted / .picks[].playerId / .teamId / .bidAmount
+    scoringPeriodId / status.transactionScoringPeriod   see `fetch_league`
     pendingTransactions[]  type TRADE_ACCEPT, status PENDING: a trade both sides accepted
                            that ESPN has not processed yet. .processDate, .items[] with
                            .playerId / .fromTeamId / .toTeamId / .type (TRADE or DROP)
@@ -172,20 +173,23 @@ class EspnLeague:
         ))
 
 
-def league_url(league_id: int, season: int) -> str:
-    query = urllib.parse.urlencode([("view", v) for v in VIEWS])
+def league_url(league_id: int, season: int, scoring_period: int | None = None) -> str:
+    params = [("view", v) for v in VIEWS]
+    if scoring_period is not None:
+        params.append(("scoringPeriodId", int(scoring_period)))
+    query = urllib.parse.urlencode(params)
     return f"{BASE}/seasons/{int(season)}/segments/0/leagues/{int(league_id)}?{query}"
 
 
 def fetch_raw(league_id: int, season: int, credentials: Mapping[str, str] | None = None,
-              *, timeout: float = 20.0) -> dict:
+              *, scoring_period: int | None = None, timeout: float = 20.0) -> dict:
     """GET the league. Every failure becomes an `EspnError` with a sentence for the screen.
 
     ESPN answers a private league without cookies with 401, and an unknown league or a
     season the league did not exist in with 404. Those are told apart here because the
     fixes are different: one is "paste fresh cookies", the other "check the id and season".
     """
-    request = urllib.request.Request(league_url(league_id, season), headers={
+    request = urllib.request.Request(league_url(league_id, season, scoring_period), headers={
         "Accept": "application/json",
         "User-Agent": "fantasy-bball-app (read-only roster sync)",
     })
@@ -226,8 +230,24 @@ def fetch_raw(league_id: int, season: int, credentials: Mapping[str, str] | None
 
 
 def fetch_league(league_id: int, season: int,
-                 credentials: Mapping[str, str] | None = None) -> EspnLeague:
-    return parse_league(fetch_raw(league_id, season, credentials))
+                 credentials: Mapping[str, str] | None = None, *,
+                 fetch=None) -> EspnLeague:
+    """The league with rosters as of ESPN's TRANSACTION period, not today's.
+
+    ESPN applies a processed transaction from the NEXT scoring day. The default roster
+    view is today's lineup, so a trade ESPN processed at 12:32 am does not appear in it
+    until the day rolls over -- measured on the live league, where `scoringPeriodId` was 1,
+    `status.transactionScoringPeriod` was 2, and only period 2 showed the processed trade.
+    The trade had also left `pendingTransactions` by then, so for most of a day it was
+    in neither place the sync looked. So: read the status, and when the transaction
+    period is ahead of today's, ask again for that period.
+    """
+    fetch = fetch or fetch_raw
+    raw = fetch(league_id, season, credentials)
+    upcoming = (raw.get("status") or {}).get("transactionScoringPeriod")
+    if upcoming and upcoming != raw.get("scoringPeriodId"):
+        raw = fetch(league_id, season, credentials, scoring_period=int(upcoming))
+    return parse_league(raw)
 
 
 def _clean(text: str) -> str:
