@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import * as api from '../api'
-import Board from './Board'
+import * as api from './api'
+import Board from '../shared/Board'
 
 // The Pre-draft tab: the Draft tab's board exactly as it looked at pick 0, frozen.
 //

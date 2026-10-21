@@ -38,7 +38,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
-from ..settings import get_settings
+from ..settings import LeagueSettings, get_settings
 from .events import DraftLog, Purchase, get_draft_log, replay
 
 
@@ -199,9 +199,14 @@ class DraftState:
         return (total - self.unfilled_slots) / total if total else 0.0
 
 
-def derive(purchases: Sequence[Purchase], version: int = 0) -> DraftState:
-    """Fold purchases into per-team state. Reads league config at call time."""
-    settings = get_settings()
+def derive(purchases: Sequence[Purchase], version: int = 0, *,
+           settings: LeagueSettings | None = None) -> DraftState:
+    """Fold purchases into per-team state. Reads league config at call time.
+
+    `settings` checks purchases against a league that is not the live one yet -- a draft
+    handoff being imported (`handoff.py`), validated before anything is written.
+    """
+    settings = settings or get_settings()
     by_team: dict[str, list[Purchase]] = {name: [] for name in settings.team_names}
     owners: dict[int, Purchase] = {}
 
@@ -300,7 +305,7 @@ def validate_purchase(
         )
 
 
-def check_state(state: DraftState) -> None:
+def check_state(state: DraftState, *, settings: LeagueSettings | None = None) -> None:
     """Assert the whole state is legal. Used after an edit, where a single changed
     price can push a team over budget in a way an incremental check would not see.
 
@@ -315,8 +320,10 @@ def check_state(state: DraftState) -> None:
         used its budget properly.
       * The active-spot check uses `filled`, so seven active plus two on IR is legal at
         seven spots. That is the point of IR slots sitting outside `roster_spots`.
+
+    `settings` as in `derive`: pass the same league to both.
     """
-    settings = get_settings()
+    settings = settings or get_settings()
     for roster in state.teams.values():
         if roster.filled > roster.roster_spots:
             raise DraftError(

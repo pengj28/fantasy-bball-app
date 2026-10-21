@@ -95,12 +95,23 @@ def invalidate() -> None:
         _memo = None
 
 
-def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> dict:
+def league_view(board: StaticBoard, state: DraftState, *, team: str | None = None,
+                strategy_by_team: dict | None = None) -> dict:
+    """The rosters, the league and the history: everything but the auction's pricing.
+
+    This is what the SEASON helper renders. It needs no `live_board` -- no punt ensemble,
+    no walk-away curves -- so it costs a loop over the rosters rather than the ~290 ms a
+    draft snapshot does, and the season app never runs auction code to show a roster.
+    The draft snapshot is this plus the board; see `_build`.
+
+    `strategy_by_team` is the draft's inferred punt build per team, which only a live board
+    knows. Absent, every team's is None.
+    """
     settings = get_settings()
-    live = live_board(board, state, team=team, locked=locked)
+    team = team or settings.my_team
+    strategy_by_team = strategy_by_team or {}
     players = board.scored.players
     index_by_id = board.scored.index_by_id()
-    strategy_by_team = dict(zip(live.opponents.teams, live.opponents.strategies))
 
     # Names for rostered players the projections do not cover -- a midseason signing the
     # ESPN sync brought in. Read once per build; the memo key already changes whenever a
@@ -193,6 +204,16 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
         },
         "me": team_entry(team),
         "teams": [team_entry(name) for name in state.teams],
+        "history": [roster_entry(p) | {"team": p.team} for p in state.purchases],
+    }
+
+
+def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> dict:
+    settings = get_settings()
+    live = live_board(board, state, team=team, locked=locked)
+    strategy_by_team = dict(zip(live.opponents.teams, live.opponents.strategies))
+    return {
+        **league_view(board, state, team=team, strategy_by_team=strategy_by_team),
         "board": list(live.rows),
         "standings": [
             {
@@ -210,7 +231,6 @@ def _build(board: StaticBoard, state: DraftState, team: str, locked: tuple) -> d
             )
         ],
         "strengths": category_strengths(board, live.projection, team),
-        "history": [roster_entry(p) | {"team": p.team} for p in state.purchases],
         "rates": {
             # Section 7.2's pair. The ticker is the ratio, and it reads "the room is
             # being thrifty, talent is about to get expensive" when POSITIVE -- the

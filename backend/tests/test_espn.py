@@ -600,7 +600,7 @@ def test_a_local_rename_carries_the_link_with_it():
 def client(monkeypatch):
     from fastapi.testclient import TestClient
     from backend.fbb.api import snapshot as snapshot_module
-    from backend.fbb.api.app import app
+    from backend.fbb.api.season_app import app
     from backend.fbb.espn import sync as sync_module
     monkeypatch.setattr(sync_module, "nba_lookup", lambda: nba)
     snapshot_module.invalidate()
@@ -629,7 +629,7 @@ def test_the_api_syncs_and_returns_the_new_view(client, monkeypatch):
     body = client.post("/api/espn/sync", json={}).json()
     assert body["result"]["status"] == "applied", body["result"]
     assert body["changed"] is True
-    teams = {t["name"]: t for t in client.get("/api/snapshot").json()["teams"]}
+    teams = {t["name"]: t for t in client.get("/api/league").json()["teams"]}
     names = [p["name"] for p in teams["A"]["roster"]]
     assert names == [n for _, n in real[:3]]
     stranger = next(p for p in teams["C"]["roster"] if p["name"] == "Nobody Atall")

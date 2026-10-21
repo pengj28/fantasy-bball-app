@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { matches } from '../fold'
+import { matches } from './fold'
 
 // The board. Section 15: RAW PER-GAME STATS, never z-scores -- a G-score means nothing
 // to a human scanning mid-auction, so the valuation columns stay backend-only and what

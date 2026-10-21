@@ -1,10 +1,11 @@
 {
-  "name": "fbb-draft-helper",
+  "name": "fbb-helpers",
   "private": true,
   "version": "0.7.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev:season": "FBB_APP=season vite --open /season/",
+    "dev:draft": "FBB_APP=draft vite --open /draft/",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test 'src/**/*.test.mjs'"

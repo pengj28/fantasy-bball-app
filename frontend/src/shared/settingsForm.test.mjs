@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   SETTING_KEYS, settingsChanges, settingsFormValues, settingsSignature,
-} from './settings.js'
+} from './settingsForm.js'
 
 // The live league, as the snapshot delivers it.
 const league = (over = {}) => ({

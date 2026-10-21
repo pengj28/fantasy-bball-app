@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import * as api from '../api'
-import { tone } from '../format'
+import * as api from './api'
+import { tone } from './format'
 import ImpactTable from './Impact'
 import { LeagueBoardView } from './LeagueBoard'
 

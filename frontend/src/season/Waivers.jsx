@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import * as api from '../api'
-import { heat, pct, signedPct, tone } from '../format'
+import * as api from './api'
+import { heat, pct, signedPct, tone } from './format'
 import PickupAnalyzer from './PickupAnalyzer'
 
 // The Waiver Wire tab: every undrafted player, priced in win probability.

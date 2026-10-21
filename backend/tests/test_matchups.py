@@ -27,7 +27,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.fbb.api import snapshot as snapshot_module
-from backend.fbb.api.app import app
+from backend.fbb.api.season_app import app
+from backend.tests.conftest import draft_client, draft_snapshot
 from backend.fbb.api.matchups import league_board, league_board_payload
 from backend.fbb.model.imputation import project_rosters
 from backend.fbb.model.marginal import objective_for
@@ -75,10 +76,11 @@ def _stack_a_roster(client, team: str, count: int | None = None, price: int = 20
     """
     params = {"team": team}
     count = get_settings().roster_spots if count is None else count
-    snap = client.get("/api/snapshot", params=params).json()
+    snap = draft_snapshot(**params)
+    drafting = draft_client()
     for _ in range(count):
         row = snap["board"][0]
-        response = client.post(
+        response = drafting.post(
             "/api/purchase", params=params,
             json={"person_id": row["person_id"], "team": team, "price": price},
         )

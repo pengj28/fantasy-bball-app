@@ -1,6 +1,7 @@
 # Paywalled source data — Hashtag Basketball is a Patreon tier, do not redistribute
 *.html
-!frontend/index.html
+!frontend/draft/index.html
+!frontend/season/index.html
 backend/data/*.html
 # A browser "Save Page As" drops the page as .htm plus a <title>_files/ asset folder in
 # whatever directory you saved to. `*.html` does not match `.htm`, so a save that lands in
@@ -29,7 +30,17 @@ backend/data/schedule_*.npz
 # paid Hashtag projections in another format, so it gets the same rule as the page.
 backend/data/predraft_*.json
 
-# Draft state (local, personal)
+# The two apps' stores (backend/fbb/workspace.py): settings, logs, the ESPN link and its
+# COOKIES, the frozen pre-draft board (paid projections in another format) and import
+# backups. Personal state and credentials, all of it -- ignored wholesale.
+backend/data/draft/
+backend/data/season/
+# A draft handoff export (draft helper -> season helper). Carries the frozen pre-draft
+# board, so it is paid content too.
+draft-handoff-*.json
+
+# Draft state from before the split into two apps (local, personal). Kept ignored: the
+# season store is migrated by COPY, so these files stay until deleted by hand.
 backend/data/draft_log.jsonl
 # The one-time copy taken before the ESPN sync first writes to the log.
 backend/data/draft_log.*.jsonl

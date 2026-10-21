@@ -29,7 +29,6 @@ good, which keeps the read path to at most one ESPN request per new day.
 from __future__ import annotations
 
 import json
-import os
 import threading
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -38,7 +37,6 @@ from typing import Callable, Iterable, Mapping, Sequence
 
 from .client import BENCH_SLOT, IR_SLOT, fetch_raw
 
-DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 
 #: The morning hour after which yesterday's games count as finished.
 REFRESH_HOUR = 8
@@ -53,8 +51,8 @@ SCHEDULE_VIEWS = ("mMatchupScore", "mStatus", "mSettings")
 
 
 def cache_path() -> Path:
-    override = os.environ.get("FBB_ESPN_MATCHUPS_PATH")
-    return Path(override) if override else DATA_DIR / "espn_matchups.json"
+    from .. import workspace
+    return workspace.path("espn_matchups.json", "FBB_ESPN_MATCHUPS_PATH")
 
 
 @dataclass(frozen=True)

@@ -33,7 +33,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Iterator, Sequence
 
-DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 
 RECORD, EDIT, DELETE = "record", "edit", "delete"
 KINDS = (RECORD, EDIT, DELETE)
@@ -45,9 +44,12 @@ def draft_log_path() -> Path:
     `FBB_DRAFT_LOG_PATH` redirects it, which is what keeps the test suite from writing
     to the real draft. The settings module learned this lesson the hard way -- a test
     run left its own value in the live config and nothing surfaced it.
+
+    Without the override it is the active app's store; see `workspace.py`. The draft
+    helper's log is the auction; the season helper's is the roster ledger it grew into.
     """
-    override = os.environ.get("FBB_DRAFT_LOG_PATH")
-    return Path(override) if override else DATA_DIR / "draft_log.jsonl"
+    from .. import workspace
+    return workspace.path("draft_log.jsonl", "FBB_DRAFT_LOG_PATH")
 
 
 class DraftLogError(Exception):

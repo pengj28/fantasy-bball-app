@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { matches, rank } from '../fold'
+import { matches, rank } from '../shared/fold'
 
 // Live entry. Section 9.5 calls this load-bearing rather than polish, and the reason
 // is simple: if you fall behind the room, every number on the screen is stale and the
@@ -14,7 +14,7 @@ const MIN_QUERY = 2
 const MAX_SUGGESTIONS = 8
 
 export default function EntryBar({
-  board, teams, staged, onStage, onPurchase, onPreview, error, busy, locked,
+  board, teams, staged, onStage, onPurchase, onPreview, error, busy,
 }) {
   const [query, setQuery] = useState('')
   const [team, setTeam] = useState(teams[0] || 'Me')
@@ -85,24 +85,6 @@ export default function EntryBar({
 
   const amount = parseInt(price, 10)
   const canPreview = staged && Number.isFinite(amount) && amount > 0
-
-  // THE DRAFT IS CONCLUDED, so this whole bar closes. The backend refuses the purchase
-  // anyway -- `validate_purchase` checks the latch first -- so this is not the rule, it
-  // is the rule made visible. Leaving the inputs live and letting the POST come back
-  // with a sentence would be a worse way to say the same thing, and the reason the latch
-  // exists is precisely to stop a stray keystroke recording a phantom pick.
-  if (locked) {
-    return (
-      <div className="entry locked-entry">
-        <strong>Draft concluded.</strong>
-        <span className="dim">
-          No new purchases. Corrections, trades and IR moves all still work — use the
-          Rosters tab. Reopen it from the header if a pick genuinely needs adding.
-        </span>
-        {error && <div className="error">{error}</div>}
-      </div>
-    )
-  }
 
   return (
     <form className="entry" onSubmit={submit}>

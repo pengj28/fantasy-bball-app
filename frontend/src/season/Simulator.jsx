@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import * as api from '../api'
-import { heat, pct } from '../format'
+import * as api from './api'
+import { heat, pct } from './format'
 
 // The H2H Matchup Simulator tab. Pick two teams and a week, switch games on and off,
 // and play the week out as box scores -- once, or ten thousand times.

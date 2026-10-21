@@ -1,17 +1,19 @@
 # Fantasy Basketball App
 
-A local, single-user tool for a 16-team, $200 auction, 11-category **Head-to-Head Most
-Categories** league. Five tabs:
+A local, single-user tool for a $200 auction, **Head-to-Head Most Categories** league
+(live: 20 teams × 7, nine categories). **Two separate apps**, each its own process, its
+own URL and its own league state:
 
-| Tab | What it does | State |
-|---|---|---|
-| **Draft Helper** | Live auction pricing — market price, walk-away bid, punt standings | built |
-| **League Settings** | Team count, roster spots, budget, position rules — live-editable | built |
-| **Rosters** | Every roster live; rename teams, fix prices, move or delete any pick; mirror an ESPN league's trades, pickups, drops and IR moves | built |
-| **League Board** | All-pairs matchup win probabilities across every team | built |
-| **Trade Analyzer** | How a proposed trade moves the league board | built |
-| **Matchup sim** | Play one live week between two teams as box scores, 1 to 10,000 times | built |
-| **My Team** | Roster, projected stats, category strengths, position coverage | folded into the draft helper's sidebar — switching tabs mid-auction is the one thing you cannot afford |
+| App | URL | Tabs | State lives in |
+|---|---|---|---|
+| **Draft helper** | <http://127.0.0.1:8001> | **Draft** (live auction pricing: market price, walk-away bid, punt standings; "My Team" is its sidebar) · **Rosters** (fix a misheard price, move a lot) | `backend/data/draft/` |
+| **Season helper** | <http://127.0.0.1:8000> | **Rosters** (+ IR, + ESPN sync) · **Waivers** · **League board** · **Trades** · **Matchup sim** · **Pre-draft** | `backend/data/season/` |
+
+**The only thing that crosses between them is one file.** When the auction is over, the
+draft helper's **Export to season** saves `draft-handoff-<date>.json`; the season helper's
+**Import draft** starts the league from it. See [The draft handoff](#the-draft-handoff).
+Neither app ever reads the other's store, so running next year's draft cannot touch this
+year's league, and nothing the season does can slow down or break an auction.
 
 The modelling rests on Rosenof's G-score ([arXiv:2307.02188]) and H-score
 ([arXiv:2409.09884]) papers, extended with a per-player weekly variance model that the
@@ -179,18 +181,19 @@ imputed, not shown as empty), and lists changed positions and games-played forec
 Hashtag's GP is the only injury signal the model gets besides your own IR flag. Then run
 the full test suite: several tests build their pool from the live file.
 
-**Keep the auction's own file.** The Pre-draft tab shows the Draft tab's board exactly as
-it stood at pick 0, frozen, so a refresh never rewrites it; the Rosters tab prices each
-team's active players off the same frozen board ("board $"). Its source is archived as
-`backend/data/hashtag_projections_2026-09-16.html` (gitignored like the live page). To
-rebuild the frozen board:
+**Keep the auction's own file.** The season helper's Pre-draft tab shows the draft board
+exactly as it stood at pick 0, frozen, so a refresh never rewrites it; its Rosters tab
+prices each team's active players off the same frozen board ("board $"). A draft handoff
+carries that board, so importing one writes it. For the 2026-27 league its source is
+archived as `backend/data/hashtag_projections_2026-09-16.html` (gitignored like the live
+page). To rebuild the frozen board by hand:
 
 ```bash
 .venv/bin/python backend/scripts/freeze_predraft.py
 ```
 
-It runs the ordinary snapshot at an empty draft under an unlocked copy of the CURRENT
-league settings (your real settings and log are not touched), so re-freeze before a
+It runs the ordinary snapshot at an empty draft under an unlocked copy of the season
+store's CURRENT league settings (your real settings and log are not touched), so re-freeze before a
 settings edit, not after.
 
 **MPG is required whenever fouls are scored**, and it is the one column above that is not
@@ -321,20 +324,22 @@ constants, which is the check that it is measuring what it claims to. Phase 14 i
    .venv/bin/python backend/scripts/check_import.py
    .venv/bin/python backend/scripts/check_board.py
    ```
-2. Set your league up in the Settings tab, and **rename the teams to the real managers'
-   names**. They default to `Team 2`…`Team 16`, and a purchase is recorded against a team
+2. Set your league up in the **draft helper's** Settings, and **rename the teams to the
+   real managers' names**. They default to `Team 2`…`Team 16`, and a purchase is recorded against a team
    by name — picking the right row out of fifteen generic labels while the room is
    bidding is an avoidable mistake.
-3. Rebuild the frontend and confirm the app comes up:
+3. Rebuild the frontend and confirm the draft helper comes up at <http://127.0.0.1:8001>:
    ```bash
-   cd frontend && npm run build && cd ..
-   .venv/bin/python -m uvicorn backend.fbb.api.app:app --port 8000
+   ./reload.sh draft
    ```
 
 **On the day** it is one command and one URL — see [Running it](#running-it). Type 2+
 characters of a name, arrow to the row, Enter, type the price, Enter. **Stay on the Draft
-tab.** The other two are post-draft tools and the app opens on Draft by default; there is
-no reason to be anywhere else while the room is bidding.
+tab.** Everything post-draft is the other app; there is no reason to be anywhere else
+while the room is bidding.
+
+**When the room is done**, press **Export to season** and save the file, then open the
+season helper and **Import draft**.
 
 **If something goes wrong:**
 
@@ -344,7 +349,7 @@ no reason to be anywhere else while the room is bidding.
 | Last entry was wrong | `⌘Z` / `Ctrl-Z`, or the Undo button. |
 | App crashed or the machine rebooted | Just start it again. State is an append-only log replayed on boot; you are exactly where you left off. |
 | Screen shows a red error | It is the domain error's own sentence and it says what is wrong (who, how much, why it is refused). Fix the input and re-enter. |
-| Want a backup mid-draft | Export from Settings. Import validates against your league before it writes, so a backup from a different league or an older budget is refused rather than applied. |
+| Want a backup mid-draft | `GET /api/export` returns the log as text; `POST /api/import` restores it, validated against your league before it writes, so a backup from a different league or an older budget is refused rather than applied. |
 
 **What to trust on the board, and what not to.** Market price is the stable reference.
 The **walk-away** column is your roster's intrinsic WTP crossing, not an opening bid;
@@ -463,20 +468,44 @@ comes back refused with the backend's own sentence — moving a player onto a fu
 "Team 2 has 8 active players, more than the 7 roster spots available", and that is what
 lands on screen. A third player into two IR slots is refused the same way.
 
-## Conclude the draft
+## The draft handoff
 
-A **Conclude draft** button in the header latches the auction shut. It closes the entry
-bar so a stray keystroke cannot record a phantom pick while you are doing season
-bookkeeping, and `validate_purchase` refuses a purchase behind it with its own sentence.
-Everything else stays live on purpose: **corrections, moves, deletes, trades and IR toggles
-all still work**, because the reason to reopen a concluded draft — a lot recorded against
-the wrong team — is the same reason the Rosters tab exists. It is a toggle, not a one-way
-door.
+**Export to season** (draft helper header) builds one JSON file:
 
-It is a **latch the operator sets, never something inferred.** `DraftState.is_complete`
-looks like it should answer "is the draft over" and must not be wired to it: it means "no
-open active slots", which goes false again the moment anyone is put on IR — and a draft
-does not un-conclude because somebody got hurt.
+- the league's **settings** — team count and names, roster shape, budget, categories,
+  your seat;
+- every **purchase in draft order** — player (with his name, for a human reading the
+  file), team, price, IR flag;
+- the **board as it stood at pick 0**, frozen. The season helper's Pre-draft tab and the
+  Rosters tab's "board $" are built from it. Only the draft helper can build it honestly:
+  it is the auction's own board, from the projections it auctioned on.
+
+It works at any fill and says how full the draft is first — a real auction can end with a
+team a man short, and the season fills that slot from the wire. Corrections made
+mid-auction are not in it: the season starts from the auction's **result**, and the
+draft helper keeps the history.
+
+**Import draft** (season helper header, or the "Start this league" card on an empty
+league) is two steps. Choosing the file runs a **dry run** that validates the whole bundle
+— every budget, roster-spot, IR and ownership rule — against the bundle's *own* league
+and shows what would happen. Only the second click writes. Importing **replaces** this
+league's settings and rosters, so:
+
+- it is refused over a league with rosters unless you confirm the replacement (the
+  button says how many entries it replaces);
+- the replaced settings, log and frozen board are copied to
+  `backend/data/season/backups/pre-import-<timestamp>/` first;
+- an ESPN link whose team names the new league does not have is flagged, and players the
+  season app's projections do not cover are named rather than shown as ids.
+
+The file carries the frozen board, which is the paid projections in another format, so
+`draft-handoff-*.json` is gitignored. Keep it out of the repo directory anyway.
+
+**There is no "Conclude draft" button any more.** `LeagueSettings.draft_locked` used to be
+a latch flipped in the one shared app. With two apps it is a fact about which app is
+running, pinned at startup: the draft helper is always mid-auction (purchases cost at
+least the minimum bid), the season helper always post-draft ($0 signings, trades,
+exclusive waiver stand-ins). The settings endpoint refuses to change it in either.
 
 ## Waiver wire — every free agent, priced in win probability
 
@@ -573,7 +602,7 @@ calendar switches to whichever merge agrees with the days ESPN has credited so f
 
 ## ESPN sync — trades, pickups, drops and IR moves, mirrored
 
-A panel at the top of the **Rosters** tab links this tool to a real ESPN league, and from
+A panel at the top of the season helper's **Rosters** tab links this tool to a real ESPN league, and from
 then on the rosters here follow ESPN's: a trade, a waiver claim, a free-agent add, a drop
 or an IR move made on ESPN shows up here without being retyped. It works for any ESPN
 fantasy basketball league in any season. The league id, the season and the team links are
@@ -618,8 +647,8 @@ league. The problems that block a sync:
   matcher never guesses, because a wrong guess grafts one player's projection onto
   another's slot and looks like an ordinary number.
 - **An unlinked team**, or ESPN rosters this league's settings cannot hold.
-- **The draft still open.** Syncing needs **Conclude draft**, which keeps the auction
-  itself from ever depending on ESPN.
+- **Auction mode.** The sync exists only in the season helper, which is always
+  post-draft, so the auction itself can never depend on ESPN.
 
 **An accepted trade counts as done before ESPN processes it.** ESPN holds an accepted trade
 for a review window and its rosters show the old teams until then. The sync reads ESPN's
@@ -702,28 +731,39 @@ which is what a *mechanism* gets diagnosed from.
 
 ## Running it
 
-Build the frontend once, then everything is one process on one port:
+Build the frontend once, then each app is one process on one port:
 
 ```bash
 cd frontend && npm install && npm run build && cd ..
-.venv/bin/python -m uvicorn backend.fbb.api.app:app --port 8000
+.venv/bin/python -m uvicorn backend.fbb.api.season_app:app --port 8000   # season helper
+.venv/bin/python -m uvicorn backend.fbb.api.draft_app:app --port 8001    # draft helper
 ```
 
-Open <http://localhost:8000>. FastAPI mounts `frontend/dist` at `/` when it exists —
-mounted last, so it can never shadow an `/api` route. Draft day needs one command
-deliberately: a dev server that has to be started alongside the backend is one more
-thing that can break at the moment it matters.
+Or `./reload.sh` (both), `./reload.sh season`, `./reload.sh draft`: it rebuilds the
+frontend and restarts the named servers in the background (logs in `out/season.log`,
+`out/draft.log`). It restarts the backend too, because a new bundle against an old backend
+silently misses any new payload field. A failed build leaves the running servers up.
 
-After pulling or committing changes, `./reload.sh` rebuilds the frontend and restarts
-that server in the background (log in `out/uvicorn.log`). It restarts the backend too,
-because a new bundle against an old backend silently misses any new payload field. A
-failed build leaves the running server up.
+The frontend is one Vite multi-page build: `frontend/draft/index.html` and
+`frontend/season/index.html`, sharing `src/shared/`. Each backend mounts `frontend/dist`
+and answers `/` with its own page — mounted last, so it can never shadow an `/api` route.
 
-For frontend work, run Vite instead and let it proxy the API:
+**Where state lives.** `backend/fbb/workspace.py` points each app at its own store,
+`backend/data/draft/` or `backend/data/season/`; shared inputs (projections, overrides,
+fitted tables, caches) stay in `backend/data/`. The first time an app starts without a
+store, it builds one from the pre-split single-app files in `backend/data/`: the season
+store is a **copy** of them (they were the live season), the draft store is the same
+league shape with an empty log. The originals are left in place; delete them once you are
+happy. Scripts that read "the league" (`check_calibration.py`,
+`check_roster_vs_projections.py`, `freeze_predraft.py`) read the season store.
+
+For frontend work, run Vite and let it proxy that app's API:
 
 ```bash
-.venv/bin/python -m uvicorn backend.fbb.api.app:app --reload --port 8000   # one shell
-cd frontend && npm run dev                                                 # another
+.venv/bin/python -m uvicorn backend.fbb.api.season_app:app --reload --port 8000
+cd frontend && npm run dev:season        # http://localhost:5173/season/
+.venv/bin/python -m uvicorn backend.fbb.api.draft_app:app --reload --port 8001
+cd frontend && npm run dev:draft         # http://localhost:5174/draft/
 ```
 
 **Live entry is keyboard-first**, because falling behind the room makes every number on
@@ -735,11 +775,7 @@ pool's bare *Nikola Jokic*.
 
 ### The API
 
-```bash
-.venv/bin/python -m uvicorn backend.fbb.api.app:app --reload --port 8000
-```
-
-One read endpoint returns everything the screen needs — board, teams, strategy standings,
+**Draft helper** (`api/draft_app.py`). One read endpoint returns everything the screen needs — board, teams, strategy standings,
 category strengths, history and both exchange rates — because splitting it per panel
 previously ran the punt ensemble twice and the pool pipeline three times per refresh.
 Every mutation returns that same full snapshot, so a purchase is one round trip.
@@ -748,22 +784,30 @@ Every mutation returns that same full snapshot, so a purchase is one round trip.
 |---|---|---|
 | `GET` | `/api/snapshot?team=&locked=` | Everything. `locked` is a comma-separated punt lock |
 | `POST` | `/api/preview` | What-if a purchase, **without touching the log** |
-| `POST` | `/api/purchase` | Record a purchase |
-| `POST` | `/api/undo` | Take back the last one |
-| `POST` | `/api/edit` | Amend **any** past purchase, not just the last |
-| `POST` | `/api/delete` | Remove one purchase |
-| `GET`/`POST` | `/api/settings` | Read or edit league config, then re-derive |
-| `GET`/`POST` | `/api/export`, `/api/import` | One-button backup and restore |
-| `GET` | `/api/matchups?team=` | League board: all-pairs matchup win probabilities |
-| `POST` | `/api/trade` | Score a proposed trade, **without touching the log** |
-| `GET` | `/api/simulator?week=` | Matchup sim: every lineup and each player's games that week |
-| `POST` | `/api/simulate` | Play a week `runs` times as box scores, **without touching the log** |
+| `GET` | `/api/handoff` | The draft as the bundle the season helper imports; writes nothing |
 
-The last two are the post-draft tabs, and they are separate endpoints on purpose. The
-one-snapshot rule exists because splitting the *draft screen's* panels ran the ensemble
-twice per refresh; it is not a reason to put code nobody needs during the auction on the
-critical path of the one request that has to work on draft night. If either throws, the
-draft helper does not notice.
+**Season helper** (`api/season_app.py`). `GET /api/league` is the rosters without the
+board — no punt ensemble — and every roster write returns it. Each analysis tab has its
+own endpoint:
+
+| Method | Path | What it does |
+|---|---|---|
+| `GET` | `/api/league?team=` | Every roster, the league settings, the history |
+| `POST` | `/api/handoff` | Import a draft bundle (`dry_run`, `replace`) |
+| `GET` | `/api/matchups?team=` | League board: all-pairs matchup win probabilities |
+| `GET` | `/api/waivers?team=&drop=` | Every free agent, scored for one roster |
+| `POST` | `/api/trade`, `/api/pickup` | Score a trade or a pickup, **without touching the log** |
+| `POST` | `/api/trade/execute` | Record a trade |
+| `GET` | `/api/simulator?week=` | Matchup sim: every lineup and each player's games that week |
+| `POST` | `/api/simulate`, `/api/simulate/week` | Play a week as box scores, **without touching the log** |
+| `GET` | `/api/predraft` | The frozen pick-0 board the handoff brought |
+| … | `/api/espn/*` | The ESPN link and sync |
+
+**Both** (`api/common.py`), each against its own store: `POST /api/purchase` (an auction
+purchase in the draft helper, a $0 signing in the season helper — the same rule reads the
+app's mode), `/api/undo`, `/api/edit`, `/api/edits`, `/api/delete`, `/api/rename`,
+`GET`/`POST /api/settings`, `/api/export` + `/api/import` (a backup of that app's own
+log), `/api/health`.
 
 A full re-derive after a purchase is ~290 ms; a repeat read is ~3 ms off a one-slot memo.
 Rejections come back as 400s carrying the domain error's own sentence, which is better UI
@@ -772,8 +816,8 @@ copy than any code the API could invent.
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest backend/tests/ -q   # 345 tests
-cd frontend && npm test                        # 13 tests, node's built-in runner
+.venv/bin/python -m pytest backend/tests/ -q   # ~360 tests
+cd frontend && npm test                        # 20 tests, node's built-in runner
 ```
 
 The frontend tests cover accent folding against real pool spellings and the display
@@ -789,21 +833,26 @@ for phases that have not started — see [`docs/PLAN.md`](docs/PLAN.md).
 backend/fbb/
   constants.py      built    constants by provenance: fitted / structural / guess
   settings.py       built    runtime-mutable league config, read at call time
+  workspace.py      built    which store this process uses: data/draft/ or data/season/
+  handoff.py        built    the draft -> season bundle: build, validate, import
   projections/      built    source adapters, identity resolution, overrides, pool
   model/            built    variance, G-scores, win prob, Poisson-binomial objective,
                              imputation, marginal value, punt ensemble
   pricing/          built    replacement, VOR, both exchange rates, market price,
                              additive-lambda opponent bids, the WTP curve, highlighting
   league/           built    event-sourced draft log, roster derivation, matching
-  api/              built    one snapshot endpoint, mutations, strengths panel,
-                             league board + trade analyser + waiver wire + matchup
-                             sim (display only, never imported by pricing/ or model/)
+  api/              built    draft_app.py and season_app.py, two FastAPI apps;
+                             common.py, the ledger routes both share; snapshot +
+                             strengths (draft); league board, trades, waivers, sim,
+                             ESPN (season). Display only, never imported by
+                             pricing/ or model/
   sim/              built    price-taking bots, the auction loop, paired-seed harness,
                              parametric scorer + independent resample scorer,
                              week.py: sampled box-score weeks for the matchup sim
-frontend/           built    Vite + React: draft helper, settings, rosters + IR,
-                             waiver wire, league board, trade analyser, matchup sim;
-                             "My Team" folded into the sidebar
+frontend/           built    Vite + React, two pages: src/draft/ (board, entry bar,
+                             sidebar, export), src/season/ (waivers, league board,
+                             trades, sim, pre-draft, ESPN, import), src/shared/
+                             (rosters, settings, board table, fetch layer)
 backend/scripts/    built    check_import.py, check_board.py, check_bids.py,
                              check_punt_menu.py, fetch_game_logs.py,
                              build_pf_rates.py, run_harness.py

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import * as api from '../api'
-import { heat, pct, shortName } from '../format'
+import * as api from './api'
+import { heat, pct, shortName } from './format'
 
 // The League Board tab: every team against every other team.
 //

@@ -20,7 +20,9 @@ Note: commits `de43a0d`, `d213a1c` and `c6f45ac` were pushed before this rule ex
 
 - `backend/data/hashtag_projections.html` — paid Patreon content, do not redistribute.
 - ESPN cookies (`SWID`, `espn_s2`), `.env`, any credential.
-- `backend/data/draft_log.jsonl`, `settings.json`, `overrides.json` — personal state.
+- `backend/data/draft/` and `backend/data/season/` (each app's settings, log, ESPN link
+  and backups), `overrides.json`, and `draft-handoff-*.json` exports — personal state,
+  and the exports carry paid projections.
 
 All of the above are gitignored. Verify with `git ls-files` before committing if a
 change touched `.gitignore`.
@@ -32,8 +34,8 @@ Never capture a league setting at import time. A module doing
 first import and silently ignores every later edit from the League Settings tab — a bug
 that only surfaces mid-draft. Call `get_settings()` inside the function that needs it.
 
-Tests must never write to `backend/data/settings.json`; `conftest.py` redirects
-persistence via `FBB_SETTINGS_PATH`. This has already caused one real bug where a test
+Tests must never write to either app's store; `conftest.py` redirects every state
+file (`FBB_SETTINGS_PATH`, `FBB_DRAFT_LOG_PATH`, ...). This has already caused one real bug where a test
 left `roster_spots: 13` in the live config.
 
 ## Before trusting a new projections file
@@ -51,3 +53,13 @@ required filter settings.
 "tune" a FITTED constant — there is a data fit behind it. Do not tune a GUESS constant
 against a small sample either; a prior sweep of every guess produced only confidence
 intervals straddling zero, so tuning them against noise is placebo.
+
+## Two apps, two stores
+
+The draft helper (`api/draft_app.py`, :8001) and the season helper (`api/season_app.py`,
+:8000) are separate processes with separate state (`backend/fbb/workspace.py`). Code
+shared by both lives in `model/`, `projections/`, `league/`, `pricing/board.py` and
+`api/common.py`. Draft-only: the live board (`pricing/live.py` and what it calls) and the
+auction harness in `sim/`. Season-only: the ESPN sync (`espn/sync.py`, `espn/matchups.py`),
+`sim/week.py` and the season `api/` modules. The only thing that crosses between them is the handoff file
+(`backend/fbb/handoff.py`). Never make one app read the other's store.

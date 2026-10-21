@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import * as api from '../api'
+import * as api from './api'
 
 // THE ESPN SYNC PANEL, at the top of the Rosters tab -- the page whose rosters it writes.
 //

@@ -127,21 +127,34 @@ header {
 }
 .error-banner .link { color: #ffc9c4; opacity: 0.75; }
 
-/* The draft latch, lit when it is on. It is a state you want visible from any tab, not
-   a button you have to press to find out about. */
-.ghost.locked {
-  background: #2f2a1c;
-  border-color: var(--money);
+/* Which app this is, in the corner of every screen. The two apps share a stylesheet and
+   most of a header, so the badge is what says at a glance whether a click here touches
+   the auction or the season's league. */
+.app-kind {
+  font-size: 10px; text-transform: uppercase; letter-spacing: .06em;
   color: var(--money);
 }
+.app-kind.season { color: var(--accent); }
 
-/* The entry bar, closed. Deliberately the same footprint as the live one so concluding
-   the draft does not reflow the whole left column. */
-.locked-entry {
-  display: flex; flex-direction: column; gap: 4px;
-  font-size: 0.78rem;
+/* Export is lit once every slot is filled: the moment the draft is done. */
+.ghost.export-ready { border-color: var(--good); color: var(--good); }
+
+/* The handoff modals: what is in the file, and what importing it would replace. */
+.summary {
+  display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px;
+  margin: 10px 0;
 }
-.locked-entry .dim { line-height: 1.45; }
+.summary dt { color: var(--dim); }
+.summary dd { margin: 0; }
+.warn { color: var(--money); line-height: 1.45; }
+
+/* An empty season league says how to start one, above the ESPN panel that is the other way. */
+.start-league {
+  background: var(--panel); border: 1px dashed var(--line); border-radius: 6px;
+  padding: 12px 16px; margin-bottom: 12px;
+}
+.start-league h2 { margin: 0 0 6px; font-size: 14px; }
+.start-league p { margin: 0; }
 
 /* -- layout ------------------------------------------------------------- */
 

@@ -1,6 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
-import * as api from '../api'
-import EspnSync from './EspnSync'
+import { useMemo, useState } from 'react'
 
 // THE WHOLE LEAGUE, EDITABLE. Section 9.5 keeps the draft screen to one roster on
 // purpose -- yours -- because mid-auction you cannot afford to go looking. This page is
@@ -24,23 +22,27 @@ import EspnSync from './EspnSync'
 // per unused one, so "how many do I have left" is something you can see rather than
 // count. It does not know what the cap is; `team.ir_slots` says.
 //
-// BOARD VALUE is each team's ACTIVE players priced at the frozen pre-draft board's
-// market price -- what the room's own board said this roster was worth before anyone bid.
-// IR'd players are left out, because a player on IR contributes nothing to any matchup,
-// so counting his price would credit a team for a body it cannot play. It reads the same
-// frozen file as the Pre-draft tab, fetched once, and simply does not show if that file
-// has not been made: it is an addendum, not something this page needs to work.
+// BOTH APPS RENDER THIS PAGE, and it knows neither. Mid-auction the draft helper uses it to
+// fix a misheard price; in season the season helper uses it for IR and corrections. What
+// differs is passed in:
 //
-// THE ESPN SYNC PANEL SITS ON TOP because these are the rosters it writes. The App runs
-// the poll; this page passes its props through. A synced trade or pickup arrives as
-// ordinary log events, so it shows up here the same way a hand edit does.
+//   * `prices` -- person_id -> frozen pre-draft market price, or null. BOARD VALUE is each
+//     team's ACTIVE players priced at that board -- what the room's own board said this
+//     roster was worth before anyone bid. IR'd players are left out, because a player on
+//     IR contributes nothing to any matchup. Only the season helper has a frozen board
+//     (the draft handoff brought it), so only it passes one; null hides the number.
+//   * `season` -- the season helper's page: the IR block and toggle appear, and the max
+//     bid goes, since no money moves after the auction.
+//   * `children` -- a panel above the grid. The season helper puts the ESPN sync there,
+//     because these are the rosters it writes; a synced trade arrives as ordinary log
+//     events, so it shows up here the same way a hand edit does.
 
 function Money({ value }) {
   return <span className="money">${value}</span>
 }
 
 export default function Rosters({
-  snap, busy, onEdit, onDelete, onRename, onUndo, espn,
+  snap, busy, onEdit, onDelete, onRename, onUndo, prices = null, season = false, children,
 }) {
   const { teams, league, draft } = snap
   const [editing, setEditing] = useState(null)      // event_id being price-edited
@@ -75,17 +77,6 @@ export default function Rosters({
   }
 
   const total = league.teams * league.roster_spots
-
-  const [prices, setPrices] = useState(null)        // person_id -> pre-draft $
-  useEffect(() => {
-    let live = true
-    api.getPredraft()
-      .then((frozen) => {
-        if (live) setPrices(new Map(frozen.board.map((r) => [r.person_id, r.market_price])))
-      })
-      .catch(() => { /* no frozen board yet: the number is simply not shown */ })
-    return () => { live = false }
-  }, [])
 
   // A player missing from the frozen board (signed after the freeze, say) is worth $0
   // here and is counted, so the tooltip can say so rather than the total quietly
@@ -174,7 +165,7 @@ export default function Rosters({
             rather than letting the backend refuse it: unlike a budget, "you have two IR
             slots and both are used" is a fact already on screen beside the button, so a
             click that cannot work is just noise. */}
-        <button
+        {season && <button
           className={`ir-button ${pick.ir ? 'on' : ''}`}
           disabled={busy || (!pick.ir && team.ir_free <= 0)}
           title={pick.ir
@@ -185,7 +176,7 @@ export default function Rosters({
           onClick={() => onEdit({ event_id: pick.event_id, ir: !pick.ir })}
         >
           {pick.ir ? 'activate' : 'IR'}
-        </button>
+        </button>}
         <button
           className="link"
           disabled={busy}
@@ -200,23 +191,14 @@ export default function Rosters({
 
   return (
     <section className="rosters">
-      {espn && (
-        <EspnSync
-          status={espn.status}
-          syncing={espn.syncing}
-          league={league}
-          picksMade={draft.picks_made}
-          onSync={espn.sync}
-          onStatus={espn.setStatus}
-          onAdopted={espn.refresh}
-        />
-      )}
+      {children}
       <div className="rosters-head">
         <h2>Every roster</h2>
         <span className="dim">
-          {draft.picks_made} of {total} picks recorded · click a name to rename, a price
-          to correct it, move a pick to the team that actually won it, or park an injured
-          player on IR
+          {/* In season IR bodies sit outside the slot count, so "of N" stops meaning much. */}
+          {season ? `${draft.picks_made} roster entries` : `${draft.picks_made} of ${total} picks recorded`}
+          {' '}· click a name to rename, a price to correct it, or move a pick to the team
+          that actually won it{season && ', or park an injured player on IR'}
         </span>
         <button className="ghost" disabled={busy || !draft.picks_made} onClick={onUndo}>
           Undo last pick
@@ -270,7 +252,7 @@ export default function Rosters({
 
             <div className="roster-meta">
               <span>{team.filled}/{league.roster_spots} filled</span>
-              <span>max bid <Money value={team.max_bid} /></span>
+              {!season && <span>max bid <Money value={team.max_bid} /></span>}
               {team.uncovered_positions.length > 0 && (
                 <span className="gap" title="Position minimums are advice, not a refusal">
                   needs {team.uncovered_positions.join(', ')}
@@ -290,7 +272,7 @@ export default function Rosters({
                 used it is a section you do not know exists. The empty rows also make the
                 open-active-slot arithmetic visible: each body in here is one more
                 stand-in in every matchup number on the League board. */}
-            {league.ir_slots > 0 && (
+            {season && league.ir_slots > 0 && (
               <div className="ir-block">
                 <div className="ir-head">
                   injured reserve

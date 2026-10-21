@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Freeze the pre-draft board for the Pre-draft tab.
+"""Freeze the pre-draft board for the season helper's Pre-draft tab, by hand.
+
+A draft exported from the draft helper already carries this board, and importing it
+writes it. This script is for rebuilding it from an archived projections file.
 
     python backend/scripts/freeze_predraft.py [PROJECTIONS_FILE]
 
@@ -12,8 +15,8 @@ the current league settings, so the values are the pick-0 ones. Your real settin
 draft log are never read for state and never written. Values use the current settings'
 teams, roster size and categories, so re-freeze before changing those, not after.
 
-Writes `backend/data/predraft_snapshot.json` (gitignored: it is the paid projections in
-another format).
+Reads the SEASON store's settings and writes `backend/data/season/predraft_snapshot.json`
+(gitignored: it is the paid projections in another format).
 """
 from __future__ import annotations
 
@@ -34,12 +37,14 @@ if not source.exists():
 # All three must be set before anything is imported: the paths are read at call time,
 # but `get_settings` caches its first read.
 scratch = Path(tempfile.mkdtemp(prefix="freeze_predraft_"))
-settings = json.loads((DATA / "settings.json").read_text())
+SEASON = DATA / "season"
+settings = json.loads((SEASON / "settings.json").read_text())
 settings["draft_locked"] = False
 (scratch / "settings.json").write_text(json.dumps(settings))
 os.environ["FBB_SETTINGS_PATH"] = str(scratch / "settings.json")
 os.environ["FBB_DRAFT_LOG_PATH"] = str(scratch / "draft_log.jsonl")   # empty: pick 0
 os.environ["PROJECTIONS_PATH"] = str(source)
+os.environ["FBB_PREDRAFT_PATH"] = str(SEASON / "predraft_snapshot.json")
 sys.path.insert(0, str(ROOT))
 
 from backend.fbb.api.predraft import build_snapshot, write_snapshot  # noqa: E402

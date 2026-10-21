@@ -22,7 +22,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.fbb.api import snapshot as snapshot_module
-from backend.fbb.api.app import app
+from backend.fbb.api.season_app import app
+from backend.tests.conftest import draft_client, draft_snapshot
 from backend.fbb.api.matchups import league_board
 from backend.fbb.api.trades import Trade, traded_projection, trade_payload
 from backend.fbb.league.events import Purchase, get_draft_log
@@ -55,11 +56,12 @@ def drafted(client):
     Team 2 drafts first at every turn, so it holds the better roster and a trade between
     the two has a direction the test can assert on.
     """
-    snap = client.get("/api/snapshot").json()
+    snap = draft_snapshot()
+    drafting = draft_client()
     for _ in range(4):
         for team in ("Team 2", "Team 3"):
             row = snap["board"][0]
-            response = client.post(
+            response = drafting.post(
                 "/api/purchase",
                 json={"person_id": row["person_id"], "team": team, "price": 15},
             )
@@ -110,7 +112,7 @@ def _completed_draft(board):
 
 def test_a_trade_never_touches_the_log(client, drafted):
     """Section 9.3's rule, applied to the second hypothetical in the system."""
-    before = client.get("/api/snapshot").json()
+    before = client.get("/api/league").json()
     best = _roster(drafted, "Team 2")[0]["person_id"]
 
     status, _ = _analyse(
@@ -118,7 +120,7 @@ def test_a_trade_never_touches_the_log(client, drafted):
     )
     assert status == 200
 
-    after = client.get("/api/snapshot").json()
+    after = client.get("/api/league").json()
     assert after["draft"] == before["draft"]
     assert after["history"] == before["history"]
     assert [t["roster"] for t in after["teams"]] == [t["roster"] for t in before["teams"]]
@@ -127,12 +129,12 @@ def test_a_trade_never_touches_the_log(client, drafted):
 def test_a_trade_does_not_poison_the_memo(client, drafted):
     """The snapshot memo is one slot deep, so a hypothetical that got in would be served
     to the next genuine read."""
-    real = client.get("/api/snapshot").json()
+    real = client.get("/api/league").json()
     best = _roster(drafted, "Team 2")[0]["person_id"]
 
     _analyse(client, team_a="Team 2", team_b="Team 3", a_sends=[best], b_sends=[])
 
-    assert client.get("/api/snapshot").json() == real
+    assert client.get("/api/league").json() == real
 
 
 # -- the arithmetic ------------------------------------------------------------
@@ -380,7 +382,7 @@ def test_trading_a_player_you_do_not_own_names_the_team_that_does(client, drafte
 
 
 def test_trading_an_undrafted_player_says_so(client, drafted):
-    free_agent = client.get("/api/snapshot").json()["board"][0]["person_id"]
+    free_agent = draft_snapshot()["board"][0]["person_id"]
 
     status, body = _analyse(
         client, team_a="Team 2", team_b="Team 3", a_sends=[free_agent], b_sends=[],

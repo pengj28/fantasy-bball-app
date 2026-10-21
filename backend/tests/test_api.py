@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.fbb.api import snapshot as snapshot_module
-from backend.fbb.api.app import app
+from backend.fbb.api.draft_app import app
 from backend.fbb.api.snapshot import snapshot
 from backend.fbb.league.events import Purchase, get_draft_log
 from backend.fbb.league.state import derive

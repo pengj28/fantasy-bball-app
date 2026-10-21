@@ -28,9 +28,12 @@ def settings_path() -> Path:
     to the real league config. That is not hypothetical tidiness: an earlier run of
     these tests left `roster_spots: 13` in the live file, and nothing said so -- the
     in-memory reset restored defaults while the file on disk kept the test's value.
+
+    Without the override it is the ACTIVE APP's store -- `backend/data/draft/` or
+    `backend/data/season/` -- see `workspace.py`.
     """
-    override = os.environ.get("FBB_SETTINGS_PATH")
-    return Path(override) if override else DATA_DIR / "settings.json"
+    from . import workspace
+    return workspace.path("settings.json", "FBB_SETTINGS_PATH")
 
 MAIN_POSITIONS: tuple[str, ...] = ("PG", "SG", "SF", "PF", "C")
 

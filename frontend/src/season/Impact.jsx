@@ -1,4 +1,4 @@
-import { pct, signedPct, tone } from '../format'
+import { pct, signedPct, tone } from './format'
 
 // What a move does to the WHOLE league: every team's change in weekly win rate, overall,
 // top-weighted, and per category. Shared by the Trade Analyzer and the Waiver Pickup

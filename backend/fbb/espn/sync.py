@@ -309,9 +309,9 @@ def run_sync(draft: Draft, pool: Sequence[tuple[int, str]], *,
         if not proposal.problems and proposal.ops and not settings.draft_locked:
             proposal.problems.append({
                 "kind": "draft_open",
-                "text": "The draft is still open. A sync writes season transactions, so "
-                        "conclude the draft first -- that keeps the auction itself from "
-                        "ever depending on ESPN.",
+                "text": "This league is in auction mode. A sync writes season "
+                        "transactions, so it runs only in the season helper -- that keeps "
+                        "the auction itself from ever depending on ESPN.",
             })
         if not proposal.problems and proposal.ops:
             try:
@@ -469,9 +469,11 @@ def adopt_league(draft: Draft, league: EspnLeague,
         "roster_spots": roster_spots,
         "ir_slots": info.ir_slots,
         "contributors": min(info.starters or roster_spots, roster_spots),
-        # The ESPN draft has happened, so the auction here is over too, and the sync
-        # can bring the rosters in. Before ESPN's draft it stays open for this tool's.
-        "draft_locked": bool(league.draft),
+        # Adopting is a SEASON-helper operation, and the season helper is always
+        # post-draft (workspace.LOCKED). Before ESPN's draft the rosters are simply empty
+        # and the sync brings them in once it has happened; an auction run in this tool
+        # happens in the draft helper and arrives as a handoff instead.
+        "draft_locked": True,
     }
     notes = []
     if info.budget:

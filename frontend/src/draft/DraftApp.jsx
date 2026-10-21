@@ -1,65 +1,43 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import * as api from './api'
-import Board from './components/Board'
-import EntryBar from './components/EntryBar'
-import LeagueBoard from './components/LeagueBoard'
-import Predraft from './components/Predraft'
-import Rosters from './components/Rosters'
-import Settings from './components/Settings'
-import SidePanel from './components/SidePanel'
-import Simulator from './components/Simulator'
-import TeamPanel from './components/TeamPanel'
-import TradeAnalyzer from './components/TradeAnalyzer'
-import Waivers from './components/Waivers'
+import Board from '../shared/Board'
+import Rosters from '../shared/Rosters'
+import Settings from '../shared/Settings'
+import EntryBar from './EntryBar'
+import ExportDraft from './ExportDraft'
+import SidePanel from './SidePanel'
+import TeamPanel from './TeamPanel'
 
-// One screen, one snapshot, component state only (section 15). Every mutation returns
-// the whole new view, so there is exactly one setState in the app and no cache to keep
-// coherent with the server.
+// THE DRAFT HELPER. One screen, one snapshot, component state only (section 15). Every
+// mutation returns the whole new view, so there is exactly one setState in the app and no
+// cache to keep coherent with the server.
 //
-// SEVEN TABS, AND THE DRAFT ONE IS UNCHANGED BY THEM. "Waivers", "League board", "Trades",
-// "Matchup sim" and the frozen "Pre-draft" board are post-draft tools with their own endpoints and
-// their own error state; the
-// draft view
-// renders exactly what it rendered before they existed, and nothing they do can blank
-// it. Switching tabs mid-auction is still the one thing you cannot afford, which is why
-// the roster, budget and coverage that a "My Team" tab would hold stay in this screen's
-// sidebar rather than moving behind a click.
+// TWO TABS, AND THAT IS THE WHOLE APP. Everything that happens after the auction --
+// waivers, the league board, trades, the matchup sim, ESPN -- is the season helper, a
+// separate app with its own backend and its own store. When the auction is over, Export
+// hands the result over as one file. Nothing the season does can blank this screen, and
+// running next year's draft here cannot touch this year's league there.
 //
-// "Rosters" is the exception that proves that rule rather than breaking it. It is not a
-// second place to draft from -- it is the room's bookkeeping, for the moment a price was
-// misheard or a lot was recorded against the wrong team, and that moment is exactly when
-// you need every roster at once instead of your own. It renders from the same snapshot,
-// so it is never a stale copy of anything.
-
-// How often the ESPN sync polls while the app is open. Minutes, not seconds: rosters
-// change a few times a day, and the diff is self-healing, so a late poll only delays a
-// change and can never miss one. Opening the app syncs at once.
-const ESPN_SYNC_EVERY_MS = 5 * 60 * 1000
+// Switching tabs mid-auction is the one thing you cannot afford, which is why the roster,
+// budget and coverage a "My Team" tab would hold stay in this screen's sidebar. "Rosters"
+// is the room's bookkeeping, for the moment a price was misheard or a lot was recorded
+// against the wrong team -- exactly when you need every roster at once.
 
 const TABS = [
   ['draft', 'Draft'],
   ['rosters', 'Rosters'],
-  ['waivers', 'Waivers'],
-  ['board', 'League board'],
-  ['trade', 'Trades'],
-  ['sim', 'Matchup sim'],
-  ['predraft', 'Pre-draft'],
 ]
 
-export default function App() {
+export default function DraftApp() {
   const [snap, setSnap] = useState(null)
   const [staged, setStaged] = useState(null)
   const [locked, setLocked] = useState([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const [showExport, setShowExport] = useState(false)
   const [previewOf, setPreviewOf] = useState(null)
   const [tab, setTab] = useState('draft')
-  // Which roster the Waivers tab is working on. Held here rather than in the tab so it
-  // survives switching to Rosters and back -- recording several teams' pickups is a
-  // back-and-forth, and re-picking the team every time is how one lands on the wrong
-  // roster. Null means "my team".
-  const [waiverTeam, setWaiverTeam] = useState(null)
 
   // Any call that returns a snapshot funnels through here: one place that sets the
   // view, one place that turns a domain error into a string on screen.
@@ -85,47 +63,9 @@ export default function App() {
 
   useEffect(() => { refresh() }, [refresh])
 
-  // THE ESPN SYNC. Its own state, outside `run`, and that is the point: an ESPN outage or
-  // an expired cookie lands in the sync panel and never in the app's error banner, so the
-  // rest of the tool behaves exactly as it does with no sync at all. A sync that wrote
-  // something refetches the snapshot through the ordinary path, punt lock and all.
-  //
-  // `refresh` is read through a ref so the poll does not restart -- and fire an extra
-  // ESPN request -- every time the punt lock changes.
-  const [espn, setEspn] = useState(null)
-  const [espnSyncing, setEspnSyncing] = useState(false)
-  const refreshRef = useRef(refresh)
-  refreshRef.current = refresh
-
-  const syncEspn = useCallback(async (apply = null) => {
-    setEspnSyncing(true)
-    try {
-      const out = await api.espnSync(apply)
-      setEspn(out.status)
-      if (out.changed) await refreshRef.current()
-    } catch (e) {
-      setEspn((current) => current && {
-        ...current,
-        last: { status: 'error', message: e.message, at: new Date().toISOString(),
-          changes: [], problems: [], notes: [] },
-      })
-    } finally {
-      setEspnSyncing(false)
-    }
-  }, [])
-
-  useEffect(() => { api.getEspn().then(setEspn).catch(() => {}) }, [])
-
-  const espnLinked = Boolean(espn?.configured)
-  useEffect(() => {
-    if (!espnLinked) return undefined
-    syncEspn()
-    const timer = setInterval(() => syncEspn(), ESPN_SYNC_EVERY_MS)
-    return () => clearInterval(timer)
-  }, [espnLinked, espn?.league_id, espn?.effective_season, syncEspn])
-
   // Undo is a prominent hotkey because the recovery path has to be as fast as the
   // entry path -- a wrong price you cannot take back quickly is worse than a slow one.
+  // Draft helper only: in season the newest entry is a pickup, not a misheard bid.
   useEffect(() => {
     const onKey = (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key === 'z') {
@@ -168,6 +108,7 @@ export default function App() {
     <div className="app">
       <header>
         <div className="brand">
+          <span className="app-kind">Draft helper</span>
           <strong>{me.name}</strong>
           <span className="dim">{league.teams}-team · ${league.budget}</span>
         </div>
@@ -200,34 +141,13 @@ export default function App() {
         </nav>
 
         <div className="header-actions">
-          {espn?.configured && espn.last && (
-            <button
-              className={`ghost espn-indicator ${espn.last.status}`}
-              title={espn.last.status === 'error' ? espn.last.message
-                : 'ESPN roster sync — open the Rosters tab for details'}
-              onClick={() => setTab('rosters')}
-            >
-              ESPN {espnSyncing ? '…'
-                : { applied: '✓', clean: '✓', pending: '•', blocked: '!', error: '!' }[
-                  espn.last.status] ?? ''}
-            </button>
-          )}
-          {/* The latch, not an inference. It only stops NEW purchases -- every edit,
-              move, delete and IR toggle stays available, because the reason to reopen a
-              concluded draft is exactly the reason the Rosters tab exists. */}
           <button
-            className={`ghost ${league.draft_locked ? 'locked' : ''}`}
-            disabled={busy}
-            title={league.draft_locked
-              ? 'The draft is concluded: the entry bar is closed and no new purchase '
-                + 'can be recorded. Corrections still work. Click to reopen it.'
-              : 'Mark the draft concluded: closes the entry bar so a stray keystroke '
-                + 'cannot record a phantom pick while you do season bookkeeping.'}
-            onClick={() => run(() => api.saveSettings({
-              draft_locked: !league.draft_locked,
-            }))}
+            className={`ghost ${snap.draft.complete ? 'export-ready' : ''}`}
+            disabled={busy || !snap.draft.picks_made}
+            title="Export the draft as the file the season helper imports to start the league"
+            onClick={() => setShowExport(true)}
           >
-            {league.draft_locked ? '🔒 Draft concluded' : 'Conclude draft'}
+            Export to season ↗
           </button>
           <button className="ghost" disabled={busy} onClick={() => run(api.undo)}>
             Undo <kbd>⌘Z</kbd>
@@ -236,16 +156,9 @@ export default function App() {
         </div>
       </header>
 
-      {/* THE ERROR HAD NOWHERE TO LAND OUTSIDE THE DRAFT TAB, and that is how an IR
-          click could look like it did nothing at all: the backend refused it, `run` put
-          the sentence in `error`, and the only three places that rendered `error` were
-          the loading screen, EntryBar and the Settings modal -- none of which is on
-          screen while you are on Rosters. Every refused edit, move, delete and IR toggle
-          was silently swallowed.
-
-          EntryBar still shows its own copy on the draft tab, where it belongs beside the
-          thing you are typing into, so this banner stays off that one to avoid printing
-          the same sentence twice. */}
+      {/* EntryBar shows its own copy of the error on the draft tab, beside the box you
+          are typing into, so this banner stays off that one. Anywhere else a refused
+          edit would otherwise be silently swallowed. */}
       {error && tab !== 'draft' && (
         <div className="error-banner">
           {error}
@@ -273,7 +186,6 @@ export default function App() {
             onPreview={onPreview}
             error={error}
             busy={busy}
-            locked={league.draft_locked}
           />
           <TeamPanel
             me={me}
@@ -330,42 +242,10 @@ export default function App() {
           onDelete={(id) => run(() => api.deletePick(id))}
           onRename={(team, name) => run(() => api.renameTeam(team, name))}
           onUndo={() => run(api.undo).then(() => setPreviewOf(null))}
-          espn={espn && {
-            status: espn,
-            syncing: espnSyncing,
-            sync: syncEspn,
-            setStatus: setEspn,
-            refresh,
-          }}
         />
       )}
 
-      {tab === 'waivers' && (
-        <Waivers
-          version={snap.draft.version}
-          team={waiverTeam ?? me.name}
-          me={me.name}
-          teams={league.team_names}
-          onTeam={setWaiverTeam}
-          locked={league.draft_locked}
-          busy={busy}
-          roster={(name) => snap.teams.find((t) => t.name === name)?.roster || []}
-          onSign={(person_id, team) => run(() => api.purchase(person_id, team, 0))}
-          onSwap={(body) => run(() => api.editPick(body))}
-        />
-      )}
-      {tab === 'board' && <LeagueBoard version={snap.draft.version} />}
-      {tab === 'trade' && (
-        <TradeAnalyzer
-          snap={snap}
-          busy={busy}
-          onExecute={(trade) => run(() => api.executeTrade(trade))}
-          onRestore={(edits) => run(() => api.editMany(edits))}
-        />
-      )}
-      {tab === 'sim' && <Simulator version={snap.draft.version} me={me.name} />}
-      {/* Frozen: reads a file, keyed on nothing, so it never re-fetches on a draft edit. */}
-      {tab === 'predraft' && <Predraft />}
+      {showExport && <ExportDraft onClose={() => setShowExport(false)} />}
 
       {showSettings && (
         <Settings

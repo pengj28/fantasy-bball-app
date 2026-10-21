@@ -27,6 +27,7 @@ _espn_dir = Path(tempfile.mkdtemp(prefix="fbb-test-espn-"))
 os.environ["FBB_ESPN_PATH"] = str(_espn_dir / "espn.json")
 os.environ["FBB_ESPN_CREDENTIALS_PATH"] = str(_espn_dir / "espn_credentials.json")
 os.environ["FBB_ESPN_MATCHUPS_PATH"] = str(_espn_dir / "espn_matchups.json")
+os.environ["FBB_PREDRAFT_PATH"] = str(_espn_dir / "predraft_snapshot.json")
 os.environ.pop("ESPN_S2", None)
 os.environ.pop("ESPN_SWID", None)
 
@@ -142,3 +143,24 @@ def spread_pool(n: int = 250, positions: tuple[str, ...] = ("PG", "SG", "SF", "P
             mpg=12.0 + 24.0 * t, pf=2.9 - 0.8 * t,
         ))
     return players
+
+
+# -- the two apps -----------------------------------------------------------------
+# In the suite both apps resolve to the same temp store (the per-file overrides above
+# win over `workspace.py`), so a test can do what a real league does: draft in the draft
+# helper, then analyse the result in the season helper.
+
+def draft_client():
+    """A client for the draft helper: where season tests do their drafting. Its purchase
+    responses are full draft snapshots, board included."""
+    from fastapi.testclient import TestClient
+    from backend.fbb.api.draft_app import app as draft_app
+    return TestClient(draft_app)
+
+
+def draft_snapshot(**params) -> dict:
+    """The draft helper's full snapshot. Its `board` is who is still undrafted, in board
+    order -- what season tests use to stock rosters with real players."""
+    response = draft_client().get("/api/snapshot", params=params)
+    assert response.status_code == 200, response.json()
+    return response.json()

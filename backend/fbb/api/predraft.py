@@ -4,9 +4,10 @@ FROZEN, NOT RECOMPUTED. Everything else in the app answers "what is true now", a
 exactly why this page has to be a file rather than a view. The live board moves whenever
 the projections are refreshed (the 2026-10-01 refresh moved Anthony Davis by $22), and
 once the draft is concluded the Draft tab only shows the leftovers. So
-`backend/scripts/freeze_predraft.py` runs the ordinary snapshot ONCE, at an empty draft,
-from the projections file that was live during the auction, and writes it to
-`backend/data/predraft_snapshot.json`. The Pre-draft tab renders that file with the same
+the draft helper runs the ordinary snapshot ONCE, at an empty draft, when it exports the
+handoff bundle (`handoff.py`), and the season helper writes it to its own store as
+`predraft_snapshot.json`. `backend/scripts/freeze_predraft.py` rebuilds it by hand from an
+archived projections file. The Pre-draft tab renders that file with the same
 `Board` component the Draft tab uses, so it is the board the room was bidding from rather
 than an imitation of it.
 
@@ -25,8 +26,12 @@ from ..league.state import derive
 from ..settings import get_settings
 from .snapshot import snapshot
 
-DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
-SNAPSHOT_PATH = DATA_DIR / "predraft_snapshot.json"
+from .. import workspace
+
+
+def snapshot_path() -> Path:
+    """The season store's copy (`workspace.py`). `FBB_PREDRAFT_PATH` redirects it."""
+    return workspace.path("predraft_snapshot.json", "FBB_PREDRAFT_PATH")
 
 
 class SnapshotMissing(Exception):
@@ -66,17 +71,18 @@ def build_snapshot(board, *, source: str) -> dict:
 
 
 def write_snapshot(payload: dict, path: Path | None = None) -> Path:
-    path = path or SNAPSHOT_PATH
+    path = path or snapshot_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=1))
     return path
 
 
 def load_snapshot(path: Path | None = None) -> dict:
     # Resolved at call time, not as a default argument, so a test can redirect it.
-    path = path or SNAPSHOT_PATH
+    path = path or snapshot_path()
     if not path.exists():
         raise SnapshotMissing(
-            "No frozen pre-draft board yet. Make one with "
-            "`.venv/bin/python backend/scripts/freeze_predraft.py`."
+            "No frozen pre-draft board yet. Importing a draft from the draft helper brings "
+            "one; or make one with `.venv/bin/python backend/scripts/freeze_predraft.py`."
         )
     return json.loads(path.read_text())

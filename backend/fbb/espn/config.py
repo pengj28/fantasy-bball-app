@@ -30,7 +30,8 @@ from datetime import date
 from pathlib import Path
 from typing import Mapping
 
-DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
+from .. import workspace
+
 
 #: Sync results kept for the Rosters tab's "recent syncs" list. Only the ones that
 #: changed something are kept, so this is a couple of weeks of transactions, not minutes.
@@ -38,13 +39,12 @@ HISTORY_LIMIT = 25
 
 
 def config_path() -> Path:
-    override = os.environ.get("FBB_ESPN_PATH")
-    return Path(override) if override else DATA_DIR / "espn.json"
+    # The season helper's store (`workspace.py`); the draft helper never links ESPN.
+    return workspace.path("espn.json", "FBB_ESPN_PATH")
 
 
 def credentials_path() -> Path:
-    override = os.environ.get("FBB_ESPN_CREDENTIALS_PATH")
-    return Path(override) if override else DATA_DIR / "espn_credentials.json"
+    return workspace.path("espn_credentials.json", "FBB_ESPN_CREDENTIALS_PATH")
 
 
 def default_season(today: date | None = None) -> int:

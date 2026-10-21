@@ -1,0 +1,52 @@
+// The season helper's calls: the shared ledger, plus every post-draft tool.
+//
+// Each analysis tab has its own endpoint rather than a field in one big payload, so one
+// failing -- or being slow -- never blanks another.
+import { call, post } from '../shared/api'
+
+export * from '../shared/api'
+
+// Every roster, the league's settings and the history. What every roster write returns.
+export const getLeague = () => call('/league')
+
+// Start the league from a draft helper export. `dry_run` validates and summarises only;
+// `replace` must be true to import over a league that already has rosters.
+export const importHandoff = (bundle, { dryRun = false, replace = false } = {}) =>
+  post('/handoff', { bundle, dry_run: dryRun, replace })
+
+export const getMatchups = () => call('/matchups')
+// `drop` overrides the suggested drop on a full roster; omitted, the backend suggests one.
+export const getWaivers = (team, drop) => {
+  const params = new URLSearchParams()
+  if (team) params.set('team', team)
+  if (drop != null) params.set('drop', drop)
+  const query = params.toString()
+  return call(`/waivers${query ? `?${query}` : ''}`)
+}
+export const analyseTrade = (trade) => post('/trade', trade)
+// Writes nothing. A pickup is recorded by `purchase` at $0 or, with a drop, `editPick`.
+export const analysePickup = (pickup) => post('/pickup', pickup)
+// Analysing writes nothing; THIS records the trade on the real rosters, atomically.
+export const executeTrade = (trade) => post('/trade/execute', trade)
+// The frozen pre-draft board -- a file the draft handoff brought, never recomputed.
+export const getPredraft = () => call('/predraft')
+// The matchup simulator: lineups and each player's games for one week, then a run.
+// Both write nothing. `week` is any ISO date inside the week; omitted, the current one.
+export const getSimulator = (week) =>
+  call(`/simulator${week ? `?week=${encodeURIComponent(week)}` : ''}`)
+export const simulate = (body) => post('/simulate', body)
+// Every real pairing of one ESPN matchup period, from its current score. Writes nothing.
+export const simulateWeek = (week, runs) => post('/simulate/week', { week, runs })
+
+// The ESPN roster sync (docs/espn-integration.md). Its own calls: a dead cookie or an
+// ESPN outage must cost the sync and nothing else. Only `espnSync` and `espnLeague`
+// actually reach ESPN; the rest read and write the link.
+export const getEspn = () => call('/espn')
+export const saveEspn = (changes) => post('/espn/config', changes)
+export const espnLeague = () => post('/espn/league')
+// `apply: null` follows the saved auto-apply setting; true is the Apply button.
+export const espnSync = (apply = null) => post('/espn/sync', { apply })
+// `person_id: null` answers "he is not anyone in the projections".
+export const espnResolve = (espn_player_id, person_id) =>
+  post('/espn/resolve', { espn_player_id, person_id })
+export const espnAdopt = () => post('/espn/adopt')

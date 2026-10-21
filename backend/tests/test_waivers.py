@@ -23,7 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.fbb.api import snapshot as snapshot_module
-from backend.fbb.api.app import app
+from backend.fbb.api.season_app import app
 from backend.fbb.api.matchups import league_board
 from backend.fbb.api.waivers import waiver_payload
 from backend.fbb.league.events import get_draft_log
@@ -548,11 +548,13 @@ def test_the_latch_is_not_inferred_from_a_full_roster():
 
 
 def test_the_api_exposes_the_latch_and_the_wire(client):
-    assert client.get("/api/snapshot").json()["league"]["draft_locked"] is False
+    # The latch is the app's mode now, pinned at startup, and never a settings edit.
+    refused = client.post("/api/settings", json={"draft_locked": True})
+    assert refused.status_code == 400
+    assert "which app this is" in refused.json()["detail"]
 
-    saved = client.post("/api/settings", json={"draft_locked": True})
-    assert saved.status_code == 200, saved.json()
-    assert saved.json()["league"]["draft_locked"] is True
+    update_settings(draft_locked=True)          # what the season helper's startup does
+    assert client.get("/api/league").json()["league"]["draft_locked"] is True
 
     wire = client.get("/api/waivers")
     assert wire.status_code == 200, wire.json()

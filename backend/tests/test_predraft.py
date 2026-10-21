@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.fbb.api import predraft
-from backend.fbb.api.app import app
+from backend.fbb.api.season_app import app
 from backend.fbb.api.snapshot import snapshot
 from backend.fbb.league.state import derive
 from backend.fbb.pricing.board import static_board
@@ -43,7 +43,7 @@ def test_a_concluded_league_is_refused():
 
 def test_the_page_reads_the_file_and_says_how_to_make_one(tmp_path, monkeypatch):
     client = TestClient(app)
-    monkeypatch.setattr(predraft, "SNAPSHOT_PATH", tmp_path / "predraft_snapshot.json")
+    monkeypatch.setenv("FBB_PREDRAFT_PATH", str(tmp_path / "predraft_snapshot.json"))
 
     missing = client.get("/api/predraft")
     assert missing.status_code == 404
