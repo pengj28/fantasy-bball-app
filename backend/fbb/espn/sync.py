@@ -29,6 +29,13 @@ The pairing is a heuristic and is labelled one: a pair is strictly better when r
 event, money preserved) and harmless when wrong (it is a delete plus a $0 add under
 another name). Nothing downstream values a slot by who used to be in it.
 
+ACCEPTED TRADES COUNT AS DONE. ESPN holds an accepted trade for a review window before it
+moves anyone, so its rosters show the pre-trade teams in the meantime. The sync mirrors
+the rosters ESPN WILL have (`EspnLeague.with_pending_trades`), not the ones it shows,
+because mirroring the old ones reverts a trade both teams agreed to -- which the first
+real sync did. A vetoed trade leaves the pending list and the next sync reverses it.
+Unaccepted offers are ignored; they never reach ESPN's pending list.
+
 APPLY ONLY WHEN CLEAN. Any unlinked team, any player who might be a mis-spelt projected
 player, or a result `check_state` refuses makes the whole sync unappliable. All of it, or
 none of it -- a half-applied three-team trade is a corrupt league with no single event to
@@ -282,6 +289,8 @@ def run_sync(draft: Draft, pool: Sequence[tuple[int, str]], *,
             record_result(result)
             return result
         result["league"]["name"] = league.name
+        pending_notes = _pending_notes(league, config)
+        league = league.with_pending_trades()
 
         names = dict(pool)
         offpool_names = config.offpool_names
@@ -295,7 +304,7 @@ def run_sync(draft: Draft, pool: Sequence[tuple[int, str]], *,
             min_bid=settings.min_bid,
         )
         result.update(changes=proposal.changes, problems=proposal.problems,
-                      notes=proposal.notes)
+                      notes=pending_notes + proposal.notes)
 
         if not proposal.problems and proposal.ops and not settings.draft_locked:
             proposal.problems.append({
@@ -339,6 +348,28 @@ def run_sync(draft: Draft, pool: Sequence[tuple[int, str]], *,
                       applied=len(proposal.ops) if status == "applied" else 0)
         record_result(result)
         return result
+
+
+def _pending_notes(league: EspnLeague, config: EspnConfig) -> list[dict]:
+    """One line per accepted trade ESPN has not processed, for the panel to show."""
+    names = {e.player_id: e.name for t in league.teams for e in t.roster}
+    out = []
+    for trade in league.pending:
+        gets: dict[str, list[str]] = {}
+        for player_id, source, dest in trade.moves:
+            if dest is None:
+                continue
+            team = config.team_map.get(dest) or (league.team(dest).name
+                                                 if league.team(dest) else str(dest))
+            gets.setdefault(team, []).append(names.get(player_id, f"player {player_id}"))
+        when = trade.process_date
+        out.append({
+            "kind": "pending_trade", "process_date": when,
+            "text": "Counted as done: an accepted trade ESPN has not processed yet"
+                    + (f" (due {when[:16].replace('T', ' ')} UTC)" if when else "")
+                    + " -- " + "; ".join(f"{t} gets {', '.join(p)}" for t, p in gets.items()),
+        })
+    return out
 
 
 def _backup_once(draft: Draft) -> None:

@@ -123,6 +123,7 @@ export default function EspnSync({
   const chosen = Object.values(links).filter(Boolean)
   const duplicated = new Set(chosen.filter((n, i) => chosen.indexOf(n) !== i))
   const offpool = last?.notes?.filter((n) => n.kind === 'offpool') ?? []
+  const pendingTrades = last?.notes?.filter((n) => n.kind === 'pending_trade') ?? []
 
   return (
     <div className={`espn-panel ${last?.status ?? ''}`}>
@@ -361,6 +362,14 @@ export default function EspnSync({
           <ul>{last.changes.map((c) => <li key={c.text}>{c.text}</li>)}</ul>
         </details>
       )}
+
+      {pendingTrades.map((n) => (
+        <div key={n.text} className="espn-note" title={'Both teams accepted this trade; ESPN '
+          + 'holds it for review before moving anyone. It is mirrored here as done, and a '
+          + 'veto undoes it on the next sync.'}>
+          {n.text}
+        </div>
+      ))}
 
       {offpool.length > 0 && (
         <div className="espn-note" title={'The projections have no row for these players. '

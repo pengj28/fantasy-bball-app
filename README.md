@@ -604,6 +604,13 @@ league. The problems that block a sync:
 - **The draft still open.** Syncing needs **Conclude draft**, which keeps the auction
   itself from ever depending on ESPN.
 
+**An accepted trade counts as done before ESPN processes it.** ESPN holds an accepted trade
+for a review window and its rosters show the old teams until then. The sync reads ESPN's
+pending list and mirrors the rosters as they will be, so recording the trade here the
+moment it is accepted is not undone. A veto reverses it on the next sync. Unaccepted offers
+are ignored. A pending **waiver claim** is private to its team, so one recorded here early
+is undone until ESPN processes it.
+
 **A rostered player with no projection** (a midseason signing Hashtag does not cover) is
 added under his NBA id and tagged **no projection** on the Rosters tab. His slot is
 modelled as a waiver-wire stand-in until a projections refresh includes him, and then the

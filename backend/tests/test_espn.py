@@ -69,8 +69,24 @@ def entry(pid: int | None = None, *, name: str | None = None, ir: bool = False,
     }
 
 
+def pending_trade(*moves: tuple[int, int, int | None], status: str = "PENDING",
+                  kind: str = "TRADE_ACCEPT") -> dict:
+    """One `pendingTransactions` entry, in the shape ESPN returned for the live league.
+    Each move is (pid, from team, to team or None for a required drop)."""
+    return {
+        "id": "tx-" + "-".join(str(m[0]) for m in moves), "type": kind, "status": status,
+        "isPending": True, "processDate": 1792599256791,
+        "teamActions": {str(m[1]): "ACCEPTED" for m in moves},
+        "items": [
+            {"playerId": espn_id(pid), "fromTeamId": src, "toTeamId": dst or -1,
+             "type": "TRADE" if dst else "DROP", "toLineupSlotId": -1}
+            for pid, src, dst in moves
+        ],
+    }
+
+
 def raw_league(rosters: dict[int, list[dict]], *, names: dict[int, str] | None = None,
-               draft: list[tuple[int, int, int]] = ()) -> dict:
+               draft: list[tuple[int, int, int]] = (), pending: list[dict] = ()) -> dict:
     """`rosters` is ESPN team id -> entries; `draft` is (pid, team id, bid)."""
     names = names or {}
     return {
@@ -88,6 +104,7 @@ def raw_league(rosters: dict[int, list[dict]], *, names: dict[int, str] | None =
              "owners": [f"{{OWNER-{tid}}}"], "roster": {"entries": entries}}
             for tid, entries in rosters.items()
         ],
+        "pendingTransactions": list(pending),
         "draftDetail": {"drafted": bool(draft), "picks": [
             {"playerId": espn_id(pid), "teamId": tid, "bidAmount": bid}
             for pid, tid, bid in draft
@@ -329,6 +346,69 @@ def test_an_off_pool_signing_is_reported_and_named():
     assert [n["name"] for n in result["notes"]] == ["Nobody Atall"]
     assert ESPN_ID_BASE + 9999 in roster("C")
     assert get_config().offpool_names[ESPN_ID_BASE + 9999] == "Nobody Atall"
+
+
+# -- accepted trades ESPN has not processed yet -----------------------------------
+
+def test_an_accepted_trade_recorded_here_is_not_undone_while_espn_holds_it():
+    """THE BUG THE FIRST REAL SYNC HIT. Both teams accepted; ESPN still shows the old
+    rosters during its review window; the operator had already recorded the trade. The
+    sync must mirror the rosters ESPN is about to have, not revert the trade."""
+    seed(BASE)
+    draft().trade("A", "B", [101], [104])                # recorded here already
+    held = raw_league(espn_base(), pending=[pending_trade((101, 1, 2), (104, 2, 1))])
+    before = len(get_draft_log().events)
+
+    result = sync(FakeEspn(held))
+    assert result["status"] == "clean", result
+    assert len(get_draft_log().events) == before
+    assert [n["kind"] for n in result["notes"]] == ["pending_trade"]
+    assert "A gets Herbert Jones" in result["notes"][0]["text"]
+
+
+def test_an_accepted_trade_not_yet_recorded_comes_in_ahead_of_espn():
+    seed(BASE)
+    result = sync(FakeEspn(raw_league(
+        espn_base(), pending=[pending_trade((101, 1, 2), (104, 2, 1))],
+    )))
+    assert result["status"] == "applied"
+    assert 104 in roster("A") and 101 in roster("B")
+
+
+def test_a_vetoed_trade_is_reversed_on_the_next_sync():
+    seed(BASE)
+    fake = FakeEspn(raw_league(espn_base(), pending=[pending_trade((101, 1, 2), (104, 2, 1))]))
+    sync(fake)
+    fake.raw = raw_league(espn_base())                   # vetoed: gone from the list
+    assert sync(fake)["status"] == "applied"
+    assert 101 in roster("A") and 104 in roster("B")
+
+
+def test_an_unaccepted_offer_moves_nobody():
+    seed(BASE)
+    offer = pending_trade((101, 1, 2), (104, 2, 1), kind="TRADE_PROPOSAL")
+    assert sync(FakeEspn(raw_league(espn_base(), pending=[offer])))["status"] == "clean"
+
+
+def test_a_trade_that_needs_a_drop_drops_him_too():
+    """Two for one into a full roster: ESPN puts the receiver's drop in the trade."""
+    seed(BASE)
+    trade = pending_trade((101, 1, 2), (102, 1, 2), (104, 2, 1), (106, 2, None))
+    result = sync(FakeEspn(raw_league(espn_base(), pending=[trade])))
+    assert result["status"] == "applied", result
+    assert set(roster("B")) == {101, 102, 105}
+    assert set(roster("A")) == {103, 104}
+    assert 106 not in draft().state().drafted_ids
+
+
+def test_the_parser_reads_espn_s_pending_trade_shape():
+    league = parse_league(raw_league(espn_base(), pending=[
+        pending_trade((101, 1, 2), (104, 2, 1)),
+        pending_trade((107, 3, 1), status="CANCELED"),
+    ]))
+    assert len(league.pending) == 1
+    assert league.pending[0].moves == ((espn_id(101), 1, 2), (espn_id(104), 2, 1))
+    assert league.pending[0].process_date.startswith("2026-10-")
 
 
 # -- what blocks a sync, and that a block writes nothing ---------------------------

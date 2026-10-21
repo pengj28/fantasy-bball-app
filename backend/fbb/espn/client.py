@@ -19,6 +19,9 @@ THE RESPONSE SHAPE, as far as this module depends on it:
     settings.draftSettings.type / .auctionBudget
     settings.scoringSettings.scoringType / .scoringItems[].statId
     draftDetail.drafted / .picks[].playerId / .teamId / .bidAmount
+    pendingTransactions[]  type TRADE_ACCEPT, status PENDING: a trade both sides accepted
+                           that ESPN has not processed yet. .processDate, .items[] with
+                           .playerId / .fromTeamId / .toTeamId / .type (TRADE or DROP)
 
 Parsing is separate from fetching so the tests run on a saved response, offline.
 """
@@ -28,11 +31,12 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from typing import Mapping
 
 BASE = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba"
-VIEWS = ("mTeam", "mRoster", "mSettings", "mDraftDetail")
+VIEWS = ("mTeam", "mRoster", "mSettings", "mDraftDetail", "mPendingTransactions")
 
 #: ESPN's lineup slot ids that are not starting positions.
 BENCH_SLOT, IR_SLOT = 12, 13
@@ -87,6 +91,23 @@ class EspnTeam:
 
 
 @dataclass(frozen=True)
+class PendingTrade:
+    """A trade every team in it has ACCEPTED that ESPN has not processed yet.
+
+    ESPN holds an accepted trade for a review window (a day or two, with league vetoes)
+    before moving anyone, and its rosters show the PRE-trade teams until then. An
+    unaccepted offer is not one of these: it never reaches `pendingTransactions`, though
+    its players do carry `pendingTransactionIds` on their roster entries.
+    """
+
+    transaction_id: str
+    #: When ESPN says it will process, ISO 8601 UTC, or None if it does not say.
+    process_date: str | None
+    #: (ESPN player id, from team id, to team id or None for a drop the trade requires).
+    moves: tuple[tuple[int, int, int | None], ...]
+
+
+@dataclass(frozen=True)
 class LeagueInfo:
     """The league's shape, as ESPN states it. Used to set up a fresh league here."""
 
@@ -114,9 +135,41 @@ class EspnLeague:
     info: LeagueInfo
     #: ESPN player id -> (drafting team id, winning bid). Empty before the draft.
     draft: Mapping[int, tuple[int, int]]
+    pending: tuple[PendingTrade, ...] = ()
 
     def team(self, team_id: int) -> EspnTeam | None:
         return next((t for t in self.teams if t.team_id == team_id), None)
+
+    def with_pending_trades(self) -> "EspnLeague":
+        """The rosters as they will be once ESPN processes every accepted trade.
+
+        WHY THE SYNC MIRRORS THIS AND NOT THE ROSTERS ESPN SHOWS TODAY. An accepted trade
+        is how the league actually stands as far as anyone in it is concerned, and it is
+        what the operator records here the moment it is accepted. Mirroring the
+        pre-trade rosters instead undid exactly that, which is the bug this fixes: two
+        days of reverting a trade both teams agreed to. If the trade is vetoed, it leaves
+        `pendingTransactions`, and the next sync reverses it, which is the self-healing
+        the diff already has for everything else.
+
+        A moved player arrives ACTIVE (ESPN's `toLineupSlotId` is -1, "its choice"), and
+        a move whose player is no longer where the trade says -- ESPN processed it
+        between two reads -- is skipped, never applied twice.
+        """
+        if not self.pending:
+            return self
+        rosters = {t.team_id: list(t.roster) for t in self.teams}
+        for trade in self.pending:
+            for player_id, source, dest in trade.moves:
+                entry = next((e for e in rosters.get(source, ()) if e.player_id == player_id),
+                             None)
+                if entry is None:
+                    continue
+                rosters[source].remove(entry)
+                if dest is not None and dest in rosters:
+                    rosters[dest].append(replace(entry, on_ir=False, acquisition="TRADE"))
+        return replace(self, teams=tuple(
+            replace(t, roster=tuple(rosters[t.team_id])) for t in self.teams
+        ))
 
 
 def league_url(league_id: int, season: int) -> str:
@@ -222,6 +275,26 @@ def parse_league(raw: Mapping) -> EspnLeague:
                     int(pick["teamId"]), int(pick.get("bidAmount") or 0),
                 )
 
+    pending = []
+    for tx in raw.get("pendingTransactions") or []:
+        if tx.get("type") != "TRADE_ACCEPT" or tx.get("status") != "PENDING":
+            continue
+        moves = tuple(
+            (int(item["playerId"]), int(item["fromTeamId"]),
+             int(item["toTeamId"]) if item.get("type") == "TRADE" and item.get("toTeamId")
+             else None)
+            for item in tx.get("items") or []
+            if item.get("type") in ("TRADE", "DROP") and item.get("playerId")
+            and item.get("fromTeamId") is not None
+        )
+        when = tx.get("processDate")
+        pending.append(PendingTrade(
+            transaction_id=str(tx.get("id")),
+            process_date=datetime.fromtimestamp(when / 1000, timezone.utc)
+            .isoformat(timespec="seconds") if when else None,
+            moves=moves,
+        ))
+
     return EspnLeague(
         league_id=int(raw.get("id") or 0),
         season=int(raw.get("seasonId") or 0),
@@ -229,6 +302,7 @@ def parse_league(raw: Mapping) -> EspnLeague:
         teams=tuple(sorted(teams, key=lambda t: t.team_id)),
         info=_parse_info(settings, len(teams)),
         draft=draft,
+        pending=tuple(pending),
     )
 
 

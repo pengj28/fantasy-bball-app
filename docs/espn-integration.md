@@ -423,6 +423,36 @@ swap then applied, left every team's `spent` unchanged, and the second sync was 
    is to correct its cause (a player decision, a link), and the next sync heals the
    rosters. The log is append-only and copied aside before the first sync writes.
 
+### First real sync (2026-10-21): accepted trades were reverted
+
+The first sync against the live league (ZBT Fantasy, `641307327`, public, so no cookies)
+reverted a trade the operator had already recorded. kim clan ↔ sanjuice was ACCEPTED by
+both teams, but ESPN holds an accepted trade for a review window before moving anyone, and
+its rosters showed the pre-trade teams. Mirroring "the rosters ESPN shows" was the wrong
+target. The right one is the rosters ESPN is about to have.
+
+- **ESPN publishes it.** `view=mPendingTransactions` returns `pendingTransactions[]`,
+  and an accepted trade is `type: TRADE_ACCEPT, status: PENDING` with `processDate`,
+  `teamActions` and `items[]` (`playerId`, `fromTeamId`, `toTeamId`, `type` TRADE or
+  DROP). It is readable without cookies, and it combines with the other four views in
+  one request.
+- **Unaccepted offers are not in it**, though their players carry `pendingTransactionIds`
+  on their roster entries (Miles Bridges had three). So `pendingTransactionIds` cannot be
+  used to mean "accepted".
+- **`mTransactions2` cannot answer this either:** without cookies, every trade in it has
+  its `items` stripped.
+
+Fix: the sync mirrors `EspnLeague.with_pending_trades()`. An accepted trade counts as done,
+the panel says so with its due date, and a veto (the league vetoed several this month)
+reverses it on the next sync. Repaired on the live log by re-syncing, plus one same-team
+slot swap so Queen and Wallace kept their own auction prices.
+
+A second reverted "trade" (ming ↔ shaurya: Coby White and Yaxel Lendeborg for Naz Reid,
+with Cameron Johnson and an Ingram IR move) is NOT in ESPN's pending list, so it is left
+for the operator to settle. A pending WAIVER claim is private to its team and invisible
+without that team's cookies; if one is recorded here early, the sync will revert it until
+ESPN processes it.
+
 ### Not built
 
 - Money relabelling for season mode (Phase 4, "auction cost, no max-bid"). It is
