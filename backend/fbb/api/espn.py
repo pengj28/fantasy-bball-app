@@ -139,3 +139,67 @@ def _mismatches(league: EspnLeague) -> list[str]:
             set(info.categories) != set(settings.categories):
         out.append("ESPN scores a different set of categories than this league is set to.")
     return out
+
+
+# -- the Matchup sim's live week ---------------------------------------------------------
+
+def live_week(board, day=None, *, now=None, fetch=None):
+    """(LiveWeek or None, a sentence for the page or None).
+
+    None whenever there is no link, no NBA schedule cache to date the days with, or ESPN
+    cannot be reached with nothing cached -- and then the simulator works exactly as it
+    did without ESPN. Never raises for anything ESPN did.
+    """
+    from ..espn.client import EspnError
+    from ..espn.identity import PlayerMatcher
+    from ..espn.matchups import load_week
+    from ..espn import sync as sync_module
+    from ..sim.schedule import ScheduleUnavailable, load_schedule
+    from .simulator import LiveWeek
+
+    config = get_config()
+    if not config.configured:
+        return None, None
+    try:
+        nba = load_schedule()
+    except ScheduleUnavailable:
+        return None, ("ESPN matchups need the NBA schedule cache to date their days: "
+                      "run backend/scripts/fetch_schedule.py.")
+    try:
+        data = load_week(
+            config.league_id, config.effective_season, get_credentials(),
+            opener=nba.dates[0], game_days=nba.dates, day=day, now=now, fetch=fetch,
+        )
+    except (EspnError, OSError, ValueError) as exc:
+        return None, f"ESPN matchups unavailable: {exc}"
+    if data is None:
+        return None, ("ESPN's matchup calendar could not be worked out for this league, "
+                      "so weeks are plain Monday-Sunday.")
+
+    names = config.team_map
+    pairs = tuple(
+        (names[h], names[a]) for h, a in data.period.pairs if h in names and a in names
+    )
+    pool = [(p.person_id, p.name) for p in board.scored.players]
+    matcher = PlayerMatcher(pool, config.player_map, sync_module.nba_lookup())
+    lines: dict[str, list] = {}
+    for iso, teams in data.lines.items():
+        for team_id, rows in teams.items():
+            if team_id not in names:
+                continue
+            for row in rows:
+                match = matcher.match(row["espn_id"], row["name"])
+                lines.setdefault(names[team_id], []).append(
+                    (iso, match.person_id, row["name"], tuple(row["line"]))
+                )
+    from ..espn.matchups import cutoff
+    return LiveWeek(
+        number=data.period.number,
+        days=tuple(data.period.days),
+        finished=frozenset(data.finished),
+        inferred=data.period.inferred,
+        pairs=pairs,
+        lines={k: tuple(v) for k, v in lines.items()},
+        periods=tuple((p.number, p.start, p.end, p.inferred) for p in data.schedule.periods),
+        cutoff=cutoff(now),
+    ), None

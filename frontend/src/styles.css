@@ -953,3 +953,17 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   letter-spacing: 0.04em;
   color: var(--money);
 }
+
+/* ---- Matchup sim: the ESPN week ------------------------------------------- */
+.sim-slate { margin: 0.5rem 0; }
+.sim-slate-head { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.sim-slate-head .dim { flex: 1; font-size: 0.78rem; }
+.sim-pairs { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
+.sim-pairs .pair { font-size: 0.74rem; padding: 2px 8px; }
+.sim-pairs .pair.mine { border-color: var(--accent); }
+.sim-pairs .pair.on { background: #2a3550; border-color: var(--accent); }
+.sim-slate-table { margin: 0.5rem 0; }
+.sim-slate-table tr.mine td.name { color: var(--accent); }
+.sim-slate-table tr.clickable { cursor: pointer; }
+.sim-sofar { margin: 0.5rem 0; }
+.played { font-size: 0.7rem; color: var(--money); cursor: help; }

@@ -73,6 +73,8 @@ export const getPredraft = () => call('/predraft')
 export const getSimulator = (week) =>
   call(`/simulator${week ? `?week=${encodeURIComponent(week)}` : ''}`)
 export const simulate = (body) => post('/simulate', body)
+// Every real pairing of one ESPN matchup period, from its current score. Writes nothing.
+export const simulateWeek = (week, runs) => post('/simulate/week', { week, runs })
 
 // The ESPN roster sync (docs/espn-integration.md). Its own calls, never part of the
 // snapshot: a dead cookie or an ESPN outage must cost the sync and nothing else. Only

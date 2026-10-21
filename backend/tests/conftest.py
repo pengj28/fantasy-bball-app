@@ -26,6 +26,7 @@ os.environ["FBB_DRAFT_LOG_PATH"] = str(
 _espn_dir = Path(tempfile.mkdtemp(prefix="fbb-test-espn-"))
 os.environ["FBB_ESPN_PATH"] = str(_espn_dir / "espn.json")
 os.environ["FBB_ESPN_CREDENTIALS_PATH"] = str(_espn_dir / "espn_credentials.json")
+os.environ["FBB_ESPN_MATCHUPS_PATH"] = str(_espn_dir / "espn_matchups.json")
 os.environ.pop("ESPN_S2", None)
 os.environ.pop("ESPN_SWID", None)
 

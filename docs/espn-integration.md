@@ -462,6 +462,24 @@ he is on no ESPN roster. That is consistent with a pending waiver claim. A pendi
 without that team's cookies; if one is recorded here early, the sync will revert it until
 ESPN processes it.
 
+### The Matchup sim on ESPN's schedule (2026-10-21)
+
+- **Pairings:** `view=mMatchupScore&view=mStatus&view=mSettings` (89 KB) carries
+  `schedule[]` (`matchupPeriodId`, `home.teamId`, `away.teamId`), `finalScoringPeriod`,
+  `latestScoringPeriod`, and `pointsByScoringPeriod`, the days ESPN has credited to each
+  matchup. `kona_league_schedule` carries the same pairings at 3.5 MB.
+- **Days are exact, matchup ranges are not.** Scoring period k is opening night plus k-1
+  days; this was checked against every game date for all 174 scoring periods in `proTeamSchedules_wl`.
+  `matchupPeriods` maps each period to a "week" id and nothing more, and no endpoint
+  tried (`leaguedefaults`, `kona_game_state`, the season root, `mNav`, `mSchedule`)
+  gives the days. `espn/matchups.calendar` infers them and checks the inference against
+  `pointsByScoringPeriod`; see its docstring.
+- **Finished-day box scores:** `view=mRoster&scoringPeriodId=k` gives each roster entry
+  that day's `lineupSlotId` and a `stats[]` split with `statSourceId 0` (actual),
+  `statSplitTypeId 5` (one game) and every component stat, FGM/FGA included, so
+  percentages combine exactly. The matchup's own `cumulativeScore.scoreByStat` still
+  read 0 after opening night, so it is not used.
+
 ### Not built
 
 - Money relabelling for season mode (Phase 4, "auction cost, no max-bid"). It is

@@ -13,8 +13,20 @@ import { heat, pct } from '../format'
 // off is "he sits that one". The count sent to the backend is just how many are on, and
 // a sampled week's box scores come back in that order, so the k-th line is labelled
 // with the k-th day that is on.
+//
+// WITH AN ESPN LEAGUE LINKED, A WEEK IS A REAL MATCHUP PERIOD: its pairings are listed
+// above the lineups (yours is loaded first), it may run two weeks, and its FINISHED days
+// -- everything before today once it is past 8 AM -- show each player's real box score
+// instead of a toggle. The simulation starts from those real totals and plays only the
+// days left. "Simulate every matchup" runs the whole week's slate on default lineups.
 
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+
+// A day's letter from its date, not its position: a matchup can start on a Tuesday
+// (opening night) or run fourteen days (the All-Star break).
+function dayLetter(iso) {
+  return DAY_LETTERS[(new Date(`${iso}T00:00:00`).getDay() + 6) % 7]
+}
 const RUN_LABELS = { 1: '1×', 10: '10×', 100: '100×', 1000: '1,000×', 10000: '10,000×' }
 
 export default function Simulator({ version, me }) {
@@ -27,6 +39,7 @@ export default function Simulator({ version, me }) {
   const [result, setResult] = useState(null)
   const [stale, setStale] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [slate, setSlate] = useState(null)        // every pairing of the week, simulated
 
   useEffect(() => {
     let live = true
@@ -37,8 +50,15 @@ export default function Simulator({ version, me }) {
         setDays(initialDays(next))
         setError('')
         setStale(true)
-        setTeamB((current) => current
-          ?? next.teams.find((t) => t.name !== me)?.name ?? null)
+        setSlate(null)
+        // A real matchup week opens on YOUR real matchup. Otherwise keep the pick.
+        if (next.matchup?.opponent) {
+          setTeamA(me)
+          setTeamB(next.matchup.opponent)
+        } else {
+          setTeamB((current) => current
+            ?? next.teams.find((t) => t.name !== me)?.name ?? null)
+        }
       })
       .catch((e) => { if (live) setError(e.message) })
     return () => { live = false }
@@ -88,7 +108,9 @@ export default function Simulator({ version, me }) {
       for (const team of [sideA, sideB]) {
         for (const p of team.players) games[p.person_id] = countOn(days[p.person_id])
       }
-      setResult(await api.simulate({ team_a: teamA, team_b: teamB, games, runs }))
+      setResult(await api.simulate({
+        team_a: teamA, team_b: teamB, games, runs, week: setup.week,
+      }))
       setStale(false)
       setError('')
     } catch (e) {
@@ -97,6 +119,26 @@ export default function Simulator({ version, me }) {
       setBusy(false)
     }
   }
+
+  async function runSlate() {
+    setBusy(true)
+    try {
+      setSlate(await api.simulateWeek(setup.week, 1000))
+      setError('')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function pick(a, b) {
+    setTeamA(a)
+    setTeamB(b)
+    setStale(true)
+  }
+
+  const matchup = setup.matchup
 
   return (
     <div className="tab-body">
@@ -108,9 +150,11 @@ export default function Simulator({ version, me }) {
           <TeamSelect teams={setup.teams} value={teamB} onChange={choose(setTeamB, teamA)} />
           {setup.weeks.length > 0 && (
             <label className="sim-week">
-              <span className="dim">Week of</span>
+              <span className="dim">{setup.week_labels ? 'Week' : 'Week of'}</span>
               <select value={setup.week} onChange={(e) => setWeek(e.target.value)}>
-                {setup.weeks.map((w) => <option key={w} value={w}>{weekLabel(w)}</option>)}
+                {setup.weeks.map((w, i) => (
+                  <option key={w} value={w}>{setup.week_labels?.[i] ?? weekLabel(w)}</option>
+                ))}
               </select>
             </label>
           )}
@@ -124,6 +168,48 @@ export default function Simulator({ version, me }) {
           </div>
         </div>
         {error && <div className="error">{error}</div>}
+        {setup.espn_note && <p className="note">{setup.espn_note}</p>}
+        {matchup && (
+          <div className="sim-slate">
+            <div className="sim-slate-head">
+              <span className="dim">
+                Matchup {matchup.period}
+                {matchup.inferred && (
+                  <span title={'ESPN does not publish which days a matchup covers. This one '
+                    + 'is inferred as the two weeks around the All-Star break, and is '
+                    + 'confirmed once ESPN credits it a day of its second week.'}> (dates inferred)</span>
+                )}
+                {' · '}
+                {matchup.finished_days > 0
+                  ? `${matchup.finished_days} ${matchup.finished_days === 1 ? 'day' : 'days'} played — simulating from the real score`
+                  : 'nothing played yet'}
+                {' · finished games update at 8 AM'}
+              </span>
+              <button disabled={busy || !matchup.pairs.length} onClick={runSlate}>
+                Simulate every matchup
+              </button>
+            </div>
+            <div className="sim-pairs">
+              {matchup.pairs.map(([a, b]) => {
+                const on = (teamA === a && teamB === b) || (teamA === b && teamB === a)
+                const mine = a === me || b === me
+                return (
+                  <button
+                    key={`${a}-${b}`}
+                    className={`pair ${on ? 'on' : ''} ${mine ? 'mine' : ''}`}
+                    onClick={() => (b === me ? pick(b, a) : pick(a, b))}
+                  >
+                    {a} <span className="dim">vs</span> {b}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+        {slate && <Slate slate={slate} onPick={pick} me={me} />}
+        {matchup?.finished_days > 0 && sideA && sideB && (
+          <SoFar a={sideA} b={sideB} categories={setup.categories} />
+        )}
         {!setup.schedule_available && (
           <p className="note">
             <strong>No schedule cache</strong>, so every day is switchable and each player
@@ -138,6 +224,7 @@ export default function Simulator({ version, me }) {
               key={`${i}-${team.name}`}
               team={team}
               setupDays={setup.days}
+              finished={setup.finished}
               days={days}
               onToggle={toggle}
               onReset={() => resetTeam(team)}
@@ -161,21 +248,21 @@ function TeamSelect({ teams, value, onChange }) {
   )
 }
 
-function Lineup({ team, setupDays, days, onToggle, onReset }) {
+function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
   const total = team.players.reduce((sum, p) => sum + countOn(days[p.person_id]), 0)
   return (
     <div className="sim-lineup">
       <div className="sim-lineup-head">
         <strong>{team.name}</strong>
-        <span className="dim">{total} games</span>
+        <span className="dim">{total} {finished?.some(Boolean) ? 'games left' : 'games'}</span>
         <button className="link" onClick={onReset}>reset to schedule</button>
       </div>
       <table className="sim-table">
         <thead>
           <tr>
             <th>Player</th>
-            {setupDays.map((d, i) => (
-              <th key={d} className="day" title={d}>{DAY_LETTERS[i]}</th>
+            {setupDays.map((d) => (
+              <th key={d} className="day" title={d}>{dayLetter(d)}</th>
             ))}
             <th className="num">G</th>
             <th className="num" title="Projected per game">PTS</th>
@@ -201,6 +288,18 @@ function Lineup({ team, setupDays, days, onToggle, onReset }) {
                   )}
                 </td>
                 {setupDays.map((d, i) => {
+                  if (finished?.[i]) {
+                    const line = p.actual?.[i]
+                    return (
+                      <td key={d} className="day">
+                        {line ? (
+                          <span className="played" title={`${dayLabel(d)}: ${statLine(line)}`}>
+                            {line[STAT.pts]}
+                          </span>
+                        ) : <span className="no-game" title={`${dayLabel(d)}: did not count`}>–</span>}
+                      </td>
+                    )
+                  }
                   const playable = p.scheduled == null || p.scheduled[i]
                   return (
                     <td key={d} className="day">
@@ -210,7 +309,7 @@ function Lineup({ team, setupDays, days, onToggle, onReset }) {
                           onClick={() => onToggle(p.person_id, i)}
                           title={on[i] ? 'Plays — click to sit him' : 'Sits — click to play him'}
                         >
-                          {DAY_LETTERS[i]}
+                          {dayLetter(d)}
                         </button>
                       ) : <span className="no-game">·</span>}
                     </td>
@@ -225,7 +324,85 @@ function Lineup({ team, setupDays, days, onToggle, onReset }) {
           })}
         </tbody>
       </table>
+      {team.actual?.others?.length > 0 && (
+        <p className="note">
+          Also counted, no longer in this lineup:{' '}
+          {team.actual.others.map((o) => `${o.name} ${o.line[STAT.pts]} pts (${dayLabel(o.day)})`).join(', ')}
+        </p>
+      )}
     </div>
+  )
+}
+
+// The real score so far: each category from finished days alone, as ESPN has it.
+function SoFar({ a, b, categories }) {
+  const ta = a.actual.totals
+  const tb = b.actual.totals
+  let wa = 0
+  let wb = 0
+  const cells = categories.map((c) => {
+    const va = catValue(c, ta)
+    const vb = catValue(c, tb)
+    const sign = va === vb ? 0 : (va > vb) !== c.lower_is_better ? 1 : -1
+    if (sign > 0) wa += 1
+    if (sign < 0) wb += 1
+    return { c, sign }
+  })
+  return (
+    <table className="sim-table sim-scoreboard sim-sofar">
+      <thead>
+        <tr>
+          <th>So far ({wa}–{wb}{categories.length - wa - wb ? `–${categories.length - wa - wb}` : ''})</th>
+          {categories.map((c) => <th key={c.category} className="num">{c.label}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {[[a.name, ta, 1], [b.name, tb, -1]].map(([name, totals, sign]) => (
+          <tr key={name}>
+            <td className="name">{name}</td>
+            {cells.map(({ c, sign: s }) => (
+              <td key={c.category} className={`num ${s === sign ? 'won' : ''}`}>{fmtTotal(c, totals)}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+// Every pairing of the week, from its real score. Click a row to open it below.
+function Slate({ slate, onPick, me }) {
+  return (
+    <table className="sim-table sim-slate-table">
+      <thead>
+        <tr>
+          <th>Matchup {slate.period} · {slate.runs.toLocaleString()} runs each (±{pct(slate.margin, 0)})</th>
+          <th className="num">win</th>
+          <th className="num">tie</th>
+          <th className="num">win</th>
+          <th />
+          <th className="num" title="Category score from finished days">so far</th>
+          <th className="num" title="Games each side has left">games left</th>
+        </tr>
+      </thead>
+      <tbody>
+        {slate.matchups.map((m) => {
+          const [a, b] = m.teams
+          return (
+            <tr key={`${a}-${b}`} className={`clickable ${a === me || b === me ? 'mine' : ''}`}
+              onClick={() => (b === me ? onPick(b, a) : onPick(a, b))}>
+              <td className="name">{a} <span className="dim">vs</span> {b}</td>
+              <td className="num heat" style={{ background: heat(m.a + m.tie / 2) }}>{pct(m.a, 0)}</td>
+              <td className="num dim">{pct(m.tie, 0)}</td>
+              <td className="num">{pct(m.b, 0)}</td>
+              <td />
+              <td className="num dim">{m.so_far ? `${m.so_far[0]}–${m.so_far[1]}${m.so_far[2] ? `–${m.so_far[2]}` : ''}` : '—'}</td>
+              <td className="num dim">{m.games_left[0]}–{m.games_left[1]}</td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
   )
 }
 
@@ -259,6 +436,10 @@ function Results({ result, stale, teams, days, setupDays }) {
         </div>
       </div>
       <p className="note">
+        {result.actual?.a?.some(Boolean) && (
+          <><strong>Started from the real score</strong>: finished days are counted as
+          played, and only the days left were simulated. </>
+        )}
         Tied weeks: {pct(m.tie, 1)}.{' '}
         {result.runs > 1 && <>At {result.runs.toLocaleString()} runs a simulated share is
         good to about ±{pct(m.margin, 1)}. </>}
@@ -481,16 +662,35 @@ function StatCells({ line, showPf }) {
 
 // -- helpers -------------------------------------------------------------------
 
+// Days switched ON to simulate. A finished day is never on: it has been played, and its
+// box score is already in the starting total.
 function initialDays(setup) {
   const out = {}
+  const done = setup.finished || []
   for (const team of setup.teams) {
     for (const p of team.players) {
-      out[p.person_id] = p.scheduled
-        ? [...p.scheduled]
-        : [0, 1, 2, 3, 4, 5, 6].map((d) => setup.fallback_days.includes(d))
+      out[p.person_id] = setup.days.map((d, i) => !done[i] && (p.scheduled
+        ? p.scheduled[i]
+        : setup.fallback_days.includes((new Date(`${d}T00:00:00`).getDay() + 6) % 7)))
     }
   }
   return out
+}
+
+function statLine(line) {
+  return `${line[STAT.pts]} pts, ${line[STAT.reb]} reb, ${line[STAT.ast]} ast, `
+    + `${line[STAT.fgm]}/${line[STAT.fga]} FG, ${line[STAT.ftm]}/${line[STAT.fta]} FT, `
+    + `${line[STAT.fg3m]} 3PM, ${line[STAT.stl]} stl, ${line[STAT.blk]} blk, ${line[STAT.tov]} TO`
+}
+
+// A category's value from a 12-stat total, comparable across teams.
+function catValue(category, totals) {
+  if (category.percentage) {
+    const [m, a] = category.category === 'fg_pct' ? [STAT.fgm, STAT.fga] : [STAT.ftm, STAT.fta]
+    return totals[a] > 0 ? totals[m] / totals[a] : 0
+  }
+  if (category.category === 'fgmi') return totals[STAT.fga] - totals[STAT.fgm]
+  return totals[STAT[category.category]]
 }
 
 function countOn(list) {

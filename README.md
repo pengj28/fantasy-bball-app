@@ -554,6 +554,23 @@ on the same week; with ties split, the simulation should match it to within Mont
 error, and `tests/test_simulator.py` pins that. A tied category is a tie and the week goes
 to whoever wins more categories, as on ESPN. Writes nothing.
 
+**With an ESPN league linked, the sim plays the real schedule.** The week picker becomes
+ESPN's matchup periods, each with its 10 real pairings above the lineups. Yours loads
+first, and any pairing loads with one click. **Simulate every matchup** runs the whole
+week's slate at 1,000 runs each. **A matchup in progress starts from its real score:**
+finished days show each player's actual box score instead of a toggle, the "so far" table
+gives the category score as it stands, and only the days left are simulated. Finished
+means before today once it is past **8 AM** local time. Each finished day is fetched from
+ESPN once and cached in `backend/data/espn_matchups.json` (gitignored), so the page makes
+at most one new ESPN request per morning. Stats count for whoever was in a team's active
+lineup that day, including players since traded or dropped, which is how ESPN scores it.
+
+ESPN does not publish which days a matchup covers. The calendar is Monday–Sunday weeks,
+with the first running from opening night to its Sunday. In 2026-27 that leaves one week
+too many, so the two weeks around the All-Star break (Feb 15–28) form one matchup. That
+period is marked **inferred** until ESPN credits it a day of its second week, and the
+calendar switches to whichever merge agrees with the days ESPN has credited so far.
+
 ## ESPN sync — trades, pickups, drops and IR moves, mirrored
 
 A panel at the top of the **Rosters** tab links this tool to a real ESPN league, and from

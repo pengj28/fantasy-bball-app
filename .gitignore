@@ -35,6 +35,7 @@ backend/data/draft_log.jsonl
 backend/data/draft_log.*.jsonl
 # The ESPN link: league id, team and player links, sync history. Personal, not secret.
 backend/data/espn.json
+backend/data/espn_matchups.json
 backend/data/overrides.json
 backend/data/settings.json
 

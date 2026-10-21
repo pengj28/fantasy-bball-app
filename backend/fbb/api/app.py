@@ -45,11 +45,13 @@ from ..projections.overrides import OverrideError
 from ..pricing.board import static_board
 from ..settings import get_settings, reset_settings, update_settings
 from . import snapshot as snapshot_module
-from .espn import fetch_configured, league_payload, save_config_payload, status_payload
+from .espn import (
+    fetch_configured, league_payload, live_week, save_config_payload, status_payload,
+)
 from .matchups import league_board_payload
 from .pickups import Pickup, pickup_payload
 from .predraft import SnapshotMissing, load_snapshot
-from .simulator import SimRequest, simulate_payload, simulator_setup
+from .simulator import SimRequest, simulate_payload, simulate_week_payload, simulator_setup
 from .snapshot import snapshot
 from .trades import Trade, trade_payload, validate_trade
 from .waivers import waiver_payload
@@ -132,6 +134,16 @@ class SimulateBody(BaseModel):
     games: dict[int, int]
     runs: int
     seed: int | None = None
+    #: Any ISO day of the week being played. With an ESPN league linked it picks the
+    #: matchup period whose finished days are the starting score.
+    week: str | None = None
+
+
+class SimulateWeekBody(BaseModel):
+    """Every pairing of one ESPN matchup period, on default lineups."""
+
+    week: str | None = None
+    runs: int = 1000
 
 
 class EspnConfigBody(BaseModel):
@@ -311,28 +323,59 @@ def analyse_trade(body: TradeBody, team: str | None = None) -> dict:
 
 @app.get("/api/simulator")
 def read_simulator(week: str | None = None) -> dict:
-    """Every team's lineup and each player's games in one Monday-Sunday week.
+    """Every team's lineup and each player's games in one week.
 
     `week` is any ISO date in the week; absent, the week containing today (or the next
     one with games). Without a schedule cache the days come back unknown and the page
     falls back to hand-set games rather than failing.
+
+    With an ESPN league linked, the week is that ESPN matchup period: its real pairings,
+    its real length, and its finished days as box scores. `espn_note` says why not when
+    that could not be had, and the page falls back to plain weeks.
     """
     board = static_board()
-    return _guard(lambda: simulator_setup(
-        board, _draft().state(),
-        week=date.fromisoformat(week) if week else None,
-    ))
+
+    def go():
+        day = date.fromisoformat(week) if week else None
+        live, note = live_week(board, day)
+        out = simulator_setup(board, _draft().state(), week=day, live=live)
+        out["espn_note"] = note
+        return out
+
+    return _guard(go)
 
 
 @app.post("/api/simulate")
 def simulate(body: SimulateBody) -> dict:
-    """Play one week of A against B, `runs` times, as box scores. Writes nothing."""
+    """Play one week of A against B, `runs` times, as box scores. Writes nothing.
+
+    With an ESPN league linked, both sides start from their finished-day totals and
+    `games` counts only the days left."""
     board = static_board()
     request = SimRequest(
         team_a=body.team_a, team_b=body.team_b, games=body.games,
         runs=body.runs, seed=body.seed,
     )
-    return _guard(lambda: simulate_payload(board, _draft().state(), request))
+    def go():
+        live, _ = live_week(board, date.fromisoformat(body.week) if body.week else None)
+        return simulate_payload(board, _draft().state(), request, live)
+
+    return _guard(go)
+
+
+@app.post("/api/simulate/week")
+def simulate_week(body: SimulateWeekBody) -> dict:
+    """Every real pairing of one ESPN matchup period, from its current score. Needs a
+    linked league; writes nothing."""
+    board = static_board()
+
+    def go():
+        live, note = live_week(board, date.fromisoformat(body.week) if body.week else None)
+        if live is None:
+            raise ValueError(note or "link an ESPN league to simulate its real matchups")
+        return simulate_week_payload(board, _draft().state(), live, body.runs)
+
+    return _guard(go)
 
 
 # -- mutations -----------------------------------------------------------------

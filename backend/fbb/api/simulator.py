@@ -20,6 +20,14 @@ is a bug in one of the two, and showing both is how anyone would notice.
 
 DISPLAY ONLY, like `matchups.py`: nothing in `pricing/` or `model/` imports it, and it
 writes nothing.
+
+WITH AN ESPN LEAGUE LINKED, A WEEK IS A REAL MATCHUP PERIOD (`LiveWeek`). Its pairings come
+from ESPN's schedule, its days from the inferred matchup calendar (one period can be two
+weeks long, which is why `MAX_GAMES` is fourteen), and its FINISHED days are facts. Each
+team's finished box scores are summed into a constant `base` that is added to every
+simulated total, and to the closed form's mean, so a week three days old is played
+from its real score with only the days left drawn at random. Without a link, nothing here
+changes: Monday-Sunday weeks, every day simulated.
 """
 from __future__ import annotations
 
@@ -48,7 +56,8 @@ RUN_SIZES: tuple[int, ...] = (1, 10, 100, 1000, 10000)
 SAMPLE_WEEKS = 20
 
 #: Most games an NBA team can play in a Monday-Sunday week is 5, but the page lets a
-#: human type a day in; seven days is the physical ceiling.
+#: human type a day in; seven days is the physical ceiling. A longer ESPN matchup (the
+#: two weeks around the All-Star break) raises it to that matchup's own length.
 MAX_GAMES = 7
 
 #: When a player's schedule is unknown (no cache, or an unrecognised team), the page
@@ -60,16 +69,54 @@ _COL = {stat: i for i, stat in enumerate(RAW_STATS)}
 _DERIVED_COUNTING = {"fgmi": ("fga", "fgm")}
 
 
+# -- an ESPN matchup period, in this tool's terms ----------------------------------------
+
+@dataclass(frozen=True)
+class LiveWeek:
+    """One ESPN matchup period: its days, pairings, and what has already been played.
+
+    Built by `api/espn.live_week` from `espn.matchups.WeekData`. Team names are ours;
+    `lines` holds, per team, every counted box score of a finished day, each tagged with
+    the person id it resolved to (or None) so a lineup row can show its own games.
+    """
+
+    number: int
+    days: tuple[date, ...]
+    finished: frozenset[date]
+    inferred: bool
+    pairs: tuple[tuple[str, str], ...]
+    #: team -> [(iso day, person_id or None, name, 12-stat line)]
+    lines: Mapping[str, tuple[tuple[str, int | None, str, tuple[int, ...]], ...]]
+    #: Every period, as (number, start, end, inferred), for the week picker.
+    periods: tuple[tuple[int, date, date, bool], ...]
+    cutoff: date
+
+    def base(self, team: str) -> np.ndarray:
+        """(12,) the team's finished-day totals over RAW_STATS."""
+        out = np.zeros(len(RAW_STATS), dtype=np.int64)
+        for _, _, _, line in self.lines.get(team, ()):
+            out += np.asarray(line, dtype=np.int64)
+        return out
+
+    def opponent(self, team: str) -> str | None:
+        for a, b in self.pairs:
+            if team in (a, b):
+                return b if team == a else a
+        return None
+
+
 # -- setup: who plays, and on which days ------------------------------------------------
 
 def simulator_setup(
-    board, state: DraftState, *, week: date | None = None, today: date | None = None
+    board, state: DraftState, *, week: date | None = None, today: date | None = None,
+    live: LiveWeek | None = None,
 ) -> dict:
-    """Every team's projected lineup, and each player's games in one Monday-Sunday week.
+    """Every team's projected lineup, and each player's games in one week.
 
     The lineup is the same object the League Board scores -- real active players plus
     stand-ins for open slots -- so a team here is the team on the board, with stand-ins
-    flagged rather than hidden.
+    flagged rather than hidden. With `live`, the week is that ESPN matchup period, and
+    its finished days come back as box scores rather than toggles.
     """
     settings = get_settings()
     projection = project_rosters(board, state)
@@ -80,20 +127,33 @@ def simulator_setup(
     except ScheduleUnavailable:
         schedule = None
 
-    weeks = _weeks(schedule)
-    if week is None:
-        week = _default_week(weeks, today or date.today())
+    if live is not None:
+        weeks = [start for _, start, _, _ in live.periods]
+        days = list(live.days)
+        week = days[0]
     else:
-        week = week - timedelta(days=week.weekday())
-    days = [week + timedelta(days=d) for d in range(7)]
+        weeks = _weeks(schedule)
+        if week is None:
+            week = _default_week(weeks, today or date.today())
+        else:
+            week = week - timedelta(days=week.weekday())
+        days = [week + timedelta(days=d) for d in range(7)]
+    finished = [d in live.finished for d in days] if live else [False] * len(days)
+    index_of = {d.isoformat(): i for i, d in enumerate(days)}
 
     teams = []
     for name, team in projection.teams.items():
         standins = set(team.standins)
+        lines = live.lines.get(name, ()) if live else ()
+        lineup_ids = {players[i].person_id for i in team.lineup}
         rows = []
         for index in team.lineup:
             player = players[index]
             scheduled = _scheduled_days(schedule, player.team, days)
+            actual = {
+                index_of[iso]: list(line)
+                for iso, pid, _, line in lines if pid == player.person_id and iso in index_of
+            }
             rows.append({
                 "person_id": player.person_id,
                 "name": player.name,
@@ -104,12 +164,42 @@ def simulator_setup(
                 # toggled and starts from FALLBACK_DAYS.
                 "scheduled": scheduled,
                 "per_game": _per_game(player),
+                # Day index -> his real box score, for finished days he played.
+                "actual": actual,
             })
-        teams.append({"name": name, "is_me": name == settings.my_team, "players": rows})
+        teams.append({
+            "name": name, "is_me": name == settings.my_team, "players": rows,
+            # Finished-day totals, and the counted games of players no longer in this
+            # lineup -- traded, dropped, or IR'd since -- whose stats still count.
+            "actual": {
+                "totals": live.base(name).tolist() if live else [0] * len(RAW_STATS),
+                "others": [
+                    {"day": iso, "name": n, "line": list(line)}
+                    for iso, pid, n, line in lines if pid not in lineup_ids
+                ],
+            },
+        })
+
+    matchup = None
+    if live is not None:
+        matchup = {
+            "period": live.number,
+            "inferred": live.inferred,
+            "pairs": [list(p) for p in live.pairs],
+            "opponent": live.opponent(settings.my_team),
+            "finished_days": sum(finished),
+            "cutoff": live.cutoff.isoformat(),
+        }
 
     return {
         "week": week.isoformat(),
         "days": [d.isoformat() for d in days],
+        "finished": finished,
+        "matchup": matchup,
+        "week_labels": (
+            [f"Matchup {n} · {_span(s, e)}" + (" (inferred)" if inf else "")
+             for n, s, e, inf in live.periods] if live else None
+        ),
         "weeks": [w.isoformat() for w in weeks],
         "schedule_available": schedule is not None,
         "fallback_days": list(FALLBACK_DAYS),
@@ -118,6 +208,10 @@ def simulator_setup(
         "run_sizes": list(RUN_SIZES),
         "stats": list(RAW_STATS),
     }
+
+
+def _span(start: date, end: date) -> str:
+    return f"{start:%b} {start.day} – {end:%b} {end.day}"
 
 
 def _weeks(schedule) -> list[date]:
@@ -182,13 +276,18 @@ def _categories() -> tuple[str, ...]:
 class SimRequest:
     team_a: str
     team_b: str
-    games: Mapping[int, int]          # person_id -> games this week
+    games: Mapping[int, int]          # person_id -> games LEFT to play this week
     runs: int
     seed: int | None = None
 
 
-def simulate_payload(board, state: DraftState, request: SimRequest) -> dict:
-    """Play `runs` weeks of A against B and report what happened."""
+def simulate_payload(board, state: DraftState, request: SimRequest,
+                     live: LiveWeek | None = None) -> dict:
+    """Play `runs` weeks of A against B and report what happened.
+
+    With `live`, each side starts from its finished-day totals and `games` counts only
+    the days left.
+    """
     if request.runs not in RUN_SIZES:
         raise DraftError(f"runs must be one of {', '.join(map(str, RUN_SIZES))}")
     if request.team_a == request.team_b:
@@ -204,33 +303,31 @@ def simulate_payload(board, state: DraftState, request: SimRequest) -> dict:
         side: list(projection.teams[name].lineup)
         for side, name in (("a", request.team_a), ("b", request.team_b))
     }
-    played = {side: _games_for(board, lineup, request.games) for side, lineup in lineups.items()}
+    limit = max(MAX_GAMES, len(live.days)) if live else MAX_GAMES
+    played = {side: _games_for(board, lineup, request.games, limit)
+              for side, lineup in lineups.items()}
+    base = {
+        side: live.base(name) if live else np.zeros(len(RAW_STATS), dtype=np.int64)
+        for side, name in (("a", request.team_a), ("b", request.team_b))
+    }
 
     seed = request.seed if request.seed is not None else secrets.randbits(32)
     rng = np.random.default_rng(seed)
-    fit = load_covariance_fit()
-
-    # One draw for both teams, so a run is one stream from one seed.
-    order = lineups["a"] + lineups["b"]
-    sampled = sample_weeks(
-        raw_rates([players[i] for i in order]),
-        np.concatenate([played["a"], played["b"]]),
-        request.runs, rng, fit=fit,
-    )
+    played_out = _play(board, lineups, played, base, request.runs, rng)
+    sampled, totals_a, totals_b = played_out["sampled"], played_out["a"], played_out["b"]
     split = len(lineups["a"])
-    week = sampled.week                                        # (n, p, 12)
-    totals_a = week[:, :split].sum(axis=1)
-    totals_b = week[:, split:].sum(axis=1)
 
     categories = _categories()
     outcome = _score(totals_a, totals_b, categories)          # (n, C) +1 / 0 / -1
     won_a = (outcome > 0).sum(axis=1)
     won_b = (outcome < 0).sum(axis=1)
 
-    closed = closed_form(board, lineups, played, categories)
+    closed = closed_form(board, lineups, played, categories, base)
     board_week = board_pair(board, projection, request.team_a, request.team_b, categories)
 
     return {
+        # What both sides had already banked when the simulation started.
+        "actual": {"a": base["a"].tolist(), "b": base["b"].tolist()},
         "seed": seed,
         "runs": request.runs,
         "teams": [request.team_a, request.team_b],
@@ -264,7 +361,83 @@ def simulate_payload(board, state: DraftState, request: SimRequest) -> dict:
     }
 
 
-def _games_for(board, lineup: Sequence[int], games: Mapping[int, int]) -> np.ndarray:
+def _play(board, lineups, played, base, runs, rng) -> dict:
+    """One draw for both teams, so a run is one stream from one seed. Totals include the
+    finished-day `base`; the sampled box scores are only the simulated games."""
+    players = board.pool.players
+    order = lineups["a"] + lineups["b"]
+    sampled = sample_weeks(
+        raw_rates([players[i] for i in order]),
+        np.concatenate([played["a"], played["b"]]),
+        runs, rng, fit=load_covariance_fit(),
+    )
+    split = len(lineups["a"])
+    week = sampled.week                                        # (n, p, 12)
+    return {
+        "sampled": sampled,
+        "a": week[:, :split].sum(axis=1) + base["a"],
+        "b": week[:, split:].sum(axis=1) + base["b"],
+    }
+
+
+def default_games(board, lineup: Sequence[int], live: LiveWeek) -> dict[int, int]:
+    """Games left for each lineup player: his scheduled days that have not finished.
+    A player with no known schedule gets FALLBACK_DAYS' share of the days left."""
+    try:
+        schedule = load_schedule()
+    except ScheduleUnavailable:
+        schedule = None
+    left = [d for d in live.days if d not in live.finished]
+    out = {}
+    for index in lineup:
+        player = board.pool.players[index]
+        scheduled = _scheduled_days(schedule, player.team, left)
+        out[player.person_id] = (
+            sum(scheduled) if scheduled is not None
+            else sum(1 for d in left if d.weekday() in FALLBACK_DAYS)
+        )
+    return out
+
+
+def simulate_week_payload(board, state: DraftState, live: LiveWeek, runs: int) -> dict:
+    """Every pairing of one matchup period, from its real score, on default lineups."""
+    if runs not in RUN_SIZES:
+        raise DraftError(f"runs must be one of {', '.join(map(str, RUN_SIZES))}")
+    projection = project_rosters(board, state)
+    categories = _categories()
+    rng = np.random.default_rng(secrets.randbits(32))
+    rows = []
+    for team_a, team_b in live.pairs:
+        if team_a not in projection.teams or team_b not in projection.teams:
+            continue
+        lineups = {"a": list(projection.teams[team_a].lineup),
+                   "b": list(projection.teams[team_b].lineup)}
+        games = {**default_games(board, lineups["a"], live),
+                 **default_games(board, lineups["b"], live)}
+        limit = max(MAX_GAMES, len(live.days))
+        played = {side: _games_for(board, lineup, games, limit)
+                  for side, lineup in lineups.items()}
+        base = {"a": live.base(team_a), "b": live.base(team_b)}
+        out = _play(board, lineups, played, base, runs, rng)
+        outcome = _score(out["a"], out["b"], categories)
+        won_a, won_b = (outcome > 0).sum(axis=1), (outcome < 0).sum(axis=1)
+        so_far = _score(base["a"][None, :], base["b"][None, :], categories)[0]
+        rows.append({
+            "teams": [team_a, team_b],
+            "a": float((won_a > won_b).mean()),
+            "tie": float((won_a == won_b).mean()),
+            "b": float((won_a < won_b).mean()),
+            "closed_form_a": closed_form(board, lineups, played, categories, base)["matchup"],
+            # Category score from finished days alone, e.g. 5-3-1, when any have finished.
+            "so_far": ([int((so_far > 0).sum()), int((so_far < 0).sum()),
+                        int((so_far == 0).sum())] if live.finished else None),
+            "games_left": [int(played["a"].sum()), int(played["b"].sum())],
+        })
+    return {"period": live.number, "runs": runs, "margin": _margin(runs), "matchups": rows}
+
+
+def _games_for(board, lineup: Sequence[int], games: Mapping[int, int],
+               limit: int = MAX_GAMES) -> np.ndarray:
     players = board.pool.players
     out = []
     for index in lineup:
@@ -272,9 +445,9 @@ def _games_for(board, lineup: Sequence[int], games: Mapping[int, int]) -> np.nda
         if player.person_id not in games:
             raise DraftError(f"no game count for {player.name}")
         count = games[player.person_id]
-        if not 0 <= count <= MAX_GAMES:
+        if not 0 <= count <= limit:
             raise DraftError(
-                f"{player.name}: {count} games is not a week (0 to {MAX_GAMES})"
+                f"{player.name}: {count} games is not a week (0 to {limit})"
             )
         out.append(int(count))
     return np.array(out, dtype=int)
@@ -363,11 +536,12 @@ def _sample(players, lineups, played, games, totals_a, totals_b, outcome,
 
 # -- the closed form, for comparison -----------------------------------------------------
 
-def closed_form(board, lineups, played, categories) -> dict:
+def closed_form(board, lineups, played, categories, base=None) -> dict:
     """The board's own maths on THIS week: games fixed, so `G r` and `G S + G^2 Omega`.
 
     No schedule variance and no absence mixture -- the human has said who plays how
-    often -- which is exactly the week the simulation plays.
+    often -- which is exactly the week the simulation plays. Finished days (`base`) are
+    known, so they move the mean and add no variance.
     """
     fit = load_covariance_fit()
     players = board.pool.players
@@ -376,6 +550,8 @@ def closed_form(board, lineups, played, categories) -> dict:
         rates = raw_rates([players[i] for i in lineup])
         g = played[side].astype(float)[:, None, None]
         mean = (g[:, :, 0] * rates).sum(axis=0)
+        if base is not None:
+            mean = mean + np.asarray(base[side], dtype=float)
         cov = (g * per_game_covariance(rates, fit) + g**2 * fit.projection_error).sum(axis=0)
         totals[side] = np.concatenate([mean, cov[_TRIU]])
     return _pair(totals["a"], totals["b"], categories)
