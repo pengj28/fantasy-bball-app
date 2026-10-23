@@ -462,6 +462,29 @@ he is on no ESPN roster. That is consistent with a pending waiver claim. A pendi
 without that team's cookies; if one is recorded here early, the sync will revert it until
 ESPN processes it.
 
+### Reversed (2026-10-23): an accepted trade is not done until ESPN processes it
+
+The fix above counted an accepted trade as done. That is what a roster tool wants, but not
+what ESPN scores: nobody moves until the 24-hour review ends, and until then a player's
+games count for the team he is leaving. With sanjuice ↔ shreyigma mirrored early, the
+Matchup sim counted Giannis Antetokounmpo's Friday game for shreyigma, though he plays for
+sanjuice until the trade processes on Saturday. The operator asked for players to move
+only when the trade goes through.
+
+- **The sync mirrors the rosters ESPN shows** (`with_pending_trades` is gone). A trade
+  recorded here early is reverted until it processes, the opposite of the first fix.
+- **Each sync rebuilds `EspnConfig.moves`** (`sync.dated_moves`): who switches team or
+  IR status, from which day, as before and after sides. Two sources: pending trades, dated
+  by `PendingTrade.effective_day`, and the difference between today's rosters and the
+  transaction period's, for moves made after today's lock that count from tomorrow.
+- **The sim places each move per day** (`simulator.week_lineups`): each remaining day's
+  lineups come from the log with every move on its side for that day.
+- **When ESPN's day flips is a guess.** `transactionScoringPeriod` was today's period at
+  2:25 PM ET on 2026-10-23 and on the morning of 2026-10-22, and tomorrow's at 12:45 AM on
+  2026-10-21, after the night's games. So a trade processing before 7 PM ET is predicted
+  to count that day, later ones the next (`TRANSACTION_CUTOFF_HOUR`). Once ESPN processes
+  it, its own transaction period decides, and the guess no longer matters.
+
 ### The Matchup sim on ESPN's schedule (2026-10-21)
 
 - **Pairings:** `view=mMatchupScore&view=mStatus&view=mSettings` (89 KB) carries

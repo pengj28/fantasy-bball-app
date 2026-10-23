@@ -29,11 +29,14 @@ The pairing is a heuristic and is labelled one: a pair is strictly better when r
 event, money preserved) and harmless when wrong (it is a delete plus a $0 add under
 another name). Nothing downstream values a slot by who used to be in it.
 
-ACCEPTED TRADES COUNT AS DONE. ESPN holds an accepted trade for a review window before it
-moves anyone, so its rosters show the pre-trade teams in the meantime. The sync mirrors
-the rosters ESPN WILL have (`EspnLeague.with_pending_trades`), not the ones it shows,
-because mirroring the old ones reverts a trade both teams agreed to -- which the first
-real sync did. A vetoed trade leaves the pending list and the next sync reverses it.
+ACCEPTED TRADES ARE NOT DONE UNTIL ESPN PROCESSES THEM. ESPN holds an accepted trade for
+a 24-hour review before it moves anyone, and until then the players' games count for the
+teams they are leaving. So the sync mirrors the rosters ESPN shows, and a trade recorded
+here early is reverted until it goes through. (This reverses an earlier choice to count
+an accepted trade as done; that put a player's games on his new team a day early in the
+Matchup sim.) What the sim needs instead is WHEN each player switches, so every sync also
+rebuilds `dated_moves`: each pending trade with its predicted day, and each move ESPN has
+made that counts only from tomorrow. A veto simply drops out of the next rebuild.
 Unaccepted offers are ignored; they never reach ESPN's pending list.
 
 APPLY ONLY WHEN CLEAN. Any unlinked team, any player who might be a mis-spelt projected
@@ -46,13 +49,13 @@ from __future__ import annotations
 import shutil
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Mapping, Sequence
 
 from ..league.events import DELETE, EDIT, RECORD, DraftLogError, Purchase
 from ..league.state import Draft, DraftError, DraftState
 from ..settings import get_settings, update_settings
-from .client import EspnError, EspnLeague, RosterEntry, fetch_league
+from .client import ESPN_TZ, EspnError, EspnLeague, RosterEntry, fetch_league
 from .config import (
     EspnConfig, get_config, get_credentials, record_result, update_config,
 )
@@ -262,13 +265,15 @@ def _now() -> str:
 def run_sync(draft: Draft, pool: Sequence[tuple[int, str]], *,
              apply: bool | None = None,
              fetch: Callable[..., EspnLeague] | None = None,
-             nba: Callable[[str], int | None] | None = None) -> dict:
+             nba: Callable[[str], int | None] | None = None,
+             opener: date | None = None) -> dict:
     """Fetch, diff, and -- when clean and asked to -- apply. Always returns a result dict
     for the screen, and never raises for anything ESPN did: the sync is an accelerator,
     and the rest of the tool must keep working when ESPN is down or a cookie expired.
 
     `apply=None` means "whatever the config's auto_apply says", which is what the
-    background poll sends; the Apply button sends True.
+    background poll sends; the Apply button sends True. `opener` is the season's first
+    game day, ESPN's scoring period 1; by default it comes from the NBA schedule cache.
     """
     config = get_config()
     if not config.configured:
@@ -290,12 +295,17 @@ def run_sync(draft: Draft, pool: Sequence[tuple[int, str]], *,
             return result
         result["league"]["name"] = league.name
         pending_notes = _pending_notes(league, config)
-        league = league.with_pending_trades()
 
         names = dict(pool)
         offpool_names = config.offpool_names
         state = draft.state()
         matcher = PlayerMatcher(pool, config.player_map, nba or nba_lookup())
+        # Written whatever the diff below decides: these are ESPN's facts about when
+        # players switch teams, and they do not depend on our log being in step.
+        moves = dated_moves(league, config, matcher,
+                            opener=opener if opener is not None else _opener())
+        if moves != list(config.moves):
+            update_config(moves=moves)
         settings = get_settings()
         proposal = diff(
             state, league, config, matcher,
@@ -362,14 +372,95 @@ def _pending_notes(league: EspnLeague, config: EspnConfig) -> list[dict]:
             team = config.team_map.get(dest) or (league.team(dest).name
                                                  if league.team(dest) else str(dest))
             gets.setdefault(team, []).append(names.get(player_id, f"player {player_id}"))
-        when = trade.process_date
+        when, effective = trade.process_date, trade.effective_day
         out.append({
             "kind": "pending_trade", "process_date": when,
-            "text": "Counted as done: an accepted trade ESPN has not processed yet"
-                    + (f" (due {when[:16].replace('T', ' ')} UTC)" if when else "")
-                    + " -- " + "; ".join(f"{t} gets {', '.join(p)}" for t, p in gets.items()),
+            "effective": effective.isoformat() if effective else None,
+            "text": "Not moved yet: an accepted trade ESPN is holding for review"
+                    + (f" until {_eastern(when)}" if when else "")
+                    + " -- " + "; ".join(f"{t} gets {', '.join(p)}" for t, p in gets.items())
+                    + (f". The Matchup sim switches them over from {effective:%a %b} "
+                       f"{effective.day}." if effective else "."),
         })
     return out
+
+
+def _eastern(instant: str) -> str:
+    """'Sat Oct 24, 1:49 PM ET' -- ESPN's clock, which is the one the league reads."""
+    local = datetime.fromisoformat(instant).astimezone(ESPN_TZ)
+    return f"{local:%a %b} {local.day}, {local.hour % 12 or 12}:{local:%M %p} ET"
+
+
+def dated_moves(league: EspnLeague, config: EspnConfig, matcher: PlayerMatcher, *,
+                opener: date | None) -> list[dict]:
+    """Every player whose team or IR status is known to change on a given day.
+
+    Two kinds, both stated as BEFORE and AFTER rather than as a change to our log, so the
+    Matchup sim can place the player on any day without caring which side the log is on:
+
+      * "trade" -- an accepted trade ESPN is holding. Before is where ESPN has him now,
+        after is the receiving team (None for a drop the trade requires), from the day
+        `PendingTrade.effective_day` predicts.
+      * "processed" -- a move ESPN has made whose scoring day is tomorrow, read off the
+        difference between today's rosters and the transaction period's (`fetch_league`).
+        The log already mirrors the after side; tonight's games are the before side's.
+        Needs `opener` to date the period, and is skipped without it.
+
+    A player who cannot be resolved without a human, or a team that is not linked, is
+    left out: the sync itself blocks on both, and a guess here would put a stranger's
+    games on a roster.
+    """
+    rosters = league.teams + (league.today or ())
+    names = {e.player_id: e.name for t in rosters for e in t.roster}
+    now = {e.player_id: (t.team_id, e.on_ir) for t in league.teams for e in t.roster}
+    out: list[dict] = []
+
+    def spot(where: tuple[int | None, bool]) -> dict | None:
+        team_id, ir = where
+        if team_id is None:
+            return {"team": None, "ir": False}
+        team = config.team_map.get(team_id)
+        return None if team is None else {"team": team, "ir": bool(ir)}
+
+    def add(espn_id: int, kind: str, effective: date, before, after,
+            process_date: str | None = None) -> None:
+        name = names.get(espn_id, f"ESPN player {espn_id}")
+        match = matcher.match(espn_id, name)
+        sides = spot(before), spot(after)
+        if match.kind == AMBIGUOUS or None in sides:
+            return
+        out.append({
+            "person_id": match.person_id, "name": name, "kind": kind,
+            "effective": effective.isoformat(), "process_date": process_date,
+            "before": sides[0], "after": sides[1],
+        })
+
+    if league.today is not None and league.transaction_period and opener is not None:
+        effective = opener + timedelta(days=league.transaction_period - 1)
+        today = {e.player_id: (t.team_id, e.on_ir) for t in league.today for e in t.roster}
+        for espn_id in sorted(set(today) | set(now)):
+            before, after = today.get(espn_id, (None, False)), now.get(espn_id, (None, False))
+            if before != after:
+                add(espn_id, "processed", effective, before, after)
+
+    for trade in league.pending:
+        effective = trade.effective_day
+        if effective is None:
+            continue
+        for espn_id, source, dest in trade.moves:
+            where = now.get(espn_id)
+            if where is None or where[0] != source:
+                continue          # ESPN processed it between our two reads
+            add(espn_id, "trade", effective, where, (dest, False), trade.process_date)
+    return out
+
+
+def _opener() -> date | None:
+    from ..sim.schedule import ScheduleUnavailable, load_schedule
+    try:
+        return load_schedule().dates[0]
+    except ScheduleUnavailable:
+        return None
 
 
 def _backup_once(draft: Draft) -> None:

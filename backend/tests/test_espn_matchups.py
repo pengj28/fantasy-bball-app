@@ -8,6 +8,9 @@ The two things that would lie without looking wrong:
   2. A finished day must be counted exactly once, as fact. Counted twice (as banked and
      as simulated) a team is credited with a phantom game;
      `test_a_finished_day_is_banked_and_never_simulated`.
+  3. A traded player's game counts for ONE team, the one he is on that day. An accepted
+     trade moves nobody until ESPN processes it, so his games before the switch are his
+     old team's; `test_a_traded_player_counts_for_each_team_on_its_own_days`.
 """
 from __future__ import annotations
 
@@ -17,8 +20,11 @@ import numpy as np
 import pytest
 
 from backend.fbb.api import snapshot as snapshot_module
+from dataclasses import replace
+
 from backend.fbb.api.simulator import (
-    LiveWeek, SimRequest, default_games, simulate_payload, simulator_setup,
+    LiveWeek, Move, SimRequest, default_games, simulate_payload, simulate_week_payload,
+    simulator_setup, week_lineups,
 )
 from backend.fbb.espn import matchups
 from backend.fbb.espn.matchups import calendar, cutoff, load_week, parse_day
@@ -211,8 +217,7 @@ def test_a_finished_day_is_banked_and_never_simulated(league):
     assert setup["finished"] == [True, True, True, False, False, False, False]
     assert setup["matchup"]["pairs"] == [[a, b]]
     # Games left are scheduled days among the last four only.
-    lineup = [board.pool.players.index(p) for p in board.pool.players
-              if p.person_id in {r["person_id"] for r in setup["teams"][0]["players"]}]
+    lineup = week_lineups(board, state, live.days, live)[a]
     assert all(0 <= g <= 4 for g in default_games(board, lineup, live).values())
 
 
@@ -230,3 +235,66 @@ def test_a_big_enough_lead_already_banked_wins_the_points(league):
     # The banked points are in the totals, not in any simulated box score.
     sampled = sum(r["week"][RAW_STATS.index("pts")] for r in out["samples"][0]["a"]["players"])
     assert out["samples"][0]["a"]["totals"][RAW_STATS.index("pts")] == sampled + 5000
+
+
+# -- a trade landing mid-week ------------------------------------------------------------
+
+def _swap(state, live, effective: date):
+    """A's first player and B's first player traded, switching on `effective`."""
+    a, b = get_settings().team_names[:2]
+    x = state.team(a).purchases[0].person_id
+    y = state.team(b).purchases[0].person_id
+    moves = (
+        Move(x, "X", "trade", effective, before=(a, False), after=(b, False)),
+        Move(y, "Y", "trade", effective, before=(b, False), after=(a, False)),
+    )
+    return replace(live, moves=moves), x, y
+
+
+def test_a_traded_player_counts_for_each_team_on_its_own_days(league):
+    board, state = league
+    a, b = get_settings().team_names[:2]
+    live, x, y = _swap(state, _live(state, banked_pts=0), date(2026, 10, 31))
+    setup = simulator_setup(board, state, live=live)
+    rows = {t["name"]: {p["person_id"]: p for p in t["players"]} for t in setup["teams"]}
+
+    # Thursday and Friday left before the switch, Saturday and Sunday after it. Finished
+    # days read True: their real box scores, not this, say who counted.
+    assert rows[a][x]["on_team"] == [True] * 5 + [False] * 2
+    assert rows[b][x]["on_team"] == [True] * 3 + [False] * 2 + [True] * 2
+    assert rows[a][y]["on_team"] == rows[b][x]["on_team"]
+    assert any("X counts for" in n for n in next(
+        t for t in setup["teams"] if t["name"] == a)["moves"])
+
+    week = week_lineups(board, state, live.days, live)
+    games_a = default_games(board, week[a], live)
+    games_b = default_games(board, week[b], live)
+    assert games_a[x] <= 2 and games_b[x] <= 2       # two days on each side, at most
+    assert games_a[x] + games_b[x] <= 4
+
+
+def test_one_player_on_both_lineups_takes_each_sides_own_game_count(league):
+    board, state = league
+    a, b = get_settings().team_names[:2]
+    live, x, _ = _swap(state, _live(state, banked_pts=0), date(2026, 10, 31))
+    setup = simulator_setup(board, state, live=live)
+    by_name = {t["name"]: t for t in setup["teams"]}
+    games_a = {p["person_id"]: 0 for p in by_name[a]["players"]}
+    games_b = {p["person_id"]: 0 for p in by_name[b]["players"]}
+    games_a[x], games_b[x] = 2, 0
+    out = simulate_payload(board, state, SimRequest(a, b, games_a, runs=10, seed=1,
+                                                    games_b=games_b), live)
+    played = {side: {r["person_id"]: len(r["games"]) for r in out["samples"][0][side]["players"]}
+              for side in ("a", "b")}
+    assert played["a"][x] == 2 and played["b"][x] == 0
+    assert simulate_week_payload(board, state, live, runs=10)["matchups"]
+
+
+def test_a_trade_landing_before_the_days_left_is_simply_the_new_roster(league):
+    board, state = league
+    a, b = get_settings().team_names[:2]
+    live, x, y = _swap(state, _live(state, banked_pts=0), date(2026, 10, 27))
+    setup = simulator_setup(board, state, live=live)
+    rows = {t["name"]: {p["person_id"]: p for p in t["players"]} for t in setup["teams"]}
+    assert x not in rows[a] and rows[b][x]["on_team"] is None
+    assert y not in rows[b] and rows[a][y]["on_team"] is None

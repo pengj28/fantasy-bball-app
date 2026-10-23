@@ -28,17 +28,25 @@ team's finished box scores are summed into a constant `base` that is added to ev
 simulated total, and to the closed form's mean, so a week three days old is played
 from its real score with only the days left drawn at random. Without a link, nothing here
 changes: Monday-Sunday weeks, every day simulated.
+
+A PLAYER'S GAMES COUNT FOR THE TEAM HE IS ON THAT DAY. An accepted trade does not move
+anyone until ESPN processes it a day later, and a move made after today's lock counts
+from tomorrow. `LiveWeek.moves` dates each such switch, and `week_lineups` builds each
+remaining day's rosters from them, so a traded player sits on his old team's lineup up to
+the switch and on his new team's from it -- one row on each, each row playable only on
+its own days.
 """
 from __future__ import annotations
 
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Mapping, Sequence
 
 import numpy as np
 
-from ..league.state import DraftError, DraftState
+from ..league.events import Purchase
+from ..league.state import DraftError, DraftState, derive
 from ..model.imputation import project_rosters
 from ..model.marginal import live_contributions
 from ..model.variance import (
@@ -72,6 +80,19 @@ _DERIVED_COUNTING = {"fgmi": ("fga", "fgm")}
 # -- an ESPN matchup period, in this tool's terms ----------------------------------------
 
 @dataclass(frozen=True)
+class Move:
+    """One player switching team (or IR status) from `effective` on. A team of None is
+    "on no roster". Built from `EspnConfig.moves`; see `espn.sync.dated_moves`."""
+
+    person_id: int
+    name: str
+    kind: str                          # "trade" (pending) or "processed"
+    effective: date
+    before: tuple[str | None, bool]    # (team, on IR) on days before `effective`
+    after: tuple[str | None, bool]     # ... and from it on
+
+
+@dataclass(frozen=True)
 class LiveWeek:
     """One ESPN matchup period: its days, pairings, and what has already been played.
 
@@ -90,6 +111,7 @@ class LiveWeek:
     #: Every period, as (number, start, end, inferred), for the week picker.
     periods: tuple[tuple[int, date, date, bool], ...]
     cutoff: date
+    moves: tuple[Move, ...] = ()
 
     def base(self, team: str) -> np.ndarray:
         """(12,) the team's finished-day totals over RAW_STATS."""
@@ -140,14 +162,14 @@ def simulator_setup(
         days = [week + timedelta(days=d) for d in range(7)]
     finished = [d in live.finished for d in days] if live else [False] * len(days)
     index_of = {d.isoformat(): i for i, d in enumerate(days)}
+    lineups = week_lineups(board, state, days, live, projection=projection)
 
     teams = []
-    for name, team in projection.teams.items():
-        standins = set(team.standins)
+    for name in projection.teams:
         lines = live.lines.get(name, ()) if live else ()
-        lineup_ids = {players[i].person_id for i in team.lineup}
+        lineup_ids = {players[i].person_id for i, _, _ in lineups[name]}
         rows = []
-        for index in team.lineup:
+        for index, on_team, imputed in lineups[name]:
             player = players[index]
             scheduled = _scheduled_days(schedule, player.team, days)
             actual = {
@@ -159,7 +181,10 @@ def simulator_setup(
                 "name": player.name,
                 "nba_team": player.team,
                 "positions": list(player.positions),
-                "imputed": index in standins,
+                "imputed": imputed,
+                # Null when he is on this lineup every day left. Otherwise False on the
+                # days he is not -- before a trade lands, or after he leaves.
+                "on_team": None if all(on_team) else on_team,
                 # Null when the schedule cannot say: the page then lets every day be
                 # toggled and starts from FALLBACK_DAYS.
                 "scheduled": scheduled,
@@ -178,6 +203,7 @@ def simulator_setup(
                     for iso, pid, n, line in lines if pid not in lineup_ids
                 ],
             },
+            "moves": _move_notes(live, name, days, finished),
         })
 
     matchup = None
@@ -208,6 +234,118 @@ def simulator_setup(
         "run_sizes": list(RUN_SIZES),
         "stats": list(RAW_STATS),
     }
+
+
+def week_lineups(board, state: DraftState, days: Sequence[date], live: LiveWeek | None,
+                 *, projection=None) -> dict[str, list[tuple[int, list[bool], bool]]]:
+    """team -> [(pool index, on this lineup on each of `days`, is a stand-in)].
+
+    Each day left to play gets the rosters in effect THAT day: the log, with every dated
+    move placed on its before or after side. Days that share a placement share one
+    `project_rosters`, so a week with no move is exactly one, the same lineup as before.
+    Finished days are not placed -- their real box scores already say who counted -- and
+    read as on-team for whoever is in the lineup at all.
+    """
+    moves = live.moves if live else ()
+    finished = live.finished if live else frozenset()
+    left = [d for d in days if d not in finished]
+    projections: dict[tuple, object] = {}
+    per_day = {}
+    for d in left:
+        key = tuple(d >= m.effective for m in moves)
+        if key not in projections:
+            placed = _placed(state, moves, d)
+            projections[key] = (
+                projection if projection is not None and placed.purchases == state.purchases
+                else project_rosters(board, placed)
+            )
+        per_day[d] = projections[key]
+    if not per_day:                      # a finished week: its last lineup, for display
+        per_day = {None: projection or project_rosters(board, state)}
+
+    out: dict[str, list[tuple[int, list[bool], bool]]] = {}
+    for name in state.teams:
+        order: list[int] = []
+        on: dict[int, set] = {}
+        standin: set[int] = set()
+        for d, proj in per_day.items():
+            team = proj.teams[name]
+            for index in team.lineup:
+                if index not in on:
+                    order.append(index)
+                    on[index] = set()
+                on[index].add(d)
+            standin.update(team.standins)
+        out[name] = [
+            (i, [d in on[i] if d in per_day else True for d in days], i in standin)
+            for i in order
+        ]
+    return out
+
+
+def _placed(state: DraftState, moves: Sequence[Move], day: date) -> DraftState:
+    """`state` with every move put on the side it is on for `day`.
+
+    Simple placement, not `Draft.trade`'s slot swap: a moved player keeps his own
+    purchase and its price. Only the sim's open-slot stand-ins read prices, and only as a
+    budget; nobody's games depend on it. Someone placed who is not in the log at all (a
+    free agent signed tonight) comes in at $0.
+    """
+    if not moves:
+        return state
+    where = {}
+    for move in sorted(moves, key=lambda m: m.effective):
+        # A player with two moves this week: the latest one in effect, else the first's
+        # before side.
+        if day >= move.effective:
+            where[move.person_id] = move.after
+        else:
+            where.setdefault(move.person_id, move.before)
+    purchases = []
+    for p in state.purchases:
+        if p.person_id not in where:
+            purchases.append(p)
+            continue
+        team, ir = where.pop(p.person_id)
+        if team is not None and team in state.teams:
+            purchases.append(replace(p, team=team, ir=ir))
+    next_id = -1
+    for person_id, (team, ir) in where.items():
+        if team is not None and team in state.teams:
+            purchases.append(Purchase(event_id=next_id, person_id=person_id, team=team,
+                                      price=0, ir=ir))
+            next_id -= 1
+    return derive(tuple(purchases), state.version)
+
+
+def _move_notes(live: LiveWeek | None, team: str, days: Sequence[date],
+                finished: Sequence[bool]) -> list[str]:
+    """One sentence per move touching `team` on a day still to play."""
+    if live is None:
+        return []
+    left = [d for d, done in zip(days, finished) if not done]
+    out = []
+    for m in live.moves:
+        if team not in (m.before[0], m.after[0]) or not left:
+            continue
+        if not left[0] < m.effective <= left[-1]:
+            continue
+        first, last = m.effective, m.effective - timedelta(days=1)
+        why = "trade pending ESPN's review" if m.kind == "trade" else "made after today's lock"
+        if m.before[0] == m.after[0]:
+            what = f"goes {'to' if m.after[1] else 'off'} IR from {_day(first)}"
+        elif m.after[0] == team:
+            what = f"counts for {team} from {_day(first)}" + (
+                f", for {m.before[0]} before that" if m.before[0] else "")
+        else:
+            what = f"counts for {team} through {_day(last)}" + (
+                f", then for {m.after[0]}" if m.after[0] else ", then is dropped")
+        out.append(f"{m.name} {what} ({why}).")
+    return out
+
+
+def _day(d: date) -> str:
+    return f"{d:%a %b} {d.day}"
 
 
 def _span(start: date, end: date) -> str:
@@ -279,6 +417,10 @@ class SimRequest:
     games: Mapping[int, int]          # person_id -> games LEFT to play this week
     runs: int
     seed: int | None = None
+    #: Team B's counts, when they are sent apart from A's. Only needed when one player
+    #: is on BOTH lineups, for a trade between these two teams landing mid-week; by
+    #: default `games` covers both sides.
+    games_b: Mapping[int, int] | None = None
 
 
 def simulate_payload(board, state: DraftState, request: SimRequest,
@@ -299,12 +441,17 @@ def simulate_payload(board, state: DraftState, request: SimRequest,
             raise DraftError(f"unknown team {name!r}")
 
     players = board.pool.players
+    # Without a link there are no dated moves, and the page has counted every game.
+    week = week_lineups(board, state, live.days, live, projection=projection) if live else None
     lineups = {
-        side: list(projection.teams[name].lineup)
+        side: ([i for i, _, _ in week[name]] if week
+               else list(projection.teams[name].lineup))
         for side, name in (("a", request.team_a), ("b", request.team_b))
     }
     limit = max(MAX_GAMES, len(live.days)) if live else MAX_GAMES
-    played = {side: _games_for(board, lineup, request.games, limit)
+    games = {"a": request.games,
+             "b": request.games_b if request.games_b is not None else request.games}
+    played = {side: _games_for(board, lineup, games[side], limit)
               for side, lineup in lineups.items()}
     base = {
         side: live.base(name) if live else np.zeros(len(RAW_STATS), dtype=np.int64)
@@ -380,17 +527,19 @@ def _play(board, lineups, played, base, runs, rng) -> dict:
     }
 
 
-def default_games(board, lineup: Sequence[int], live: LiveWeek) -> dict[int, int]:
-    """Games left for each lineup player: his scheduled days that have not finished.
-    A player with no known schedule gets FALLBACK_DAYS' share of the days left."""
+def default_games(board, lineup: Sequence[tuple[int, list[bool], bool]],
+                  live: LiveWeek) -> dict[int, int]:
+    """Games left for each lineup player: his scheduled days that have not finished, on
+    which he is on this lineup. A player with no known schedule gets FALLBACK_DAYS' share
+    of those days. `lineup` is one team's `week_lineups` entry."""
     try:
         schedule = load_schedule()
     except ScheduleUnavailable:
         schedule = None
-    left = [d for d in live.days if d not in live.finished]
     out = {}
-    for index in lineup:
+    for index, on_team, _ in lineup:
         player = board.pool.players[index]
+        left = [d for d, on in zip(live.days, on_team) if on and d not in live.finished]
         scheduled = _scheduled_days(schedule, player.team, left)
         out[player.person_id] = (
             sum(scheduled) if scheduled is not None
@@ -404,19 +553,19 @@ def simulate_week_payload(board, state: DraftState, live: LiveWeek, runs: int) -
     if runs not in RUN_SIZES:
         raise DraftError(f"runs must be one of {', '.join(map(str, RUN_SIZES))}")
     projection = project_rosters(board, state)
+    week = week_lineups(board, state, live.days, live, projection=projection)
     categories = _categories()
     rng = np.random.default_rng(secrets.randbits(32))
     rows = []
     for team_a, team_b in live.pairs:
         if team_a not in projection.teams or team_b not in projection.teams:
             continue
-        lineups = {"a": list(projection.teams[team_a].lineup),
-                   "b": list(projection.teams[team_b].lineup)}
-        games = {**default_games(board, lineups["a"], live),
-                 **default_games(board, lineups["b"], live)}
+        sides = {"a": week[team_a], "b": week[team_b]}
+        lineups = {side: [i for i, _, _ in entries] for side, entries in sides.items()}
         limit = max(MAX_GAMES, len(live.days))
-        played = {side: _games_for(board, lineup, games, limit)
-                  for side, lineup in lineups.items()}
+        played = {side: _games_for(board, lineups[side],
+                                   default_games(board, sides[side], live), limit)
+                  for side in sides}
         base = {"a": live.base(team_a), "b": live.base(team_b)}
         out = _play(board, lineups, played, base, runs, rng)
         outcome = _score(out["a"], out["b"], categories)

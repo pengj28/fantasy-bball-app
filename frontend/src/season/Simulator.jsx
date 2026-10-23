@@ -19,6 +19,11 @@ import { heat, pct } from './format'
 // -- everything before today once it is past 8 AM -- show each player's real box score
 // instead of a toggle. The simulation starts from those real totals and plays only the
 // days left. "Simulate every matchup" runs the whole week's slate on default lineups.
+//
+// A PLAYER'S GAME COUNTS FOR THE TEAM HE IS ON THAT DAY. An accepted trade moves nobody
+// until ESPN processes it, so a player traded mid-week has a row on both teams, each
+// playable only on its own days (`on_team`); the other days show ⇄. Toggles are keyed by
+// team AND player for that reason, and each side's games are sent apart.
 
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
@@ -35,7 +40,7 @@ export default function Simulator({ version, me }) {
   const [error, setError] = useState('')
   const [teamA, setTeamA] = useState(me)
   const [teamB, setTeamB] = useState(null)
-  const [days, setDays] = useState({})            // person_id -> [7 booleans]
+  const [days, setDays] = useState({})            // dayKey(team, person_id) -> [booleans]
   const [result, setResult] = useState(null)
   const [stale, setStale] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -86,11 +91,11 @@ export default function Simulator({ version, me }) {
     }
   }
 
-  function toggle(personId, day) {
+  function toggle(key, day) {
     setDays((current) => {
-      const next = [...current[personId]]
+      const next = [...current[key]]
       next[day] = !next[day]
-      return { ...current, [personId]: next }
+      return { ...current, [key]: next }
     })
     setStale(true)
   }
@@ -104,12 +109,11 @@ export default function Simulator({ version, me }) {
   async function run(runs) {
     setBusy(true)
     try {
-      const games = {}
-      for (const team of [sideA, sideB]) {
-        for (const p of team.players) games[p.person_id] = countOn(days[p.person_id])
-      }
+      const [games, gamesB] = [sideA, sideB].map((team) => Object.fromEntries(
+        team.players.map((p) => [p.person_id, countOn(days[dayKey(team.name, p.person_id)])]),
+      ))
       setResult(await api.simulate({
-        team_a: teamA, team_b: teamB, games, runs, week: setup.week,
+        team_a: teamA, team_b: teamB, games, games_b: gamesB, runs, week: setup.week,
       }))
       setStale(false)
       setError('')
@@ -249,7 +253,8 @@ function TeamSelect({ teams, value, onChange }) {
 }
 
 function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
-  const total = team.players.reduce((sum, p) => sum + countOn(days[p.person_id]), 0)
+  const total = team.players.reduce(
+    (sum, p) => sum + countOn(days[dayKey(team.name, p.person_id)]), 0)
   return (
     <div className="sim-lineup">
       <div className="sim-lineup-head">
@@ -272,7 +277,8 @@ function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
         </thead>
         <tbody>
           {team.players.map((p) => {
-            const on = days[p.person_id] || []
+            const key = dayKey(team.name, p.person_id)
+            const on = days[key] || []
             return (
               <tr key={p.person_id}>
                 <td className="name">
@@ -300,13 +306,20 @@ function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
                       </td>
                     )
                   }
+                  if (p.on_team && !p.on_team[i]) {
+                    return (
+                      <td key={d} className="day">
+                        <span className="no-game" title={`${dayLabel(d)}: not on this roster — see the note below`}>⇄</span>
+                      </td>
+                    )
+                  }
                   const playable = p.scheduled == null || p.scheduled[i]
                   return (
                     <td key={d} className="day">
                       {playable ? (
                         <button
                           className={`game-toggle ${on[i] ? 'on' : ''}`}
-                          onClick={() => onToggle(p.person_id, i)}
+                          onClick={() => onToggle(key, i)}
                           title={on[i] ? 'Plays — click to sit him' : 'Sits — click to play him'}
                         >
                           {dayLetter(d)}
@@ -324,6 +337,9 @@ function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
           })}
         </tbody>
       </table>
+      {team.moves?.length > 0 && (
+        <p className="note">{team.moves.join(' ')}</p>
+      )}
       {team.actual?.others?.length > 0 && (
         <p className="note">
           Also counted, no longer in this lineup:{' '}
@@ -608,7 +624,7 @@ function BoxScores({ name, side, team, days, setupDays, stale, categories }) {
             const label = player?.name ?? row.person_id
             // The k-th game was played on the k-th day switched on -- unless the lineup
             // has been edited since this run, in which case the days are not known.
-            const onDays = stale ? [] : setupDays.filter((_, i) => days[row.person_id]?.[i])
+            const onDays = stale ? [] : setupDays.filter((_, i) => days[dayKey(name, row.person_id)]?.[i])
             const expanded = open[row.person_id]
             const lines = [
               <tr
@@ -662,14 +678,21 @@ function StatCells({ line, showPf }) {
 
 // -- helpers -------------------------------------------------------------------
 
+// One player's toggles on one team. Per team, because a player traded mid-week is on
+// both lineups, each for its own days.
+function dayKey(team, personId) {
+  return `${team}|${personId}`
+}
+
 // Days switched ON to simulate. A finished day is never on: it has been played, and its
-// box score is already in the starting total.
+// box score is already in the starting total. Nor is a day he is on another roster.
 function initialDays(setup) {
   const out = {}
   const done = setup.finished || []
   for (const team of setup.teams) {
     for (const p of team.players) {
-      out[p.person_id] = setup.days.map((d, i) => !done[i] && (p.scheduled
+      out[dayKey(team.name, p.person_id)] = setup.days.map((d, i) => !done[i]
+        && (!p.on_team || p.on_team[i]) && (p.scheduled
         ? p.scheduled[i]
         : setup.fallback_days.includes((new Date(`${d}T00:00:00`).getDay() + 6) % 7)))
     }

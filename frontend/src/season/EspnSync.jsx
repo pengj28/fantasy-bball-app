@@ -365,8 +365,9 @@ export default function EspnSync({
 
       {pendingTrades.map((n) => (
         <div key={n.text} className="espn-note" title={'Both teams accepted this trade; ESPN '
-          + 'holds it for review before moving anyone. It is mirrored here as done, and a '
-          + 'veto undoes it on the next sync.'}>
+          + 'holds it for review before moving anyone, and until then the players count for '
+          + 'their old teams. The rosters here follow ESPN, so they move once it processes; '
+          + 'a veto just makes this line disappear.'}>
           {n.text}
         </div>
       ))}

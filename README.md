@@ -593,6 +593,10 @@ means before today once it is past **8 AM** local time. Each finished day is fet
 ESPN once and cached in `backend/data/espn_matchups.json` (gitignored), so the page makes
 at most one new ESPN request per morning. Stats count for whoever was in a team's active
 lineup that day, including players since traded or dropped, which is how ESPN scores it.
+**Days left count for the roster in effect that day, too.** A player in an accepted trade
+ESPN has not processed, or in a move made after today's lock, has a row on both teams,
+each playable only on its own days (⇄ marks the others), and a note under the lineup
+says when he switches.
 
 ESPN does not publish which days a matchup covers. The calendar is Monday–Sunday weeks,
 with the first running from opening night to its Sunday. In 2026-27 that leaves one week
@@ -650,12 +654,14 @@ league. The problems that block a sync:
 - **Auction mode.** The sync exists only in the season helper, which is always
   post-draft, so the auction itself can never depend on ESPN.
 
-**An accepted trade counts as done before ESPN processes it.** ESPN holds an accepted trade
-for a review window and its rosters show the old teams until then. The sync reads ESPN's
-pending list and mirrors the rosters as they will be, so recording the trade here the
-moment it is accepted is not undone. A veto reverses it on the next sync. Unaccepted offers
-are ignored. A pending **waiver claim** is private to its team, so one recorded here early
-is undone until ESPN processes it.
+**An accepted trade moves nobody until ESPN processes it.** ESPN holds an accepted trade
+for a 24-hour review, and until then the players' games count for their old teams. So the
+rosters here follow ESPN, and a trade recorded early is reverted until it goes through.
+The panel lists each held trade with when it processes, and the Matchup sim switches its
+players over from that day (the same day if it processes before 7 PM ET, else the next; a
+guess about ESPN's lock, see `client.TRANSACTION_CUTOFF_HOUR`). A veto just drops the
+line. Unaccepted offers are ignored. A pending **waiver claim** is private to its team, so
+one recorded here early is also undone until ESPN processes it.
 
 **A rostered player with no projection** (a midseason signing Hashtag does not cover) is
 added under his NBA id and tagged **no projection** on the Rosters tab. His slot is

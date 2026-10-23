@@ -385,56 +385,122 @@ def test_an_off_pool_signing_is_reported_and_named():
 
 
 # -- accepted trades ESPN has not processed yet -----------------------------------
+# ESPN holds an accepted trade for a 24-hour review, and nobody moves until it processes:
+# until then the players' games count for the teams they are leaving. So the log mirrors
+# the rosters ESPN shows, and the trade is kept aside as dated moves for the Matchup sim.
 
-def test_an_accepted_trade_recorded_here_is_not_undone_while_espn_holds_it():
-    """THE BUG THE FIRST REAL SYNC HIT. Both teams accepted; ESPN still shows the old
-    rosters during its review window; the operator had already recorded the trade. The
-    sync must mirror the rosters ESPN is about to have, not revert the trade."""
+HELD = pending_trade((101, 1, 2), (104, 2, 1))
+
+
+def test_an_accepted_trade_moves_nobody_until_espn_processes_it():
     seed(BASE)
-    draft().trade("A", "B", [101], [104])                # recorded here already
-    held = raw_league(espn_base(), pending=[pending_trade((101, 1, 2), (104, 2, 1))])
     before = len(get_draft_log().events)
 
-    result = sync(FakeEspn(held))
+    result = sync(FakeEspn(raw_league(espn_base(), pending=[HELD])))
     assert result["status"] == "clean", result
     assert len(get_draft_log().events) == before
-    assert [n["kind"] for n in result["notes"]] == ["pending_trade"]
-    assert "A gets Herbert Jones" in result["notes"][0]["text"]
-
-
-def test_an_accepted_trade_not_yet_recorded_comes_in_ahead_of_espn():
-    seed(BASE)
-    result = sync(FakeEspn(raw_league(
-        espn_base(), pending=[pending_trade((101, 1, 2), (104, 2, 1))],
-    )))
-    assert result["status"] == "applied"
-    assert 104 in roster("A") and 101 in roster("B")
-
-
-def test_a_vetoed_trade_is_reversed_on_the_next_sync():
-    seed(BASE)
-    fake = FakeEspn(raw_league(espn_base(), pending=[pending_trade((101, 1, 2), (104, 2, 1))]))
-    sync(fake)
-    fake.raw = raw_league(espn_base())                   # vetoed: gone from the list
-    assert sync(fake)["status"] == "applied"
     assert 101 in roster("A") and 104 in roster("B")
+    [note] = result["notes"]
+    assert note["kind"] == "pending_trade" and note["text"].startswith("Not moved yet")
+    assert "A gets Herbert Jones" in note["text"]
+
+
+def test_the_held_trade_is_kept_as_dated_moves_for_the_matchup_sim():
+    seed(BASE)
+    sync(FakeEspn(raw_league(espn_base(), pending=[HELD])))
+    moves = {m["person_id"]: m for m in get_config().moves}
+    assert set(moves) == {101, 104}
+    jokic = moves[101]
+    assert jokic["kind"] == "trade"
+    assert jokic["before"] == {"team": "A", "ir": False}
+    assert jokic["after"] == {"team": "B", "ir": False}
+    # processDate 2026-10-21 16:14 UTC is 12:14 PM Eastern: before the lock, same day.
+    assert jokic["effective"] == "2026-10-21"
+
+
+def test_a_trade_recorded_here_early_is_reverted_until_it_goes_through():
+    """The opposite of the first live sync's fix, on purpose: a trade recorded the moment
+    it is accepted would put a player's games on his new team a day early."""
+    seed(BASE)
+    draft().trade("A", "B", [101], [104])
+    result = sync(FakeEspn(raw_league(espn_base(), pending=[HELD])))
+    assert result["status"] == "applied"
+    assert 101 in roster("A") and 104 in roster("B")
+
+
+def test_a_processed_trade_comes_in_and_leaves_the_dated_moves():
+    seed(BASE)
+    fake = FakeEspn(raw_league(espn_base(), pending=[HELD]))
+    sync(fake)
+    done = espn_base()
+    done[1][0], done[2][0] = entry(104), entry(101)
+    fake.raw = raw_league(done)
+    assert sync(fake)["status"] == "applied"
+    assert 104 in roster("A") and 101 in roster("B")
+    assert get_config().moves == ()
+
+
+def test_a_vetoed_trade_simply_drops_out():
+    seed(BASE)
+    fake = FakeEspn(raw_league(espn_base(), pending=[HELD]))
+    sync(fake)
+    fake.raw = raw_league(espn_base())
+    assert sync(fake)["status"] == "clean"
+    assert get_config().moves == ()
 
 
 def test_an_unaccepted_offer_moves_nobody():
     seed(BASE)
     offer = pending_trade((101, 1, 2), (104, 2, 1), kind="TRADE_PROPOSAL")
     assert sync(FakeEspn(raw_league(espn_base(), pending=[offer])))["status"] == "clean"
+    assert get_config().moves == ()
 
 
-def test_a_trade_that_needs_a_drop_drops_him_too():
+def test_a_trade_that_needs_a_drop_dates_the_drop_too():
     """Two for one into a full roster: ESPN puts the receiver's drop in the trade."""
     seed(BASE)
     trade = pending_trade((101, 1, 2), (102, 1, 2), (104, 2, 1), (106, 2, None))
-    result = sync(FakeEspn(raw_league(espn_base(), pending=[trade])))
-    assert result["status"] == "applied", result
-    assert set(roster("B")) == {101, 102, 105}
-    assert set(roster("A")) == {103, 104}
-    assert 106 not in draft().state().drafted_ids
+    assert sync(FakeEspn(raw_league(espn_base(), pending=[trade])))["status"] == "clean"
+    moves = {m["person_id"]: m for m in get_config().moves}
+    assert moves[106]["before"] == {"team": "B", "ir": False}
+    assert moves[106]["after"] == {"team": None, "ir": False}
+    assert moves[102]["after"]["team"] == "B"
+
+
+@pytest.mark.parametrize("utc, day", [
+    ("2026-10-21T04:32:00+00:00", "2026-10-21"),   # 12:32 AM ET, the live league's trade
+    ("2026-10-24T17:49:48+00:00", "2026-10-24"),   # 1:49 PM ET, before the night's games
+    ("2026-10-24T23:30:00+00:00", "2026-10-25"),   # 7:30 PM ET, past the lock: tomorrow
+])
+def test_a_held_trade_counts_from_the_day_it_processes_until_the_lock(utc, day):
+    from datetime import date
+    from backend.fbb.espn.client import PendingTrade
+    assert PendingTrade("t", utc, ()).effective_day == date.fromisoformat(day)
+
+
+def test_a_move_espn_made_after_the_lock_counts_from_tomorrow():
+    """ESPN has processed it, so the log takes it now; tonight's games are still the old
+    team's, which the dated move says."""
+    from dataclasses import replace
+    from datetime import date
+    seed(BASE)
+    today = parse_league(raw_league(espn_base())).teams
+    tomorrow = espn_base()
+    tomorrow[1][0], tomorrow[2][0] = entry(104), entry(101)
+    tomorrow[3][2] = entry(109, ir=True)
+    league = replace(parse_league(raw_league(tomorrow)), today=today, transaction_period=5)
+
+    result = run_sync(draft(), POOL_PLAYERS, fetch=lambda *a: league, nba=nba,
+                      opener=date(2026, 10, 20))
+    assert result["status"] == "applied"
+    assert 104 in roster("A")
+    moves = {m["person_id"]: m for m in get_config().moves}
+    assert set(moves) == {101, 104, 109}
+    assert {m["kind"] for m in moves.values()} == {"processed"}
+    assert moves[101]["effective"] == "2026-10-24"                 # period 5
+    assert moves[101]["before"]["team"] == "A" and moves[101]["after"]["team"] == "B"
+    assert moves[109]["before"] == {"team": "C", "ir": False}
+    assert moves[109]["after"] == {"team": "C", "ir": True}
 
 
 def test_the_parser_reads_espn_s_pending_trade_shape():

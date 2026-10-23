@@ -87,6 +87,13 @@ class EspnConfig:
     #: whatever this says.
     auto_apply: bool = True
 
+    #: Roster moves that take effect on a known day, in our terms, for the Matchup sim:
+    #: accepted trades ESPN is still holding, and moves made today that count from
+    #: tomorrow. Each is {person_id, name, kind, effective (ISO day), process_date,
+    #: before: {team, ir}, after: {team, ir}}, a team of None meaning "on no roster".
+    #: Rebuilt from ESPN on every sync that reaches it (`sync.dated_moves`).
+    moves: tuple[Mapping, ...] = ()
+
     #: The most recent sync result, whatever it did, and the last few that changed things.
     last: Mapping | None = None
     history: tuple[Mapping, ...] = ()
@@ -108,6 +115,7 @@ class EspnConfig:
             "player_map": {str(k): v for k, v in self.player_map.items()},
             "offpool_names": {str(k): v for k, v in self.offpool_names.items()},
             "auto_apply": self.auto_apply,
+            "moves": list(self.moves),
             "last": self.last,
             "history": list(self.history),
         }
@@ -130,6 +138,7 @@ class EspnConfig:
                 int(k): v for k, v in (raw.get("offpool_names") or {}).items()
             },
             auto_apply=bool(raw.get("auto_apply", True)),
+            moves=tuple(raw.get("moves") or ()),
             last=raw.get("last"),
             history=tuple(raw.get("history") or ()),
         )

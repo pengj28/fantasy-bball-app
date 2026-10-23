@@ -68,6 +68,9 @@ class SimulateBody(BaseModel):
     games: dict[int, int]
     runs: int
     seed: int | None = None
+    #: Team B's games, when the page sends each side's apart (a player can be on both
+    #: lineups in a week a trade between them lands). Defaults to `games`.
+    games_b: dict[int, int] | None = None
     #: Any ISO day of the week being played. With an ESPN league linked it picks the
     #: matchup period whose finished days are the starting score.
     week: str | None = None
@@ -256,7 +259,7 @@ def simulate(body: SimulateBody) -> dict:
     """Play one week of A against B, `runs` times, as box scores. Writes nothing."""
     board = static_board()
     request = SimRequest(team_a=body.team_a, team_b=body.team_b, games=body.games,
-                         runs=body.runs, seed=body.seed)
+                         games_b=body.games_b, runs=body.runs, seed=body.seed)
 
     def go():
         live, _ = live_week(board, date.fromisoformat(body.week) if body.week else None)

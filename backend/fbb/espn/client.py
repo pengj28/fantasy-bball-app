@@ -24,6 +24,12 @@ THE RESPONSE SHAPE, as far as this module depends on it:
                            that ESPN has not processed yet. .processDate, .items[] with
                            .playerId / .fromTeamId / .toTeamId / .type (TRADE or DROP)
 
+ACCEPTED IS NOT DONE. ESPN holds an accepted trade for a review window (24 hours in the
+live league) and nobody moves until it processes: until then the players' games count for
+the teams they are leaving. So the sync mirrors the rosters ESPN shows, and a pending trade
+is kept aside with the day it is expected to take effect (`PendingTrade.effective_day`),
+for the Matchup sim to switch those players over on.
+
 Parsing is separate from fetching so the tests run on a saved response, offline.
 """
 from __future__ import annotations
@@ -33,14 +39,27 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Mapping, Sequence
+from zoneinfo import ZoneInfo
 
 BASE = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba"
 VIEWS = ("mTeam", "mRoster", "mSettings", "mDraftDetail", "mPendingTransactions")
 
 #: ESPN's lineup slot ids that are not starting positions.
 BENCH_SLOT, IR_SLOT = 12, 13
+
+#: ESPN's fantasy day runs on US Eastern time.
+ESPN_TZ = ZoneInfo("America/New_York")
+
+#: GUESS. The Eastern hour after which a transaction ESPN processes lands in TOMORROW's
+#: scoring day instead of today's. Measured bounds only: `status.transactionScoringPeriod`
+#: equalled today's period at 2:25 PM on 2026-10-23 and on the morning of 2026-10-22, and
+#: was the next day's at 12:45 AM on 2026-10-21, after the night's games. The flip is most
+#: likely the day's first tip-off, which is 7 PM on a typical night and earlier on some
+#: weekends; it only matters for a trade due between this hour and midnight. Once ESPN has
+#: processed the trade, its own transaction period says the day, and that is what is used.
+TRANSACTION_CUTOFF_HOUR = 19
 
 #: ESPN stat id -> this model's category name, for the categories the model can score.
 #: From espn-api's STATS_MAP. A league scoring anything outside this set (double-doubles,
@@ -95,10 +114,11 @@ class EspnTeam:
 class PendingTrade:
     """A trade every team in it has ACCEPTED that ESPN has not processed yet.
 
-    ESPN holds an accepted trade for a review window (a day or two, with league vetoes)
-    before moving anyone, and its rosters show the PRE-trade teams until then. An
-    unaccepted offer is not one of these: it never reaches `pendingTransactions`, though
-    its players do carry `pendingTransactionIds` on their roster entries.
+    ESPN holds an accepted trade for a review window (24 hours here, with league vetoes)
+    before moving anyone, and its rosters show the PRE-trade teams until then -- which is
+    also who the players' games count for. An unaccepted offer is not one of these: it
+    never reaches `pendingTransactions`, though its players do carry
+    `pendingTransactionIds` on their roster entries.
     """
 
     transaction_id: str
@@ -106,6 +126,20 @@ class PendingTrade:
     process_date: str | None
     #: (ESPN player id, from team id, to team id or None for a drop the trade requires).
     moves: tuple[tuple[int, int, int | None], ...]
+
+    @property
+    def effective_day(self) -> date | None:
+        """The first scoring day the players count for their new teams, predicted.
+
+        The day ESPN processes it, if that is before `TRANSACTION_CUTOFF_HOUR` Eastern, else
+        the next. A trade processed at 12:32 AM landed in that same calendar day, which
+        this rule gets right without knowing when ESPN's day rolls over.
+        """
+        if self.process_date is None:
+            return None
+        local = datetime.fromisoformat(self.process_date).astimezone(ESPN_TZ)
+        day = local.date()
+        return day + timedelta(days=1) if local.hour >= TRANSACTION_CUTOFF_HOUR else day
 
 
 @dataclass(frozen=True)
@@ -137,40 +171,14 @@ class EspnLeague:
     #: ESPN player id -> (drafting team id, winning bid). Empty before the draft.
     draft: Mapping[int, tuple[int, int]]
     pending: tuple[PendingTrade, ...] = ()
+    #: When ESPN's transaction day is already tomorrow: the rosters that count TODAY,
+    #: before the moves `teams` already shows take effect, and the scoring period `teams`
+    #: is for. None when the two are the same day. See `fetch_league`.
+    today: tuple[EspnTeam, ...] | None = None
+    transaction_period: int | None = None
 
     def team(self, team_id: int) -> EspnTeam | None:
         return next((t for t in self.teams if t.team_id == team_id), None)
-
-    def with_pending_trades(self) -> "EspnLeague":
-        """The rosters as they will be once ESPN processes every accepted trade.
-
-        WHY THE SYNC MIRRORS THIS AND NOT THE ROSTERS ESPN SHOWS TODAY. An accepted trade
-        is how the league actually stands as far as anyone in it is concerned, and it is
-        what the operator records here the moment it is accepted. Mirroring the
-        pre-trade rosters instead undid exactly that, which is the bug this fixes: two
-        days of reverting a trade both teams agreed to. If the trade is vetoed, it leaves
-        `pendingTransactions`, and the next sync reverses it, which is the self-healing
-        the diff already has for everything else.
-
-        A moved player arrives ACTIVE (ESPN's `toLineupSlotId` is -1, "its choice"), and
-        a move whose player is no longer where the trade says -- ESPN processed it
-        between two reads -- is skipped, never applied twice.
-        """
-        if not self.pending:
-            return self
-        rosters = {t.team_id: list(t.roster) for t in self.teams}
-        for trade in self.pending:
-            for player_id, source, dest in trade.moves:
-                entry = next((e for e in rosters.get(source, ()) if e.player_id == player_id),
-                             None)
-                if entry is None:
-                    continue
-                rosters[source].remove(entry)
-                if dest is not None and dest in rosters:
-                    rosters[dest].append(replace(entry, on_ir=False, acquisition="TRADE"))
-        return replace(self, teams=tuple(
-            replace(t, roster=tuple(rosters[t.team_id])) for t in self.teams
-        ))
 
 
 def league_url(league_id: int, season: int, scoring_period: int | None = None,
@@ -243,12 +251,17 @@ def fetch_league(league_id: int, season: int,
     The trade had also left `pendingTransactions` by then, so for most of a day it was
     in neither place the sync looked. So: read the status, and when the transaction
     period is ahead of today's, ask again for that period.
+
+    The first answer is kept as `today`: a move in the gap has been made but does not
+    count until tomorrow, and the Matchup sim needs to know who plays for whom tonight.
     """
     fetch = fetch or fetch_raw
     raw = fetch(league_id, season, credentials)
     upcoming = (raw.get("status") or {}).get("transactionScoringPeriod")
     if upcoming and upcoming != raw.get("scoringPeriodId"):
+        today = parse_league(raw).teams
         raw = fetch(league_id, season, credentials, scoring_period=int(upcoming))
+        return replace(parse_league(raw), today=today, transaction_period=int(upcoming))
     return parse_league(raw)
 
 

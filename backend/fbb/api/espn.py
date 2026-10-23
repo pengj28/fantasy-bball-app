@@ -8,6 +8,8 @@ and manual entry is untouched (docs/espn-integration.md section 0).
 """
 from __future__ import annotations
 
+from datetime import date
+
 from ..espn.client import EspnLeague, fetch_league
 from ..espn.config import (
     default_season, get_config, get_credentials, save_credentials, update_config,
@@ -62,7 +64,7 @@ def save_config_payload(body: dict) -> dict:
     if moved and "team_map" not in changes:
         changes["team_map"] = {}
     if moved:
-        changes.update(player_map={}, last=None, history=())
+        changes.update(player_map={}, last=None, history=(), moves=())
     if changes:
         update_config(**changes)
 
@@ -155,7 +157,7 @@ def live_week(board, day=None, *, now=None, fetch=None):
     from ..espn.matchups import load_week
     from ..espn import sync as sync_module
     from ..sim.schedule import ScheduleUnavailable, load_schedule
-    from .simulator import LiveWeek
+    from .simulator import LiveWeek, Move
 
     config = get_config()
     if not config.configured:
@@ -193,6 +195,17 @@ def live_week(board, day=None, *, now=None, fetch=None):
                     (iso, match.person_id, row["name"], tuple(row["line"]))
                 )
     from ..espn.matchups import cutoff
+    moves = []
+    for m in config.moves:
+        try:
+            moves.append(Move(
+                person_id=int(m["person_id"]), name=str(m["name"]), kind=str(m["kind"]),
+                effective=date.fromisoformat(m["effective"]),
+                before=(m["before"]["team"], bool(m["before"]["ir"])),
+                after=(m["after"]["team"], bool(m["after"]["ir"])),
+            ))
+        except (KeyError, TypeError, ValueError):
+            continue          # a hand-edited or older file: the sim runs without that move
     return LiveWeek(
         number=data.period.number,
         days=tuple(data.period.days),
@@ -202,4 +215,5 @@ def live_week(board, day=None, *, now=None, fetch=None):
         lines={k: tuple(v) for k, v in lines.items()},
         periods=tuple((p.number, p.start, p.end, p.inferred) for p in data.schedule.periods),
         cutoff=cutoff(now),
+        moves=tuple(moves),
     ), None
