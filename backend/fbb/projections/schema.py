@@ -69,6 +69,16 @@ class PlayerProjection:
     #: NBA team abbreviation, for display.
     team: str | None = None
 
+    #: This player's own projection error covariance, 12x12 over `variance.RAW_STATS`
+    #: flattened row-major, or None for the preseason Omega every player starts with. Set
+    #: only by the live layer (`live.py`), whose posterior is tighter than the preseason
+    #: projection it started from.
+    projection_error: tuple[float, ...] | None = None
+
+    #: Games this season the live layer has folded into the rates above. 0 = the
+    #: projection exactly as the source published it.
+    live_games: int = 0
+
     @property
     def fg_pct(self) -> float:
         """Derived on read, never stored. Zero attempts is a real case (deep bench)."""

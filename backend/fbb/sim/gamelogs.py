@@ -114,12 +114,17 @@ def cache_path(season: str = DEFAULT_SEASON) -> Path:
     return DATA_DIR / f"game_logs_{season.replace('/', '-')}.npz"
 
 
-def fetch_game_logs(season: str = DEFAULT_SEASON, *, timeout: int = 120) -> Path:
+def fetch_game_logs(season: str = DEFAULT_SEASON, *, timeout: int = 120,
+                    path: Path | None = None) -> Path:
     """Download one season of game logs and write the weekly cache. NETWORK CALL.
 
     Kept out of `load_weekly_logs` on purpose: a scorer that silently reaches the
     internet in the middle of a 200-trial run is a scorer that fails halfway through an
     overnight job. Fetching is an explicit, separate command.
+
+    WRITTEN ATOMICALLY: to a temporary file, then renamed over the cache. The season
+    helper refetches the current season while it is serving from the old file, and a
+    reader must see the old cache or the new one, never half of one.
     """
     from nba_api.stats.endpoints import playergamelogs
 
@@ -135,26 +140,29 @@ def fetch_game_logs(season: str = DEFAULT_SEASON, *, timeout: int = 120) -> Path
         raise RuntimeError(f"no game logs returned for season {season!r}")
 
     weeks, team_weeks = _aggregate(rows, headers)
-    path = cache_path(season)
+    path = path or cache_path(season)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(
-        path,
-        season=np.array(season),
-        weeks=weeks,
-        team_week_games=team_weeks,
-        columns=np.array(("person_id", "games", *CATEGORY_COLUMNS)),
-        **_game_rows(rows, headers),
-    )
+    partial = path.with_name(path.name + ".partial")
+    with open(partial, "wb") as handle:
+        np.savez_compressed(
+            handle,
+            season=np.array(season),
+            weeks=weeks,
+            team_week_games=team_weeks,
+            columns=np.array(("person_id", "games", *CATEGORY_COLUMNS)),
+            **_game_rows(rows, headers),
+        )
+    partial.replace(path)
     return path
 
 
-def load_game_rows(season: str = DEFAULT_SEASON) -> GameRows:
+def load_game_rows(season: str = DEFAULT_SEASON, *, path: Path | None = None) -> GameRows:
     """The unaggregated player-games. Raises `GameLogsUnavailable` with the fix.
 
     A cache written before game rows were kept has the weekly arrays and nothing else; it
     is still valid for the resample scorer, so only THIS loader refuses it.
     """
-    path = cache_path(season)
+    path = path or cache_path(season)
     rebuild = (
         f"    .venv/bin/python backend/scripts/fetch_game_logs.py --season {season}\n"
     )

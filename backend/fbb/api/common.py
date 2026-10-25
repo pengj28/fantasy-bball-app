@@ -111,13 +111,17 @@ def guard(fn, *args, **kwargs):
         raise HTTPException(status_code=400, detail=str(error)) from error
 
 
-def new_app(title: str, mode: str, *, dev_port: int) -> FastAPI:
+def new_app(title: str, mode: str, *, dev_port: int,
+            on_startup: Callable[[], None] | None = None) -> FastAPI:
     """A FastAPI app bound to one store, which it pins to its own mode on startup.
 
     PINNING, NOT A BUTTON. `draft_locked` was a latch the operator set in the single
     shared app. Now the auction and the season are separate apps, so the value is a fact
     about which app is running (`workspace.LOCKED`), set once at startup -- which is also
     what migrates a store copied from the pre-split app, whose latch was set.
+
+    `on_startup` runs after that, once per process start: the season helper starts its
+    daily projections refresh there.
     """
     from contextlib import asynccontextmanager
 
@@ -129,6 +133,8 @@ def new_app(title: str, mode: str, *, dev_port: int) -> FastAPI:
         if get_settings().draft_locked != wanted:
             update_settings(draft_locked=wanted)
         print(f"{title}: store {workspace.workspace_dir(mode)}")
+        if on_startup is not None:
+            on_startup()
         yield
 
     app = FastAPI(title=title, version="0.6.0", lifespan=lifespan)

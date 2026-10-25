@@ -10,6 +10,10 @@ wire in waiver order. A league starts one of two ways:
   * IMPORT A DRAFT from the draft helper (`POST /api/handoff`, `handoff.py`), or
   * SET IT UP FROM ESPN (`POST /api/espn/adopt`), and let the sync bring the rosters in.
 
+LIVE PROJECTIONS. The projections here are the saved page updated with every game played
+this season (`projections/live.py`), refetched in the background daily
+(`api/live_projections.py`). The draft helper never does this.
+
 NO AUCTION CODE ON THE READ PATH. `/api/league` is the rosters without the board -- no
 punt ensemble, no walk-away curves -- and every tab with real analysis has its own endpoint
 and its own error state, so one failing never blanks another.
@@ -31,6 +35,7 @@ from ..espn.sync import adopt_league, run_sync  # noqa: E402
 from ..league.events import get_draft_log  # noqa: E402
 from ..model.imputation import project_rosters  # noqa: E402
 from ..pricing.board import static_board  # noqa: E402
+from . import live_projections  # noqa: E402
 from . import snapshot as snapshot_module  # noqa: E402
 from .common import add_ledger_routes, draft, guard, mount_frontend, new_app  # noqa: E402
 from .espn import (  # noqa: E402
@@ -46,7 +51,8 @@ from .snapshot import league_view  # noqa: E402
 from .trades import Trade, trade_payload, validate_trade  # noqa: E402
 from .waivers import waiver_payload  # noqa: E402
 
-app = new_app("Season Helper", workspace.SEASON, dev_port=5173)
+app = new_app("Season Helper", workspace.SEASON, dev_port=5173,
+              on_startup=live_projections.start)
 
 
 # -- request bodies ------------------------------------------------------------
@@ -190,6 +196,12 @@ def read_waivers(
     return guard(lambda: waiver_payload(
         board, draft().state(), team=team, limit=limit, drop=drop
     ))
+
+
+@app.get("/api/projections")
+def read_projections() -> dict:
+    """Whether the projections are live-updated, and through which day's games."""
+    return guard(lambda: live_projections.status_payload(static_board()))
 
 
 @app.get("/api/predraft")

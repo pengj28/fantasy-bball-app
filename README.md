@@ -201,6 +201,39 @@ itself a category. It is the input the foul model multiplies its per-minute rate
 in the default column set, so this is a guard rather than an extra step — and while the
 league scores nine categories, a save without it costs nothing.
 
+## Live projections (season helper)
+
+**The season helper's stats update themselves every day.** It takes the saved Hashtag page
+as the preseason projection and folds in every game played this season, from the NBA
+stats API (`nba_api`'s `PlayerGameLogs`: one request for the whole season). A background
+thread in the app checks hourly and refetches once the cache is six hours old, then
+rebuilds the board, so waivers, trades, the League Board and the Matchup sim all move with
+it. The header says through which day: **Stats thru Oct 24**. The draft helper, the frozen
+pre-draft board ("board $") and every offline script keep the projections exactly as saved.
+
+How a player's line moves is a Bayesian update built entirely from constants already
+fitted in `covariance_fit.json` -- the projection's error (Omega) against per-game noise
+-- so there is no "trust recent games this much" knob. Noisy stats (steals, blocks) move
+slowly; role-driven ones (attempts, points) faster; correlated stats move together. The
+player's projection error shrinks as he plays, plus a fitted in-season drift term, and the
+win probabilities use that. Details in `backend/fbb/projections/live.py`.
+
+**Backtested** on 2025-26 (153 regulars, a carry-forward prior from 2024-25):
+
+```bash
+.venv/bin/python backend/scripts/check_live_update.py [--min-mpg 12]
+```
+
+Mean squared error against each player's rest of season, relative to the projection alone:
+0.96 after 1 game, 0.80 after 3, 0.65 after 10, 0.53 after 30. The season-so-far
+average alone is 7.1, 2.9, 1.1 and 0.66 -- far worse early, and still worse at 30 games.
+
+Not updated: **games played** (Hashtag's GP stays the durability forecast -- injuries still
+reach the model through the IR flag and a re-save), and players missing from the saved
+page. Re-saving the Hashtag page mid-season still works and is still worth doing after
+big injury news: the new page becomes the prior and this season's games are folded into
+it again.
+
 ## Projected fouls
 
 **Not scored right now.** The league dropped PF on 2026-09-22, so nothing below affects a

@@ -26,6 +26,8 @@ import Waivers from './Waivers'
 // change a few times a day, and the diff is self-healing, so a late poll only delays a
 // change and can never miss one. Opening the app syncs at once.
 const ESPN_SYNC_EVERY_MS = 5 * 60 * 1000
+// The backend refreshes the season's game logs itself; this only re-reads its status.
+const PROJECTIONS_POLL_MS = 30 * 60 * 1000
 
 const TABS = [
   ['rosters', 'Rosters'],
@@ -108,6 +110,17 @@ export default function SeasonApp() {
 
   useEffect(() => { api.getEspn().then(setEspn).catch(() => {}) }, [])
 
+  // LIVE PROJECTIONS: the stats every tab shows are the saved projections updated with
+  // every game played so far, refetched daily by the backend. This is only the label
+  // that says through which day.
+  const [projections, setProjections] = useState(null)
+  useEffect(() => {
+    const load = () => api.getProjections().then(setProjections).catch(() => {})
+    load()
+    const timer = setInterval(load, PROJECTIONS_POLL_MS)
+    return () => clearInterval(timer)
+  }, [])
+
   const espnLinked = Boolean(espn?.configured)
   useEffect(() => {
     if (!espnLinked) return undefined
@@ -152,6 +165,17 @@ export default function SeasonApp() {
         </nav>
 
         <div className="header-actions">
+          {projections?.live && (
+            <span
+              className={`proj-indicator ${projections.error ? 'error' : ''}`}
+              title={projectionsTitle(projections)}
+            >
+              {projections.games_through
+                ? `Stats thru ${shortDate(projections.games_through)}`
+                : 'Stats: preseason'}
+              {projections.error ? ' !' : ''}
+            </span>
+          )}
           {espn?.configured && espn.last && (
             <button
               className={`ghost espn-indicator ${espn.last.status}`}
@@ -268,4 +292,22 @@ export default function SeasonApp() {
       )}
     </div>
   )
+}
+
+
+function shortDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+function projectionsTitle(p) {
+  const lines = [
+    p.games_through
+      ? `Saved projections updated with every ${p.season} game through ${p.games_through}: `
+        + `${p.players_updated} of ${p.players} players have played.`
+      : `No ${p.season} games fetched yet: these are the saved projections.`,
+    p.logs_fetched ? `Game logs fetched ${p.logs_fetched.replace('T', ' ')}.` : null,
+    p.error ? `Last refresh failed (kept the previous logs): ${p.error}` : null,
+  ]
+  return lines.filter(Boolean).join('\n')
 }

@@ -87,10 +87,13 @@ def sample_weeks(
     rng: np.random.Generator,
     *,
     fit: CovarianceFit | None = None,
+    omega: np.ndarray | None = None,
 ) -> SampledWeeks:
     """Draw `n` weeks for players with per-game `rates` `(p, 12)` playing `played` games.
 
-    `rates` are projections over RAW_STATS (see `variance.raw_rates`).
+    `rates` are projections over RAW_STATS (see `variance.raw_rates`). `omega` is each
+    player's projection error `(p, 12, 12)` (`variance.projection_errors`); None is the
+    preseason Omega for all of them.
     """
     fit = fit or load_covariance_fit()
     rates = np.asarray(rates, dtype=float)
@@ -98,7 +101,9 @@ def sample_weeks(
     p = rates.shape[0]
     max_games = int(played.max()) if p else 0
 
-    true_rates = _week_rates(rates, n, rng, fit)                   # (n, p, 12)
+    if omega is None:
+        omega = np.broadcast_to(fit.projection_error, (p, len(RAW_STATS), len(RAW_STATS)))
+    true_rates = _week_rates(rates, n, rng, omega)                 # (n, p, 12)
     shape = (n, p, max_games)
     games = np.zeros(shape + (len(RAW_STATS),), dtype=np.int32)
     if max_games == 0:
@@ -155,9 +160,11 @@ def sample_weeks(
 
 
 def _week_rates(
-    rates: np.ndarray, n: int, rng: np.random.Generator, fit: CovarianceFit
+    rates: np.ndarray, n: int, rng: np.random.Generator, omega: np.ndarray
 ) -> np.ndarray:
     """(n, p, 12) the per-game rate each player actually plays at, one draw per week.
+
+    `omega` is `(p, 12, 12)`: the preseason Omega, or a live-updated player's own.
 
     The closed form adds `delta ~ N(0, Omega)` to the projection. A sampled box score
     cannot: Omega is one matrix for every player, so its 3PM error (sd 0.38 a game) would
@@ -177,10 +184,11 @@ def _week_rates(
     p = rates.shape[0]
     to_parts = _parts_map()
     parts = rates @ to_parts.T
-    omega = to_parts @ fit.projection_error @ to_parts.T
-    sd = np.sqrt(np.diag(omega))
-    root = _psd_root(omega / np.outer(sd, sd))
-    eps = rng.standard_normal((n, p, len(RAW_STATS))) @ root.T
+    omega = to_parts[None] @ omega @ to_parts.T[None]                # (p, 12, 12)
+    sd = np.sqrt(np.clip(np.diagonal(omega, axis1=1, axis2=2), 0.0, None))
+    unit = np.where(sd > 0, sd, 1.0)
+    root = _psd_root(omega / (unit[:, :, None] * unit[:, None, :]))  # (p, 12, 12)
+    eps = np.einsum("npk,pjk->npj", rng.standard_normal((n, p, len(RAW_STATS))), root)
     # Var[x e^(s eps - s^2/2)] = x^2 (e^(s^2) - 1) = Omega_kk  =>  s^2 = log(1 + Omega_kk / x^2)
     s2 = np.log1p(np.divide(sd**2, parts**2, out=np.zeros_like(parts), where=parts > 0))
     drawn = parts[None] * np.exp(np.sqrt(s2)[None] * eps - s2[None] / 2.0)
@@ -201,9 +209,10 @@ def _parts_map() -> np.ndarray:
 
 
 def _psd_root(matrix: np.ndarray) -> np.ndarray:
-    """A square root `L` with `L @ L.T == matrix`, tolerant of tiny negative eigenvalues."""
+    """A square root `L` with `L @ L.T == matrix`, tolerant of tiny negative eigenvalues.
+    Works on one matrix or a stack of them."""
     values, vectors = np.linalg.eigh(matrix)
-    return vectors * np.sqrt(np.clip(values, 0.0, None))
+    return vectors * np.sqrt(np.clip(values, 0.0, None))[..., None, :]
 
 
 def _rate(makes: np.ndarray, attempts: np.ndarray) -> np.ndarray:

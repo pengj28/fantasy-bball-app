@@ -67,6 +67,16 @@ def active() -> str:
     return _active or os.environ.get("FBB_WORKSPACE") or SEASON
 
 
+def activated() -> str | None:
+    """The store an APP pinned this process to, or None in a script that never did.
+
+    `active()` falls back to `season` for scripts; this does not. It is for behaviour
+    that belongs to a running app and must not leak into an offline fit or check -- the
+    live projections (`projections/live.py`) are the case.
+    """
+    return _active
+
+
 def workspace_dir(name: str | None = None) -> Path:
     return DATA_DIR / (name or active())
 

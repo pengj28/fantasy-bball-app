@@ -1,0 +1,222 @@
+"""The live projections layer: preseason projection + this season's box scores.
+
+Synthetic game rows throughout. The real cache is redirected away in conftest, and no
+test here reaches the network.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from backend.fbb import workspace
+from backend.fbb.model.variance import (
+    RAW_STATS, load_covariance_fit, projection_errors, weekly_covariance,
+)
+from backend.fbb.projections import live
+from backend.fbb.sim.gamelogs import GameRows
+from backend.fbb.sim.week import sample_weeks
+from backend.tests.conftest import make_player
+
+COL = {s: i for i, s in enumerate(RAW_STATS)}
+DEN = 1610612743      # Denver's NBA team id
+LAL = 1610612747
+
+
+def _on(team: str, player):
+    return replace(player, team=team)
+
+
+def _player(name: str | None = None, **kw):
+    """A projection whose points are its makes: PTS = 2 FGM + 3PM + FTM, as in every
+    real box score and (to rounding) every Hashtag line. The fitted Omega has learned
+    that identity, so a fixture that breaks it updates in directions no real line would.
+    """
+    p = make_player(name, **kw)
+    return replace(p, pts=2 * p.fgm + p.fg3m + p.ftm)
+
+
+def _line(player) -> np.ndarray:
+    return np.array([getattr(player, s) for s in RAW_STATS], dtype=float)
+
+
+def _rows(games: list[tuple[int, int, np.ndarray, float]]) -> GameRows:
+    """(person_id, team_id, stat line over RAW_STATS, minutes), one game each, in date
+    order."""
+    return GameRows(
+        season="2026-27",
+        person_id=np.array([g[0] for g in games], dtype=np.int64),
+        team_id=np.array([g[1] for g in games], dtype=np.int64),
+        game_id=np.arange(len(games), dtype=np.int64),
+        date=np.array([20261020 + i for i in range(len(games))], dtype=np.int64),
+        stats=np.array([g[2] for g in games], dtype=float),
+        minutes=np.array([g[3] for g in games], dtype=float),
+    )
+
+
+def _hot(player, scale: float = 1.5) -> np.ndarray:
+    """A game at `scale` times the projection, every stat."""
+    return _line(player) * scale
+
+
+# -- the posterior -----------------------------------------------------------------
+
+def test_no_games_is_the_prior_exactly():
+    fit = load_covariance_fit()
+    prior = _line(_player())[None]
+    rates, omega, gain = live.posterior(prior, prior * 3, np.array([0.0]), fit)
+    assert np.allclose(rates, prior)
+    assert np.allclose(omega[0], fit.projection_error)
+    assert not gain.any()
+
+
+def test_more_games_move_further_and_shrink_the_error():
+    fit = load_covariance_fit()
+    prior = _line(_player())[None]
+    seen = prior * 1.4
+    moved, traces = [], []
+    for n in (1, 5, 20, 60):
+        rates, omega, _ = live.posterior(prior, seen, np.array([float(n)]), fit)
+        moved.append(rates[0, COL["pts"]] - prior[0, COL["pts"]])
+        traces.append(np.trace(omega[0]))
+    assert all(a < b for a, b in zip(moved, moved[1:]))
+    assert all(a > b for a, b in zip(traces, traces[1:]))
+    # Never past the evidence: the posterior sits between projection and sample.
+    assert 0 < moved[-1] < seen[0, COL["pts"]] - prior[0, COL["pts"]]
+
+
+def test_points_stay_the_sum_of_their_makes():
+    fit = load_covariance_fit()
+    prior = _line(_player())[None]
+    seen = _line(_player(fgm=10.0, fga=18.0, ftm=7.0, fta=8.0, fg3m=3.0))[None]
+    r = live.posterior(prior, seen, np.array([6.0]), fit)[0][0]
+    assert r[COL["pts"]] == pytest.approx(
+        2 * r[COL["fgm"]] + r[COL["fg3m"]] + r[COL["ftm"]], abs=0.05)
+
+
+def test_the_posterior_is_a_feasible_box_score():
+    fit = load_covariance_fit()
+    prior = _line(make_player(fgm=0.4, fga=0.5, fg3m=0.4, ftm=0.1, fta=0.1, pts=1.3))[None]
+    wild = prior.copy()
+    wild[0, COL["fgm"]] = 6.0     # an impossible sample: makes far past attempts
+    rates, _, _ = live.posterior(prior, wild, np.array([30.0]), fit)
+    r = rates[0]
+    assert (r >= 0).all()
+    assert r[COL["fgm"]] <= r[COL["fga"]]
+    assert r[COL["ftm"]] <= r[COL["fta"]]
+    assert r[COL["fg3m"]] <= r[COL["fgm"]]
+
+
+def test_drift_ramps_in_and_never_exceeds_the_preseason_error():
+    fit = load_covariance_fit()
+    prior = np.repeat(_line(_player())[None], 3, axis=0)
+    _, omega_post, _ = live.posterior(prior, prior, np.array([0.0, 1.0, 80.0]), fit)
+    carried = live.live_error(omega_post, fit)
+    preseason = np.trace(fit.projection_error)
+    assert np.allclose(carried[0], fit.projection_error)          # no games: unchanged
+    assert all(np.trace(c) <= preseason + 1e-9 for c in carried)
+    # A full season of games: the whole fitted drift is on top of the posterior.
+    assert np.allclose(carried[2], omega_post[2] + fit.drift_error)
+
+
+# -- applying it to players --------------------------------------------------------
+
+def test_apply_live_updates_only_players_who_played():
+    jokic = _on("DEN", _player("Jokic", fgm=10.0, fga=19.0, ftm=6.0, fta=7.0))
+    bench = _on("DEN", _player("Bench", fgm=1.5, fga=3.5))
+    rows = _rows([(jokic.person_id, DEN, _hot(jokic), 36.0)] * 4)
+    out = live.apply_live([jokic, bench], rows)
+
+    assert out[1] == bench
+    assert out[0].live_games == 4
+    assert out[0].pts > jokic.pts
+    assert out[0].projection_error is not None
+    assert out[0].team == "DEN"                  # same team, the source's spelling kept
+    assert out[0].mpg > jokic.mpg                # minutes follow the attempts' gain
+
+
+def test_a_traded_player_takes_the_team_of_his_latest_game():
+    p = _on("DEN", _player("Traded"))
+    rows = _rows([(p.person_id, DEN, _line(p), 30.0), (p.person_id, LAL, _line(p), 30.0)])
+    assert live.apply_live([p], rows)[0].team == "LAL"
+
+
+def test_a_source_alias_for_the_same_team_is_not_a_trade():
+    p = _on("SA", _player("Spurs"))          # Hashtag writes SA, the NBA SAS
+    rows = _rows([(p.person_id, 1610612759, _line(p), 30.0)])
+    assert live.apply_live([p], rows)[0].team == "SA"
+
+
+# -- the model reads each player's own error ---------------------------------------
+
+def test_a_live_player_carries_less_projection_error_into_the_week():
+    fit = load_covariance_fit()
+    p = _player(gp=82)
+    rows = _rows([(p.person_id, DEN, _line(p), 30.0)] * 40)
+    updated = live.apply_live([p], rows)[0]
+
+    errors = projection_errors([p, updated], fit)
+    assert np.allclose(errors[0], fit.projection_error)
+    assert np.trace(errors[1]) < np.trace(errors[0])
+
+    same_rates = replace(updated, **{s: getattr(p, s) for s in RAW_STATS})
+    week = weekly_covariance([p, same_rates], replacement=None, fit=fit)
+    pts = COL["pts"]
+    assert week.cov[1, pts, pts] < week.cov[0, pts, pts]
+
+
+def test_the_sampler_is_unchanged_when_omega_is_the_preseason_one():
+    fit = load_covariance_fit()
+    players = [make_player(pts=25.0), make_player(pts=10.0, fga=8.0, fgm=4.0)]
+    rates = np.array([_line(p) for p in players])
+    played = np.array([3, 4])
+    default = sample_weeks(rates, played, 50, np.random.default_rng(7), fit=fit)
+    explicit = sample_weeks(rates, played, 50, np.random.default_rng(7), fit=fit,
+                            omega=projection_errors(players, fit))
+    assert np.array_equal(default.games, explicit.games)
+
+
+# -- only the season helper goes live ----------------------------------------------
+
+def _write_logs(path, rows: GameRows) -> None:
+    np.savez_compressed(
+        path, season=np.array(rows.season), game_person=rows.person_id,
+        game_team=rows.team_id, game_id=rows.game_id, game_date=rows.date,
+        game_stats=rows.stats, game_minutes=rows.minutes,
+    )
+
+
+@pytest.fixture
+def live_logs(tmp_path, monkeypatch):
+    """A real projections pool, a logs file with one hot game for its best player, and
+    the workspace restored afterwards."""
+    from backend.fbb.projections.pool import load_pool
+
+    star = max(load_pool().players, key=lambda p: p.pts)
+    path = tmp_path / "game_logs_live.npz"
+    _write_logs(path, _rows([(star.person_id, DEN, _hot(star, 2.0), 40.0)]))
+    monkeypatch.setenv("FBB_LIVE_LOGS_PATH", str(path))
+    monkeypatch.setattr(workspace, "_active", None)
+    return star
+
+
+def test_scripts_and_the_draft_helper_see_the_projections_as_saved(live_logs):
+    from backend.fbb.projections.pool import load_pool
+
+    for name in (None, workspace.DRAFT):
+        workspace._active = name
+        got = load_pool().by_id()[live_logs.person_id]
+        assert got.live_games == 0 and got.pts == live_logs.pts
+
+
+def test_the_season_helper_sees_them_updated(live_logs):
+    from backend.fbb.pricing.board import static_board
+    from backend.fbb.projections.pool import load_pool
+
+    workspace._active = workspace.SEASON
+    got = load_pool().by_id()[live_logs.person_id]
+    assert got.live_games == 1 and got.pts > live_logs.pts
+    # The board is keyed on the pool, so it carries the update too.
+    row = next(r for r in static_board().rows() if r["person_id"] == live_logs.person_id)
+    assert row["live_games"] == 1

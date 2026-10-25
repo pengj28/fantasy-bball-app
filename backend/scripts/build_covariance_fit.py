@@ -45,6 +45,15 @@ FOUR THINGS ARE FITTED, and each is checked against something before it is writt
    of the carry-forward error. EFFICIENCY IS AN ASSUMPTION AND IT IS GENEROUS: any noise
    in Hashtag's departures from the carry-forward is credited to it as skill, so this is
    the OPTIMISTIC end of its error, and the model's uncertainty is if anything too small.
+
+5. IN-SEASON DRIFT, for the live projections (`projections/live.py`). Their update
+   assumes a player's true rate is fixed all season, which makes its posterior error
+   shrink like 1/n. It does not: roles and health move. Replay the update on the fit
+   season -- carry-forward prior, Omega = (3), first n games observed -- and compare its
+   error against the rest of the season with what the posterior predicts (its own
+   covariance plus the rest-average's sampling noise). The gap is the error that does
+   NOT shrink with games. It is stable across checkpoints (PTS 2.5-3.5 from 5 to 30
+   games), so one matrix, averaged over DRIFT_CHECKPOINTS, is the fit.
 """
 from __future__ import annotations
 
@@ -61,7 +70,7 @@ import numpy as np  # noqa: E402
 
 from backend.fbb.constants import DISPERSION, IR_REACTION_LAG_GAMES  # noqa: E402
 from backend.fbb.model.variance import (  # noqa: E402
-    COVARIANCE_FIT_PATH, NOISE_COORDS, RAW_STATS,
+    COVARIANCE_FIT_PATH, NOISE_COORDS, RAW_STATS, CovarianceFit, per_game_covariance,
 )
 from backend.fbb.sim.gamelogs import CATEGORY_COLUMNS, GameRows, load_game_rows  # noqa: E402
 
@@ -78,6 +87,14 @@ MIN_GAMES_CARRY = 30
 
 #: Smallest eigenvalue the pooled correlation is allowed. See where it is applied.
 CORRELATION_EIGEN_FLOOR = 1e-3
+
+#: Games observed at each replay of the live update in the drift fit (section 5). Three
+#: is left out: that few games put more of the gap down to which three they were.
+DRIFT_CHECKPOINTS = (5, 10, 15, 20, 30)
+
+#: A player needs this many games in the fit season to be replayed: the last checkpoint
+#: plus enough games left to average against.
+MIN_GAMES_DRIFT = 40
 
 assert tuple(CATEGORY_COLUMNS) == RAW_STATS, "game-log columns must match RAW_STATS"
 COL = {stat: i for i, stat in enumerate(RAW_STATS)}
@@ -278,6 +295,35 @@ def projection_skill(fit: dict, coef, error: np.ndarray) -> tuple[float, int]:
     return 1.0 - np.trace(departure) / np.trace(error), len(ids)
 
 
+def fit_drift(prior: dict, rows: GameRows, coef, fit: CovarianceFit) -> tuple[np.ndarray, int]:
+    """Section 5: the error the live update's posterior leaves out, averaged over
+    DRIFT_CHECKPOINTS. `fit` must carry the carry-forward error at skill 1.0, because the
+    replay's prior IS the carry-forward."""
+    from backend.fbb.projections.live import posterior
+
+    games_of = by_player(rows)
+    ids = [
+        p for p in games_of
+        if p in prior and prior[p][0] >= MIN_GAMES_CARRY and prior[p][3] >= MIN_MPG_REGULAR
+        and len(games_of[p]) >= MIN_GAMES_DRIFT
+    ]
+    start = np.array([
+        [np.polyval(coef[j], prior[p][1][j]) for j in range(len(RAW_STATS))] for p in ids
+    ])
+    gaps = []
+    for n in DRIFT_CHECKPOINTS:
+        so_far = np.array([rows.stats[games_of[p][:n]].mean(0) for p in ids])
+        rest = np.array([rows.stats[games_of[p][n:]].mean(0) for p in ids])
+        post, omega_post, _ = posterior(start, so_far, np.full(len(ids), float(n)), fit)
+        left = np.array([len(games_of[p]) - n for p in ids], dtype=float)
+        noise = per_game_covariance(start, fit) / left[:, None, None]
+        miss = post - rest
+        gaps.append(miss.T @ miss / len(ids) - (omega_post + noise).mean(0))
+    drift = np.mean(gaps, axis=0)
+    w, V = np.linalg.eigh((drift + drift.T) / 2)
+    return (V * np.clip(w, 0.0, None)) @ V.T, len(ids)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--fit", default="2025-26", help="season the fit is measured on")
@@ -348,6 +394,15 @@ def main() -> int:
               f"largest change {np.abs(fixed - rho).max():.4f}")
         rho = fixed
 
+    print("5. in-season drift")
+    replay = CovarianceFit(
+        dispersion=phi, correlation=rho, carry_forward_error=error,
+        projection_skill=1.0, replaceable_share=share, drift_error=np.zeros_like(error),
+    )
+    drift, n_drift = fit_drift(prior_lines, fit_rows, coef, replay)
+    print("   per-game sd: " + " ".join(
+        f"{s} {np.sqrt(drift[j, j]):.2f}" for j, s in enumerate(RAW_STATS)))
+
     out = {
         "generated": date.today().isoformat(),
         "fit_season": args.fit,
@@ -368,8 +423,9 @@ def main() -> int:
         "ir_reaction_lag_games": IR_REACTION_LAG_GAMES,
         "carry_forward_error": [[round(float(v), 5) for v in row] for row in error],
         "projection_skill": round(float(skill), 4),
+        "drift_error": [[round(float(v), 5) for v in row] for row in drift],
         "samples": {"noise_players": n_noise, "carry_forward_players": n_carry,
-                    "skill_players": n_skill},
+                    "skill_players": n_skill, "drift_players": n_drift},
     }
     Path(args.out).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     print(f"wrote {args.out}")

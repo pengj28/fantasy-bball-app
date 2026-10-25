@@ -148,6 +148,7 @@ PLAIN = CovarianceFit(
     carry_forward_error=np.zeros((len(RAW_STATS), len(RAW_STATS))),
     projection_skill=1.0,
     replaceable_share=0.6,
+    drift_error=np.zeros((len(RAW_STATS), len(RAW_STATS))),
 )
 
 PTS = RAW_STATS.index("pts")

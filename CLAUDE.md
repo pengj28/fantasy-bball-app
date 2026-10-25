@@ -61,5 +61,7 @@ The draft helper (`api/draft_app.py`, :8001) and the season helper (`api/season_
 shared by both lives in `model/`, `projections/`, `league/`, `pricing/board.py` and
 `api/common.py`. Draft-only: the live board (`pricing/live.py` and what it calls) and the
 auction harness in `sim/`. Season-only: the ESPN sync (`espn/sync.py`, `espn/matchups.py`),
-`sim/week.py` and the season `api/` modules. The only thing that crosses between them is the handoff file
+`sim/week.py`, the live projections (`projections/live.py`, gated in `pool.py` on
+`workspace.activated()`, refreshed by `api/live_projections.py`) and the season `api/`
+modules. The only thing that crosses between them is the handoff file
 (`backend/fbb/handoff.py`). Never make one app read the other's store.

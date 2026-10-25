@@ -28,6 +28,12 @@ os.environ["FBB_ESPN_PATH"] = str(_espn_dir / "espn.json")
 os.environ["FBB_ESPN_CREDENTIALS_PATH"] = str(_espn_dir / "espn_credentials.json")
 os.environ["FBB_ESPN_MATCHUPS_PATH"] = str(_espn_dir / "espn_matchups.json")
 os.environ["FBB_PREDRAFT_PATH"] = str(_espn_dir / "predraft_snapshot.json")
+# The live projections layer (season helper only) reads this season's game logs and
+# refetches them in a background thread. Point it at a file that does not exist, so the
+# suite's pools are the saved projections exactly, and never start the thread: a test
+# must not reach the network. Tests of the live layer pass their own rows in.
+os.environ["FBB_LIVE_LOGS_PATH"] = str(_espn_dir / "game_logs_live.npz")
+os.environ["FBB_LIVE_REFRESH"] = "0"
 os.environ.pop("ESPN_S2", None)
 os.environ.pop("ESPN_SWID", None)
 

@@ -1,10 +1,16 @@
-"""Load the projection pool: parse -> resolve identity -> attach PF -> apply overrides.
+"""Load the projection pool: parse -> resolve identity -> attach PF -> live update ->
+apply overrides.
 
-Cached on the mtime of every file that feeds it -- projections, overrides, and the
-fitted PF rate table -- because this whole pipeline is draft-state-independent: nothing
-here changes when a player is bought, so recomputing it on every purchase would be pure
-waste. Every input has to be in the key or an edit to one of them goes unnoticed until
-the next restart.
+Cached on the mtime of every file that feeds it -- projections, overrides, the fitted PF
+rate table, and in the season helper this season's game logs -- because this whole
+pipeline is draft-state-independent: nothing here changes when a player is bought, so
+recomputing it on every purchase would be pure waste. Every input has to be in the key or
+an edit to one of them goes unnoticed until the next restart.
+
+THE LIVE UPDATE RUNS IN THE SEASON HELPER ONLY (`live.py`): the saved projections,
+updated with every game played so far. The draft helper and every offline script see the
+projections exactly as saved. A refetched log file has a new mtime, so the next request
+after the season helper's daily refresh builds a new pool, and with it a new board.
 """
 from __future__ import annotations
 
@@ -14,6 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..settings import get_settings
+from . import live
 from .hashtag import parse_projections
 from .identity import IdentityResolver
 from .overrides import OVERRIDES_PATH, apply_overrides
@@ -24,8 +31,12 @@ DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 DEFAULT_PROJECTIONS = DATA_DIR / "hashtag_projections.html"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Pool:
+    """`eq=False`, so a pool hashes by IDENTITY, like `StaticBoard`. `load_pool` returns
+    the same instance for the same inputs, so the board can key its cache on the pool
+    itself -- and so pick up every input the pool is keyed on, not just the page."""
+
     players: tuple[PlayerProjection, ...]
 
     #: Names that matched no NBA player and were given synthetic ids.
@@ -51,8 +62,13 @@ def load_pool(path: str | Path | None = None) -> Pool:
     # so a pool cached while PF was unscored must not be served after PF is switched back
     # on. That is the same class of bug the call-time settings rule exists to prevent --
     # here the cache, not an import, is what would freeze the stale answer.
+    # The live layer is in the key as the game-log file's path and mtime, or None when
+    # it is off -- in the draft helper, in scripts, or before the first fetch.
+    logs = live.logs_path() if live.live_enabled() else None
+    live_key = (str(logs), logs.stat().st_mtime_ns) if logs and logs.exists() else None
     return _load_cached(
-        str(resolved), proj_mtime, ovr_mtime, pf_mtime, "pf" in get_settings().categories
+        str(resolved), proj_mtime, ovr_mtime, pf_mtime, "pf" in get_settings().categories,
+        live_key,
     )
 
 
@@ -89,7 +105,8 @@ def identified_players(
 
 @lru_cache(maxsize=4)
 def _load_cached(
-    path_str: str, _proj_mtime: int, _ovr_mtime: int, _pf_mtime: int, pf_scored: bool
+    path_str: str, _proj_mtime: int, _ovr_mtime: int, _pf_mtime: int, pf_scored: bool,
+    live_key: tuple[str, int] | None = None,
 ) -> Pool:
     path = Path(path_str)
     identified, unresolved = identified_players(path)
@@ -116,6 +133,13 @@ def _load_cached(
     # GP shrinkage sits between identity and overrides in the pipeline, but is OFF for
     # this source: Hashtag's GP column is already a forecast, so shrinking it again
     # double-counts the regression and flattens the durability spread we pay for.
+    #
+    # The live update comes AFTER PF, so the modelled foul rate is the prior that real
+    # fouls update, and BEFORE overrides, which stay the operator's final word.
+    if live_key is not None:
+        rows = live.load_rows()
+        if rows is not None:
+            fouled = live.apply_live(fouled, rows)
     final = apply_overrides(fouled)
 
     return Pool(

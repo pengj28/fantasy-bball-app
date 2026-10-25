@@ -6,9 +6,11 @@ G-scores do not change, and replacement levels are deliberately static (see
 `replacement.py`). Only the exchange rate's numerator and denominator move during a
 draft, and that is computed live on top of this.
 
-The cache key is the projections file's mtime plus the settings version, which is why
-`settings.py` bumps a counter on every mutation -- edit the league size in the settings
-tab and every derived artifact here invalidates without anyone remembering to bust it.
+The cache key is the pool plus the settings version. The pool is itself cached on every
+file that feeds it (`pool.py`), so a new pool -- a re-saved page, an override, or in the
+season helper the day's game logs -- is a new board. `settings.py` bumps a counter on
+every mutation, so editing the league size in the settings tab invalidates every derived
+artifact here without anyone remembering to bust it.
 """
 from __future__ import annotations
 
@@ -73,6 +75,8 @@ class StaticBoard:
                 "team": player.team,
                 "positions": list(player.positions),
                 "gp": player.gp,
+                # Games this season already folded into the line (season helper only).
+                "live_games": player.live_games,
                 "baseline_value": float(scored.baseline_value[i]),
                 "aggregate_gscore": float(scored.aggregate[i]),
                 "vor": float(self.replacement.vor[i]),
@@ -100,15 +104,11 @@ class StaticBoard:
 
 def static_board(path: str | Path | None = None) -> StaticBoard:
     """Build (or return the cached) static board."""
-    pool = load_pool(path)
-    source = pool.source_path
-    mtime = source.stat().st_mtime_ns if source.exists() else 0
-    return _cached_board(str(source), mtime, settings_version())
+    return _cached_board(load_pool(path), settings_version())
 
 
 @lru_cache(maxsize=2)
-def _cached_board(path_str: str, _mtime: int, _settings_version: int) -> StaticBoard:
-    pool = load_pool(path_str)
+def _cached_board(pool: Pool, _settings_version: int) -> StaticBoard:
     scored = score_pool(pool.players)
     replacement = compute_replacement(pool.players, scored.baseline_value)
     rate = predraft_rate(replacement.vor)

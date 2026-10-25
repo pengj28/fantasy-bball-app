@@ -347,9 +347,15 @@ class CovarianceFit:
     #: Share of missed games that a replacement plays.
     replaceable_share: float
 
+    #: (12, 12) over RAW_STATS, per-game units squared. The part of a LIVE projection's
+    #: error that does not shrink with games -- the true rate drifting in-season. Read
+    #: only by `projections/live.py`.
+    drift_error: np.ndarray
+
     @property
     def projection_error(self) -> np.ndarray:
-        """(12, 12) over RAW_STATS. The error covariance of the projections in use."""
+        """(12, 12) over RAW_STATS. The error covariance of the preseason projections.
+        A live-updated player carries his own instead; read `projection_errors`."""
         return self.projection_skill * self.carry_forward_error
 
 
@@ -377,6 +383,7 @@ def _load_covariance_fit(path: str) -> CovarianceFit:
         carry_forward_error=np.array(raw["carry_forward_error"], dtype=float),
         projection_skill=float(raw["projection_skill"]),
         replaceable_share=float(raw["replaceable_absence_share"]),
+        drift_error=np.array(raw["drift_error"], dtype=float),
     )
 
 
@@ -410,6 +417,23 @@ def raw_rates(players: Sequence[PlayerProjection]) -> np.ndarray:
     return np.array(
         [[getattr(p, stat) for stat in RAW_STATS] for p in players], dtype=float
     ).reshape(len(players), len(RAW_STATS))
+
+
+def projection_errors(
+    players: Sequence[PlayerProjection], fit: CovarianceFit
+) -> np.ndarray:
+    """(n, 12, 12) over RAW_STATS: each player's projection error covariance.
+
+    The preseason Omega for everyone, except a player the live layer has updated with
+    this season's games, who carries his own (smaller) posterior. Every place the model
+    uses Omega goes through here, so the two can never be applied inconsistently.
+    """
+    k = len(RAW_STATS)
+    out = np.broadcast_to(fit.projection_error, (len(players), k, k)).copy()
+    for i, p in enumerate(players):
+        if p.projection_error is not None:
+            out[i] = np.asarray(p.projection_error, dtype=float).reshape(k, k)
+    return out
 
 
 def replacement_level(
@@ -459,7 +483,8 @@ def per_game_covariance(rates: np.ndarray, fit: CovarianceFit) -> np.ndarray:
 
 
 def _active_week(
-    rates: np.ndarray, availability: np.ndarray, fit: CovarianceFit
+    rates: np.ndarray, availability: np.ndarray, fit: CovarianceFit,
+    omega: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Weekly mean and covariance for a player who is NOT in a long absence.
 
@@ -474,7 +499,12 @@ def _active_week(
     outer product -- it is the SAME random G for every stat, which is precisely the
     covariance the old per-category layer discarded. The last is new: a projection that
     is off by delta is off by G * delta that week.
+
+    `omega` is `(n, 12, 12)`, one per player (`projection_errors`); None is the
+    preseason Omega for all of them.
     """
+    if omega is None:
+        omega = fit.projection_error[None]
     expected, variance = games_played_moments(availability)
     eg = expected[:, None, None]
     vg = variance[:, None, None]
@@ -483,7 +513,7 @@ def _active_week(
     cov = (
         eg * S
         + vg * rates[:, :, None] * rates[:, None, :]
-        + (eg**2 + vg) * fit.projection_error[None]
+        + (eg**2 + vg) * omega
     )
     return mean, cov
 
@@ -524,13 +554,14 @@ def weekly_covariance(
     fit = fit or load_covariance_fit()
     rates = raw_rates(players)
     a = player_availability(players)
+    omega = projection_errors(players, fit)
 
     if replacement is None:
-        mean, cov = _active_week(rates, a, fit)
+        mean, cov = _active_week(rates, a, fit, omega)
     else:
         pi = (1.0 - a) * fit.replaceable_share
         active = np.divide(a, 1.0 - pi, out=np.zeros_like(a), where=pi < 1.0)
-        mean_p, cov_p = _active_week(rates, active, fit)
+        mean_p, cov_p = _active_week(rates, active, fit, omega)
         mean_r, cov_r = _active_week(
             replacement.rates[None, :], np.array([replacement.availability]), fit
         )

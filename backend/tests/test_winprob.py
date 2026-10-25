@@ -43,6 +43,7 @@ PLAIN_FIT = CovarianceFit(
     carry_forward_error=np.zeros((12, 12)),
     projection_skill=1.0,
     replaceable_share=0.0,
+    drift_error=np.zeros((12, 12)),
 )
 
 

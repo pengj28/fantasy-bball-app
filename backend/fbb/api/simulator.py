@@ -50,7 +50,7 @@ from ..league.state import DraftError, DraftState, derive
 from ..model.imputation import project_rosters
 from ..model.marginal import live_contributions
 from ..model.variance import (
-    RAW_STATS, load_covariance_fit, per_game_covariance, raw_rates,
+    RAW_STATS, load_covariance_fit, per_game_covariance, projection_errors, raw_rates,
 )
 from ..model.winprob import Contributions, category_moments, matchup_grid, negated_mask
 from ..settings import CATEGORY_LABELS, PERCENTAGE_COMPONENTS, get_settings
@@ -513,10 +513,12 @@ def _play(board, lineups, played, base, runs, rng) -> dict:
     finished-day `base`; the sampled box scores are only the simulated games."""
     players = board.pool.players
     order = lineups["a"] + lineups["b"]
+    fit = load_covariance_fit()
+    chosen = [players[i] for i in order]
     sampled = sample_weeks(
-        raw_rates([players[i] for i in order]),
+        raw_rates(chosen),
         np.concatenate([played["a"], played["b"]]),
-        runs, rng, fit=load_covariance_fit(),
+        runs, rng, fit=fit, omega=projection_errors(chosen, fit),
     )
     split = len(lineups["a"])
     week = sampled.week                                        # (n, p, 12)
@@ -701,7 +703,8 @@ def closed_form(board, lineups, played, categories, base=None) -> dict:
         mean = (g[:, :, 0] * rates).sum(axis=0)
         if base is not None:
             mean = mean + np.asarray(base[side], dtype=float)
-        cov = (g * per_game_covariance(rates, fit) + g**2 * fit.projection_error).sum(axis=0)
+        omega = projection_errors([players[i] for i in lineup], fit)
+        cov = (g * per_game_covariance(rates, fit) + g**2 * omega).sum(axis=0)
         totals[side] = np.concatenate([mean, cov[_TRIU]])
     return _pair(totals["a"], totals["b"], categories)
 

@@ -958,6 +958,10 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
 .espn-indicator.pending { color: var(--money); }
 .espn-indicator.applied, .espn-indicator.clean { color: var(--good); }
 
+/* Live projections: through which day's games the stats are. */
+.proj-indicator { align-self: center; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.proj-indicator.error { color: var(--bad); }
+
 /* A rostered player the projections do not cover -- the ESPN sync brought him in. */
 .no-proj {
   margin-left: 0.35rem;

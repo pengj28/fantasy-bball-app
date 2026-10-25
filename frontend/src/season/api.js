@@ -15,6 +15,9 @@ export const importHandoff = (bundle, { dryRun = false, replace = false } = {}) 
   post('/handoff', { bundle, dry_run: dryRun, replace })
 
 export const getMatchups = () => call('/matchups')
+// Whether the stats are the saved projections updated with this season's games, and
+// through which day. Reads only; the backend refetches the game logs by itself.
+export const getProjections = () => call('/projections')
 // `drop` overrides the suggested drop on a full roster; omitted, the backend suggests one.
 export const getWaivers = (team, drop) => {
   const params = new URLSearchParams()
