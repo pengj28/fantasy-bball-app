@@ -8,15 +8,17 @@ backend/data/*.html
 # the repo root would otherwise show up as committable paid content.
 *Hashtag Basketball*
 
-# Game-log cache for the self-play harness's independent scorer. Public NBA data,
-# derived, and regenerable in one second:
-#   .venv/bin/python backend/scripts/fetch_game_logs.py
-backend/data/game_logs_*.npz
-
-# Daily-schedule cache for Phase 12's S3 lineup measurement. Same contract as the game
-# logs above -- public NBA data, derived, and regenerable in one command:
+# NOT IGNORED, deliberately: backend/data/game_logs_<finished season>.npz and
+# backend/data/schedule_*.npz. Public NBA data, under 1.2 MB together, and committed so a
+# fresh clone runs without a network round trip first: the Matchup sim needs the
+# schedule, and the covariance fit, PF rates and backtests need two finished seasons.
+#   .venv/bin/python backend/scripts/fetch_game_logs.py --season 2025-26
 #   .venv/bin/python backend/scripts/fetch_schedule.py
-backend/data/schedule_*.npz
+#
+# THE SEASON IN PROGRESS STAYS IGNORED. The season helper refetches it every few hours
+# (projections/live.py), so committing it would churn daily and be stale on arrival.
+# When the season ends, fetch it once more and move this line to the next season.
+backend/data/game_logs_2026-27.npz
 
 # NOT IGNORED, deliberately: backend/data/pf_rates.json
 #
