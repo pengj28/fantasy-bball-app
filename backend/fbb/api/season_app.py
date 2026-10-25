@@ -36,6 +36,7 @@ from ..league.events import get_draft_log  # noqa: E402
 from ..model.imputation import project_rosters  # noqa: E402
 from ..pricing.board import static_board  # noqa: E402
 from . import live_projections  # noqa: E402
+from .players import players_payload  # noqa: E402
 from . import snapshot as snapshot_module  # noqa: E402
 from .common import add_ledger_routes, draft, guard, mount_frontend, new_app  # noqa: E402
 from .espn import (  # noqa: E402
@@ -195,6 +196,15 @@ def read_waivers(
     board = static_board()
     return guard(lambda: waiver_payload(
         board, draft().state(), team=team, limit=limit, drop=drop
+    ))
+
+
+@app.get("/api/players")
+def read_players() -> dict:
+    """The Player Stats tab: every player's live per-game line, ranked, with his owner
+    and his preseason rank."""
+    return guard(lambda: players_payload(
+        static_board(), static_board(live=False), draft().state(),
     ))
 
 

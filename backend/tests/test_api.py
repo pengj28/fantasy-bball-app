@@ -473,3 +473,20 @@ def test_a_clone_without_the_projections_page_gets_told_what_to_save(tmp_path, m
     assert response.status_code == 503
     assert "hashtag_projections.html" in response.json()["detail"]
     assert "Getting the projections" in response.json()["detail"]
+
+
+def test_player_stats_rows_carry_owner_live_line_and_preseason_rank():
+    """The Player Stats tab: every projected player, ranked, with who owns him and where
+    he stood preseason. With no live logs (conftest), live and preseason agree."""
+    from backend.fbb.api.season_app import app as season_app
+
+    response = TestClient(season_app).get("/api/players")
+    assert response.status_code == 200, response.json()
+    data = response.json()
+    rows = data["rows"]
+    assert [r["rank"] for r in rows] == list(range(1, len(rows) + 1))
+    assert {c["key"] for c in data["categories"]} == set(get_settings().categories)
+    top = rows[0]
+    assert top["preseason"]["rank"] == top["rank"]
+    assert top["live_games"] == 0
+    assert {"fga", "fta", "mpg", "owner", "value", "stats"} <= set(top)

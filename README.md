@@ -7,7 +7,7 @@ own URL and its own league state:
 | App | URL | Tabs | State lives in |
 |---|---|---|---|
 | **Draft helper** | <http://127.0.0.1:8001> | **Draft** (live auction pricing: market price, walk-away bid, punt standings; "My Team" is its sidebar) · **Rosters** (fix a misheard price, move a lot) | `backend/data/draft/` |
-| **Season helper** | <http://127.0.0.1:8000> | **Rosters** (+ IR, + ESPN sync) · **Waivers** · **League board** · **Trades** · **Matchup sim** · **Pre-draft** | `backend/data/season/` |
+| **Season helper** | <http://127.0.0.1:8000> | **Rosters** (+ IR, + ESPN sync) · **Waivers** · **League board** · **Trades** · **Matchup sim** · **Player stats** | `backend/data/season/` |
 
 **The only thing that crosses between them is one file.** When the auction is over, the
 draft helper's **Export to season** saves `draft-handoff-<date>.json`; the season helper's
@@ -216,9 +216,9 @@ imputed, not shown as empty), and lists changed positions and games-played forec
 Hashtag's GP is the only injury signal the model gets besides your own IR flag. Then run
 the full test suite: several tests build their pool from the live file.
 
-**Keep the auction's own file.** The season helper's Pre-draft tab shows the draft board
-exactly as it stood at pick 0, frozen, so a refresh never rewrites it; its Rosters tab
-prices each team's active players off the same frozen board ("board $"). A draft handoff
+**Keep the auction's own file.** The season helper's Rosters tab prices each team's
+active players off the draft board exactly as it stood at pick 0, frozen ("board $"), so a
+refresh never rewrites it. (Its Player stats tab is the opposite: the live projections.) A draft handoff
 carries that board, so importing one writes it. For the 2026-27 league its source is
 archived as `backend/data/hashtag_projections_2026-09-16.html` (gitignored like the live
 page). To rebuild the frozen board by hand:
@@ -544,8 +544,8 @@ lands on screen. A third player into two IR slots is refused the same way.
   your seat;
 - every **purchase in draft order** — player (with his name, for a human reading the
   file), team, price, IR flag;
-- the **board as it stood at pick 0**, frozen. The season helper's Pre-draft tab and the
-  Rosters tab's "board $" are built from it. Only the draft helper can build it honestly:
+- the **board as it stood at pick 0**, frozen. The season helper's Rosters tab's
+  "board $" is built from it. Only the draft helper can build it honestly:
   it is the auction's own board, from the projections it auctioned on.
 
 It works at any fill and says how full the draft is first — a real auction can end with a

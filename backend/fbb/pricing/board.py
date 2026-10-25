@@ -75,8 +75,13 @@ class StaticBoard:
                 "team": player.team,
                 "positions": list(player.positions),
                 "gp": player.gp,
+                "mpg": player.mpg,
                 # Games this season already folded into the line (season helper only).
                 "live_games": player.live_games,
+                # The volumes behind the two percentages: a 90% shooter on 2 attempts and
+                # on 9 are different players for a team's FT%.
+                "fgm": player.fgm, "fga": player.fga,
+                "ftm": player.ftm, "fta": player.fta,
                 "baseline_value": float(scored.baseline_value[i]),
                 "aggregate_gscore": float(scored.aggregate[i]),
                 "vor": float(self.replacement.vor[i]),
@@ -102,12 +107,13 @@ class StaticBoard:
         return out
 
 
-def static_board(path: str | Path | None = None) -> StaticBoard:
-    """Build (or return the cached) static board."""
-    return _cached_board(load_pool(path), settings_version())
+def static_board(path: str | Path | None = None, *, live: bool = True) -> StaticBoard:
+    """Build (or return the cached) static board. `live=False`: the board over the
+    projections as saved, even in the season helper (see `load_pool`)."""
+    return _cached_board(load_pool(path, live=live), settings_version())
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def _cached_board(pool: Pool, _settings_version: int) -> StaticBoard:
     scored = score_pool(pool.players)
     replacement = compute_replacement(pool.players, scored.baseline_value)

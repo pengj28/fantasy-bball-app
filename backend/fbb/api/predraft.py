@@ -7,9 +7,9 @@ once the draft is concluded the Draft tab only shows the leftovers. So
 the draft helper runs the ordinary snapshot ONCE, at an empty draft, when it exports the
 handoff bundle (`handoff.py`), and the season helper writes it to its own store as
 `predraft_snapshot.json`. `backend/scripts/freeze_predraft.py` rebuilds it by hand from an
-archived projections file. The Pre-draft tab renders that file with the same
-`Board` component the Draft tab uses, so it is the board the room was bidding from rather
-than an imitation of it.
+archived projections file. No tab renders it whole any more: the
+season helper's Player stats tab, which replaced the Pre-draft tab, shows the LIVE
+projections instead (`api/players.py`).
 
 The same file also prices the Rosters tab's "board value": each team's non-IR players at
 their pre-draft market price.

@@ -1,0 +1,247 @@
+import { useEffect, useMemo, useState } from 'react'
+import * as api from './api'
+import { matches } from '../shared/fold'
+
+// The Player Stats tab: every projected player's per-game line as the model sees it NOW.
+//
+// It replaced the Pre-draft tab, which showed the auction board frozen at pick 0. The
+// frozen board still exists and the Rosters tab still prices from it ("board $"); this
+// tab shows the live projections instead: the saved Hashtag line with every game played
+// this season folded in (backend/fbb/projections/live.py), refetched daily by the
+// backend. So these numbers move on their own, and the header says through which day.
+//
+// RANKED BY THE MODEL'S VALUE, not by one stat: the board's aggregate G-score times
+// availability. The +/- column is how far that rank has moved from the preseason
+// projections, and every stat cell's tooltip gives its preseason number, so "why did he
+// jump" is one hover away.
+//
+// Fetches on its own, so a failure here cannot blank another tab. It refetches when the
+// league changes (`version`) and when the backend reports newer game logs (`refreshKey`).
+
+const POSITIONS = ['PG', 'SG', 'SF', 'PF', 'C']
+const OWNERSHIP = [['all', 'All'], ['fa', 'Free agents'], ['mine', 'My team']]
+
+export default function PlayerStats({ version, refreshKey }) {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const [positions, setPositions] = useState([])
+  const [ownership, setOwnership] = useState('all')
+  const [sort, setSort] = useState(null)
+
+  useEffect(() => {
+    let live = true
+    api.getPlayers()
+      .then((next) => { if (live) { setData(next); setError('') } })
+      .catch((e) => { if (live) setError(e.message) })
+    return () => { live = false }
+  }, [version, refreshKey])
+
+  const shown = useMemo(() => {
+    if (!data) return []
+    const filtered = data.rows.filter((row) => {
+      if (query && !matches(row.name, query)) return false
+      if (positions.length && !row.positions.some((p) => positions.includes(p))) return false
+      if (ownership === 'fa' && row.owner) return false
+      if (ownership === 'mine' && row.owner !== data.my_team) return false
+      return true
+    })
+    if (!sort) return filtered
+    const key = sortValue(sort.key)
+    return [...filtered].sort((a, b) => sort.direction * (key(a) - key(b)))
+  }, [data, query, positions, ownership, sort])
+
+  if (error) return <div className="tab-body"><div className="error">{error}</div></div>
+  if (!data) return <div className="tab-body dim">Loading player stats…</div>
+
+  const categories = data.categories
+
+  // First click sorts best first: high for most stats, low for turnovers and rank.
+  function toggleSort(key, ascendingFirst = false) {
+    const first = ascendingFirst ? 1 : -1
+    setSort((current) => {
+      if (!current || current.key !== key) return { key, direction: first }
+      if (current.direction === first) return { key, direction: -first }
+      return null
+    })
+  }
+
+  function SortHeader({ sortKey, label, title, ascendingFirst = false, className = 'num statcol' }) {
+    const active = sort && sort.key === sortKey
+    return (
+      <th
+        className={`${className} sortable ${active ? 'sorted' : ''}`}
+        onClick={() => toggleSort(sortKey, ascendingFirst)}
+        title={title ? `${title} — click to sort` : 'Click to sort'}
+      >
+        {label}
+        <span className="sort-arrow">{active ? (sort.direction === -1 ? '▾' : '▴') : ''}</span>
+      </th>
+    )
+  }
+
+  function togglePosition(position) {
+    setPositions((current) => current.includes(position)
+      ? current.filter((p) => p !== position)
+      : [...current, position])
+  }
+
+  return (
+    <div className="player-stats">
+      <section className="board">
+        <div className="board-filters">
+          <input
+            className="board-search"
+            value={query}
+            placeholder="Find a player…"
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {POSITIONS.map((position) => (
+            <button
+              key={position}
+              type="button"
+              className={`chip ${positions.includes(position) ? 'on' : ''}`}
+              onClick={() => togglePosition(position)}
+            >
+              {position}
+            </button>
+          ))}
+          <span className="filter-gap" />
+          {OWNERSHIP.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`chip ${ownership === key ? 'on' : ''}`}
+              onClick={() => setOwnership(key)}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="count">{shown.length} of {data.rows.length} players · per game</span>
+        </div>
+        <div className="board-scroll">
+          <table>
+            <thead>
+              <tr>
+                <SortHeader sortKey="rank" label="#" ascendingFirst
+                  title="Rank by the model's value" />
+                <SortHeader sortKey="move" label="±"
+                  title="Rank change since the preseason projections" />
+                <th>Player</th>
+                <th>NBA</th>
+                <th>Owner</th>
+                <SortHeader sortKey="gp" label="GP" title="Projected games, full season" />
+                <SortHeader sortKey="live_games" label="G"
+                  title="Games played this season, already folded into the line" />
+                <SortHeader sortKey="mpg" label="MPG" />
+                {categories.map((c) => (
+                  <SortHeader
+                    key={c.key}
+                    sortKey={`stat:${c.key}`}
+                    label={c.label}
+                    ascendingFirst={c.lower_is_better}
+                  />
+                ))}
+                <SortHeader sortKey="value" label="Value"
+                  title="The model's value: aggregate G-score x availability" />
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((row) => (
+                <tr key={row.person_id} className={row.owner === data.my_team ? 'mine' : ''}>
+                  <td className="num dim">{row.rank}</td>
+                  <td className={`num ${moveTone(row)}`} title={moveTitle(row)}>
+                    {moveLabel(row)}
+                  </td>
+                  <td className="name">
+                    {row.name}
+                    <span className="chips">
+                      {row.positions.map((p) => <span key={p} className="mini">{p}</span>)}
+                    </span>
+                  </td>
+                  <td className="dim">{row.team ?? ''}</td>
+                  <td className={row.owner ? '' : 'dim'}>
+                    {row.owner ?? 'FA'}{row.ir ? <span className="mini">IR</span> : null}
+                  </td>
+                  <td className="num">{row.gp}</td>
+                  <td className="num dim">{row.live_games || ''}</td>
+                  <td className="num" title={was(row, 'mpg', row.preseason?.mpg, 1)}>
+                    {row.mpg.toFixed(1)}
+                  </td>
+                  {categories.map((c) => (
+                    <StatCell key={c.key} row={row} category={c} />
+                  ))}
+                  <td className="num" title={was(row, 'value', row.preseason?.value, 2)}>
+                    {row.value.toFixed(2)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <footer className="caveat">
+        <strong>Live projections.</strong> Each line is the saved preseason projection updated
+        with every game played so far, weighted by how much a few games actually say (a hot
+        week moves a player less than his raw average). Hover a number for its preseason
+        value. Percentages show attempts per game in the tooltip.
+      </footer>
+    </div>
+  )
+}
+
+function StatCell({ row, category }) {
+  const value = row.stats[category.key]
+  const before = row.preseason?.stats?.[category.key]
+  if (category.kind === 'percentage') {
+    const [made, tried, triedBefore] = category.key === 'fg_pct'
+      ? [row.fgm, row.fga, row.preseason?.fga]
+      : [row.ftm, row.fta, row.preseason?.fta]
+    const lines = [`${made.toFixed(1)} / ${tried.toFixed(1)} per game`]
+    if (before != null) {
+      lines.push(`Preseason ${(before * 100).toFixed(1)}% on ${triedBefore.toFixed(1)} attempts`)
+    }
+    return (
+      <td className="num statcol" title={lines.join('\n')}>
+        {(value * 100).toFixed(1)}
+      </td>
+    )
+  }
+  return (
+    <td className="num statcol" title={before == null ? '' : `Preseason ${before.toFixed(1)}`}>
+      {value.toFixed(1)}
+    </td>
+  )
+}
+
+function sortValue(key) {
+  if (key.startsWith('stat:')) {
+    const stat = key.slice(5)
+    return (row) => row.stats[stat]
+  }
+  if (key === 'move') return (row) => (row.preseason ? row.preseason.rank - row.rank : 0)
+  return (row) => row[key]
+}
+
+function moveLabel(row) {
+  if (!row.preseason) return ''
+  const move = row.preseason.rank - row.rank
+  if (move === 0) return ''
+  return move > 0 ? `+${move}` : `${move}`
+}
+
+function moveTone(row) {
+  if (!row.preseason) return ''
+  const move = row.preseason.rank - row.rank
+  return move > 0 ? 'pos' : move < 0 ? 'neg' : ''
+}
+
+function moveTitle(row) {
+  if (!row.preseason) return ''
+  return `Preseason rank ${row.preseason.rank}`
+}
+
+function was(row, field, before, digits) {
+  if (before == null) return ''
+  return `Preseason ${before.toFixed(digits)}`
+}

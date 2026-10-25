@@ -828,10 +828,6 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   opacity: 0.7;
 }
 
-/* Pre-draft tab: the Draft tab's board, full width, with a one-line note above it. */
-.predraft-layout { padding: 12px 16px; }
-.predraft-note { margin: 0 0 8px; }
-
 /* Rosters: pre-draft board value beside the team name. Accent, not money-yellow, so it
    does not read as another budget figure. */
 .board-value {
@@ -984,3 +980,9 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
 .sim-slate-table tr.clickable { cursor: pointer; }
 .sim-sofar { margin: 0.5rem 0; }
 .played { font-size: 0.7rem; color: var(--money); cursor: help; }
+
+/* -- player stats (season helper) ----------------------------------------- */
+.player-stats { padding: 12px 16px; }
+.player-stats tbody tr { cursor: default; }
+.player-stats tbody tr.mine { box-shadow: inset 2px 0 0 var(--accent); }
+.filter-gap { width: 10px; }

@@ -31,7 +31,11 @@ export const analyseTrade = (trade) => post('/trade', trade)
 export const analysePickup = (pickup) => post('/pickup', pickup)
 // Analysing writes nothing; THIS records the trade on the real rosters, atomically.
 export const executeTrade = (trade) => post('/trade/execute', trade)
-// The frozen pre-draft board -- a file the draft handoff brought, never recomputed.
+// The Player Stats tab: every player's live per-game line, ranked, with his owner and
+// his preseason rank. Reads only.
+export const getPlayers = () => call('/players')
+// The frozen pre-draft board -- a file the draft handoff brought, never recomputed. No
+// tab shows it any more; the Rosters tab reads its prices as "board $".
 export const getPredraft = () => call('/predraft')
 // The matchup simulator: lineups and each player's games for one week, then a run.
 // Both write nothing. `week` is any ISO date inside the week; omitted, the current one.

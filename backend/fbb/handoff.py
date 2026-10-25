@@ -11,7 +11,7 @@ auction. It carries what the season genuinely needs and nothing else:
     along so the file can be read by a human and so a player the season app's projections
     do not cover still shows by name.
   * `predraft` -- the draft board as it stood at pick 0, frozen. It is what the season
-    app's Pre-draft tab and the Rosters tab's "board $" read, and it can only be built
+    app's Rosters tab's "board $" reads, and it can only be built
     honestly by the draft helper, mid-auction mode, from the projections it auctioned on.
 
 NOT THE DRAFT LOG. The season ledger starts from the auction's RESULT -- one `record` per

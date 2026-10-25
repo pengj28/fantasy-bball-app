@@ -20,7 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..settings import get_settings
-from . import live
+from . import live as live_module
 from .hashtag import parse_projections
 from .identity import IdentityResolver
 from .overrides import OVERRIDES_PATH, apply_overrides
@@ -51,8 +51,11 @@ class Pool:
         return {p.person_id: p for p in self.players}
 
 
-def load_pool(path: str | Path | None = None) -> Pool:
-    """Load and cache the pool. Pass an explicit path to bypass the default location."""
+def load_pool(path: str | Path | None = None, *, live: bool = True) -> Pool:
+    """Load and cache the pool. Pass an explicit path to bypass the default location.
+
+    `live=False` is the projections exactly as saved even in the season helper -- the
+    preseason baseline the Player Stats tab compares the live line against."""
     resolved = Path(path) if path else _default_path()
     proj_mtime = resolved.stat().st_mtime_ns if resolved.exists() else 0
     ovr_mtime = OVERRIDES_PATH.stat().st_mtime_ns if OVERRIDES_PATH.exists() else 0
@@ -64,7 +67,7 @@ def load_pool(path: str | Path | None = None) -> Pool:
     # here the cache, not an import, is what would freeze the stale answer.
     # The live layer is in the key as the game-log file's path and mtime, or None when
     # it is off -- in the draft helper, in scripts, or before the first fetch.
-    logs = live.logs_path() if live.live_enabled() else None
+    logs = live_module.logs_path() if live and live_module.live_enabled() else None
     live_key = (str(logs), logs.stat().st_mtime_ns) if logs and logs.exists() else None
     return _load_cached(
         str(resolved), proj_mtime, ovr_mtime, pf_mtime, "pf" in get_settings().categories,
@@ -137,9 +140,9 @@ def _load_cached(
     # The live update comes AFTER PF, so the modelled foul rate is the prior that real
     # fouls update, and BEFORE overrides, which stay the operator's final word.
     if live_key is not None:
-        rows = live.load_rows()
+        rows = live_module.load_rows()
         if rows is not None:
-            fouled = live.apply_live(fouled, rows)
+            fouled = live_module.apply_live(fouled, rows)
     final = apply_overrides(fouled)
 
     return Pool(

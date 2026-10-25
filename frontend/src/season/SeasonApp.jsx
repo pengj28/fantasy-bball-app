@@ -5,7 +5,7 @@ import Settings from '../shared/Settings'
 import EspnSync from './EspnSync'
 import ImportDraft from './ImportDraft'
 import LeagueBoard from './LeagueBoard'
-import Predraft from './Predraft'
+import PlayerStats from './PlayerStats'
 import Simulator from './Simulator'
 import TradeAnalyzer from './TradeAnalyzer'
 import Waivers from './Waivers'
@@ -35,7 +35,7 @@ const TABS = [
   ['board', 'League board'],
   ['trade', 'Trades'],
   ['sim', 'Matchup sim'],
-  ['predraft', 'Pre-draft'],
+  ['players', 'Player stats'],
 ]
 
 export default function SeasonApp() {
@@ -262,7 +262,12 @@ export default function SeasonApp() {
         />
       )}
       {tab === 'sim' && <Simulator version={draft.version} me={me.name} />}
-      {tab === 'predraft' && <Predraft key={predraftKey} />}
+      {tab === 'players' && (
+        <PlayerStats
+          version={draft.version}
+          refreshKey={`${projections?.games_through}|${projections?.logs_fetched}`}
+        />
+      )}
 
       {showImport && (
         <ImportDraft
