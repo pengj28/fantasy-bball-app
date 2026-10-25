@@ -130,9 +130,44 @@ untouched. See [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Setup
 
+From a fresh clone, with Python 3.10+ and Node 20+ installed:
+
+```bash
+./setup.sh
+```
+
+It builds `.venv`, installs the frontend, and then needs **one thing this repo cannot
+ship**: the projections page, a paid Hashtag Basketball page you save yourself (see
+[Getting the projections](#getting-the-projections)). Without it, setup installs everything,
+prints exactly what to save where, and stops. With it, setup validates the page with
+`check_import.py` and starts both apps:
+
+| App | URL |
+|---|---|
+| Season helper | <http://127.0.0.1:8000> |
+| Draft helper | <http://127.0.0.1:8001> |
+
+Then link your ESPN league in the season helper (Rosters tab). **Set up from ESPN** builds
+the teams, rosters and auction prices from ESPN itself. A private league also needs your
+`espn_s2` and `SWID` cookies.
+
+What the repo carries and what it does not:
+
+| | In git | Where it comes from otherwise |
+|---|---|---|
+| Code, fitted constants (`covariance_fit.json`, `pf_rates.json`), name aliases | yes | |
+| NBA game logs for finished seasons, the season's schedule | yes | public NBA data |
+| This season's game logs | no | the season helper fetches them itself, every few hours |
+| The Hashtag projections page, and the frozen pre-draft board built from it | **no** | paid content: save your own |
+| Your league: settings, rosters, ESPN link, cookies | **no** | ESPN sync, or a draft-helper export |
+
+Afterwards, `./reload.sh` rebuilds the frontend and restarts the apps. By hand, setup is:
+
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+(cd frontend && npm ci)
+./reload.sh
 ```
 
 ## Getting the projections

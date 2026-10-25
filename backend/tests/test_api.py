@@ -461,3 +461,15 @@ def test_health_reports_the_pool_loaded(client):
 
     assert body["ok"] is True
     assert body["players"] > 200
+
+
+def test_a_clone_without_the_projections_page_gets_told_what_to_save(tmp_path, monkeypatch):
+    """The repo never ships the paid page, so a fresh clone has none. That must read as
+    an instruction (503, with the path), not as an opaque 500."""
+    from backend.fbb.api.season_app import app as season_app
+
+    monkeypatch.setenv("PROJECTIONS_PATH", str(tmp_path / "hashtag_projections.html"))
+    response = TestClient(season_app).get("/api/league")
+    assert response.status_code == 503
+    assert "hashtag_projections.html" in response.json()["detail"]
+    assert "Getting the projections" in response.json()["detail"]

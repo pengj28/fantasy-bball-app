@@ -31,6 +31,7 @@ from .. import workspace
 from ..espn.client import EspnError
 from ..league.events import DraftLogError, get_draft_log
 from ..league.state import Draft, DraftError, check_state, derive
+from ..projections.hashtag import ProjectionSourceError
 from ..projections.overrides import OverrideError
 from ..pricing.board import static_board
 from ..settings import get_settings, update_settings
@@ -104,11 +105,17 @@ def guard(fn, *args, **kwargs):
     becomes an opaque 500. That mattered most on the one read endpoint: a log the league
     settings no longer fit -- a renamed team, say -- blanked the whole screen with no
     message instead of printing the domain error's own sentence.
+
+    A MISSING OR UNUSABLE PROJECTIONS PAGE is a 503, not a bug: every analysis needs it,
+    a fresh clone does not have it (the repo never ships it), and its message says what
+    to save where.
     """
     try:
         return fn(*args, **kwargs)
     except (DraftError, DraftLogError, OverrideError, EspnError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
+    except ProjectionSourceError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
 
 def new_app(title: str, mode: str, *, dev_port: int,
