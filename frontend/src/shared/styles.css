@@ -298,6 +298,14 @@ aside { display: flex; flex-direction: column; gap: 12px; }
   font-size: 11px; color: var(--dim);
 }
 .chip.on { background: var(--accent); border-color: var(--accent); color: #0d1018; }
+/* The Player Stats team picker: a select dressed as a chip. Its options keep the page's
+   own colours, since a lit chip's dark text would be unreadable in the open list. */
+select.team-chip {
+  background: var(--bg); border: 1px solid var(--line);
+  font: inherit; font-size: 11px; cursor: pointer;
+}
+select.team-chip.on { background: var(--accent); border-color: var(--accent); color: #0d1018; }
+select.team-chip option { background: var(--bg); color: var(--text); }
 .count { margin-left: auto; color: var(--dim); font-size: 11px; }
 
 .board-scroll { max-height: calc(100vh - 220px); overflow: auto; }

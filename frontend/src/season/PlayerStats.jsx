@@ -19,9 +19,12 @@ import { matches } from '../shared/fold'
 // league changes (`version`) and when the backend reports newer game logs (`refreshKey`).
 
 const POSITIONS = ['PG', 'SG', 'SF', 'PF', 'C']
-const OWNERSHIP = [['all', 'All'], ['fa', 'Free agents'], ['mine', 'My team']]
+const OWNERSHIP = [['all', 'All'], ['fa', 'Free agents']]
 
-export default function PlayerStats({ version, refreshKey }) {
+// ANY ROSTER, NOT JUST YOURS. Beside All and Free agents, a dropdown of every team in the
+// league shows that team's whole roster, IR included. `ownership` is 'all', 'fa', or the
+// name of the team picked; a team that has since been renamed falls back to 'all'.
+export default function PlayerStats({ version, refreshKey, teams = [] }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
@@ -37,19 +40,21 @@ export default function PlayerStats({ version, refreshKey }) {
     return () => { live = false }
   }, [version, refreshKey])
 
+  const team = teams.includes(ownership) ? ownership : null
+
   const shown = useMemo(() => {
     if (!data) return []
     const filtered = data.rows.filter((row) => {
       if (query && !matches(row.name, query)) return false
       if (positions.length && !row.positions.some((p) => positions.includes(p))) return false
       if (ownership === 'fa' && row.owner) return false
-      if (ownership === 'mine' && row.owner !== data.my_team) return false
+      if (team && row.owner !== team) return false
       return true
     })
     if (!sort) return filtered
     const key = sortValue(sort.key)
     return [...filtered].sort((a, b) => sort.direction * (key(a) - key(b)))
-  }, [data, query, positions, ownership, sort])
+  }, [data, query, positions, ownership, team, sort])
 
   if (error) return <div className="tab-body"><div className="error">{error}</div></div>
   if (!data) return <div className="tab-body dim">Loading player stats…</div>
@@ -111,12 +116,25 @@ export default function PlayerStats({ version, refreshKey }) {
             <button
               key={key}
               type="button"
-              className={`chip ${ownership === key ? 'on' : ''}`}
+              className={`chip ${ownership === key || (key === 'all' && !team && ownership !== 'fa') ? 'on' : ''}`}
               onClick={() => setOwnership(key)}
             >
               {label}
             </button>
           ))}
+          <select
+            className={`chip team-chip ${team ? 'on' : ''}`}
+            value={team ?? ''}
+            onChange={(e) => setOwnership(e.target.value || 'all')}
+            title="Show one team's whole roster, IR included"
+          >
+            <option value="">Team…</option>
+            {teams.map((name) => (
+              <option key={name} value={name}>
+                {name}{name === data.my_team ? ' (you)' : ''}
+              </option>
+            ))}
+          </select>
           <span className="count">{shown.length} of {data.rows.length} players · per game</span>
         </div>
         <div className="board-scroll">

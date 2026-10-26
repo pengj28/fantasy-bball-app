@@ -266,6 +266,7 @@ export default function SeasonApp() {
       {tab === 'players' && (
         <PlayerStats
           version={draft.version}
+          teams={league.team_names}
           refreshKey={`${projections?.games_through}|${projections?.logs_fetched}`}
         />
       )}
