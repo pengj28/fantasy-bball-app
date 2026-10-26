@@ -41,10 +41,11 @@ updated player carries this in `PlayerProjection.projection_error`, and
 `variance.projection_errors` reads it everywhere Omega is used.
 
 WHAT IT ASSUMES, stated rather than buried:
-  * A player's true rate is fixed within the season. A trade or a role change is pooled
-    with the games before it, so the update reacts at the speed of the evidence rather
-    than of the news. `check_live_update.py` backtests the update on 2025-26 with the
-    drift included.
+  * A player's true rate is fixed between trades. A TRADE restarts the update from the
+    posterior at the trade date with the preseason uncertainty (`apply_live`). A role
+    change on the same team is pooled with the games before it, so the update reacts at
+    the speed of the evidence rather than of the news. `check_live_update.py` backtests
+    both on 2025-26 with the drift included.
   * S is evaluated at the PRIOR rate, so the weight cannot feed back on the data.
   * Availability (gp) is NOT updated. Hashtag's GP is a durability forecast, and missed
     games come in spells, so a first-week absence says little about March. Injuries
@@ -186,7 +187,8 @@ def apply_live(
     """
     fit = fit or load_covariance_fit()
     rows = align_ids(rows, players)
-    order = np.argsort(rows.person_id, kind="stable")
+    # Date order within each player, so his games split cleanly into team stints.
+    order = np.lexsort((rows.date, rows.person_id))
     ids = rows.person_id[order]
     starts = np.searchsorted(ids, [p.person_id for p in players], side="left")
     ends = np.searchsorted(ids, [p.person_id for p in players], side="right")
@@ -195,40 +197,67 @@ def apply_live(
     if not played:
         return list(players)
 
-    prior = np.array([[getattr(players[i], s) for s in RAW_STATS] for i in played])
-    games = np.array([ends[i] - starts[i] for i in played], dtype=float)
     blocks = [order[starts[i]:ends[i]] for i in played]
-    sample = np.array([rows.stats[b].mean(axis=0) for b in blocks])
-    rates, omega_post, _ = posterior(prior, sample, games, fit)
-    omega_live = live_error(omega_post, fit)
+    stints = [team_stints(rows.team_id[b]) for b in blocks]
+    rates = np.array([[getattr(players[i], s) for s in RAW_STATS] for i in played])
+    mpg = np.array([players[i].mpg for i in played], dtype=float)
+    omega_post = np.empty((len(played), len(RAW_STATS), len(RAW_STATS)))
 
-    # Minutes are not one of the twelve stats the fit covers. They move with the weight
-    # the fit gives ATTEMPTS ALONE, the box-score stat that tracks minutes most closely:
-    # Omega_fga / (Omega_fga + S_fga / n). NOT the fga diagonal of the gain matrix K: in a
-    # multivariate update each diagonal entry is offset by negative weights on correlated
-    # stats, so used alone it is three or four times too big (0.74 for Jokic after two
-    # games, against 0.17 here), and it put the Nuggets atop the minutes column after one
-    # overtime game. Display and the (inert) foul model read mpg; nothing is priced off it.
-    fga = _COL["fga"]
-    omega_fga = fit.projection_error[fga, fga]
-    noise_fga = per_game_covariance(prior, fit)[:, fga, fga] / games
-    minutes_weight = omega_fga / (omega_fga + noise_fga)
+    # A TRADE RESTARTS THE UPDATE. Each team stint is its own posterior: the first starts
+    # from the projection, each later one from where the last ended, and every one with
+    # the PRESEASON Omega -- a new team makes the old posterior's certainty stale. Pooling
+    # a traded player's games instead lets months on the old team outvote his new role.
+    # Replayed on every one-move trade of two seasons (19 and 24 players, 12+ mpg, 10+
+    # games before and 20+ after), restarting cut the relative MSE against his rest of
+    # season to 0.82 / 0.86 of pooling after 3 games on the new team, 0.86 / 0.80 after
+    # 10. Restarting with the posterior's own (smaller) error got about half that gain,
+    # and a larger-than-preseason Omega no more: the preseason Omega is the fit.
+    for round_ in range(max(len(s) for s in stints)):
+        now = [j for j, s in enumerate(stints) if len(s) > round_]
+        games = np.array([len(stints[j][round_]) for j in now], dtype=float)
+        picked = [blocks[j][stints[j][round_]] for j in now]
+        sample = np.array([rows.stats[b].mean(axis=0) for b in picked])
+        minutes = np.array([rows.minutes[b].mean() for b in picked])
+        mpg[now] += _minutes_weight(rates[now], games, fit) * (minutes - mpg[now])
+        rates[now], omega_post[now], _ = posterior(rates[now], sample, games, fit)
+    omega_live = live_error(omega_post, fit)
 
     out = list(players)
     for j, i in enumerate(played):
         p = players[i]
-        block = blocks[j]
-        latest = block[np.argmax(rows.date[block])]
-        mpg = p.mpg + minutes_weight[j] * (float(rows.minutes[block].mean()) - p.mpg)
+        latest = blocks[j][-1]
         out[i] = replace(
             p,
             **{s: float(rates[j, c]) for c, s in enumerate(RAW_STATS)},
-            mpg=mpg,
+            mpg=float(mpg[j]),
             team=_team_now(p.team, int(rows.team_id[latest])),
             projection_error=tuple(float(v) for v in omega_live[j].ravel()),
-            live_games=int(games[j]),
+            live_games=len(blocks[j]),
         )
     return out
+
+
+def team_stints(team_ids: np.ndarray) -> list[np.ndarray]:
+    """Index arrays of each run of consecutive games for one team, oldest first.
+    `team_ids` is one player's games in date order."""
+    cuts = np.flatnonzero(team_ids[1:] != team_ids[:-1]) + 1
+    return np.split(np.arange(len(team_ids)), cuts)
+
+
+def _minutes_weight(prior: np.ndarray, games: np.ndarray, fit: CovarianceFit) -> np.ndarray:
+    """How far minutes move toward the sample. Minutes are not one of the twelve stats
+    the fit covers; they move with the weight the fit gives ATTEMPTS ALONE, the box-score
+    stat that tracks minutes most closely: Omega_fga / (Omega_fga + S_fga / n). NOT the
+    fga diagonal of the gain matrix K: in a multivariate update each diagonal entry is
+    offset by weights on correlated stats, so used alone it is too big: 0.28 for Jokic
+    after two games, against 0.17 here. (It was 0.74 while PTS was still updated as a
+    twelfth stat -- see `posterior` -- and that put the Nuggets atop the minutes column
+    after one overtime game.) Display and the (inert) foul model read mpg; nothing is
+    priced off it."""
+    fga = _COL["fga"]
+    omega_fga = fit.projection_error[fga, fga]
+    noise_fga = per_game_covariance(prior, fit)[:, fga, fga] / games
+    return omega_fga / (omega_fga + noise_fga)
 
 
 def _team_now(projected: str | None, team_id: int) -> str | None:

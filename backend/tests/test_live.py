@@ -161,6 +161,38 @@ def test_a_traded_player_takes_the_team_of_his_latest_game():
     assert live.apply_live([p], rows)[0].team == "LAL"
 
 
+def test_a_trade_restarts_the_update_from_the_trade_date():
+    """Twenty games on the old team at his projection, then three hot ones on the new.
+    Pooled, the twenty outvote the three; restarted with the preseason Omega at the
+    trade, the new role counts as fresh evidence, and he carries more uncertainty."""
+    p = _on("DEN", _player("Traded", mpg=30.0))
+    before = [(p.person_id, DEN, _line(p), 30.0)] * 20
+    traded = live.apply_live([p], _rows(before + [(p.person_id, LAL, _hot(p), 36.0)] * 3))[0]
+    stayed = live.apply_live([p], _rows(before + [(p.person_id, DEN, _hot(p), 36.0)] * 3))[0]
+
+    fit = load_covariance_fit()
+    assert traded.live_games == stayed.live_games == 23
+    assert traded.pts > stayed.pts > p.pts
+    assert traded.mpg > stayed.mpg > p.mpg
+    k = len(RAW_STATS)
+    trace = lambda q: np.trace(np.reshape(q.projection_error, (k, k)))  # noqa: E731
+    assert trace(stayed) < trace(traded) <= np.trace(fit.projection_error) + 1e-9
+    # Exactly a fresh three-game update of where the twenty left him.
+    at_trade = live.apply_live([p], _rows(before))[0]
+    fresh = live.posterior(_line(at_trade)[None], _hot(p)[None], np.array([3.0]), fit)[0][0]
+    assert _line(traded) == pytest.approx(fresh)
+
+
+def test_stints_follow_the_dates_not_the_row_order():
+    p = _on("DEN", _player("Traded"))
+    rows = _rows([(p.person_id, DEN, _line(p), 30.0)] * 5 + [(p.person_id, LAL, _hot(p), 34.0)] * 2)
+    shuffled = np.random.default_rng(3).permutation(len(rows.person_id))
+    mixed = replace(rows, person_id=rows.person_id[shuffled], team_id=rows.team_id[shuffled],
+                    game_id=rows.game_id[shuffled], date=rows.date[shuffled],
+                    stats=rows.stats[shuffled], minutes=rows.minutes[shuffled])
+    assert live.apply_live([p], mixed)[0] == live.apply_live([p], rows)[0]
+
+
 def test_a_source_alias_for_the_same_team_is_not_a_trade():
     p = _on("SA", _player("Spurs"))          # Hashtag writes SA, the NBA SAS
     rows = _rows([(p.person_id, 1610612759, _line(p), 30.0)])

@@ -275,6 +275,13 @@ average alone is 7.1, 2.9, 1.1 and 0.66 -- far worse early, and still worse at 3
 The fitted Omega is also checked for calibration: scaling it by 0.5 or 2 does worse at
 every checkpoint, so the update moves neither too fast nor too slow on early games.
 
+**A trade restarts the update.** A traded player's games on his old team are not pooled
+with his new ones: his line at the trade date becomes the starting point, with the full
+preseason uncertainty, and only new-team games move it from there. On every one-move
+trade of 2025-26 and 2024-25 (19 and 24 players) this cut the error against his rest of
+season to 0.82 / 0.86 of pooling after 3 games on the new team, 0.86 / 0.80 after 10.
+A role change without a trade is still pooled.
+
 Not updated: **games played** (Hashtag's GP stays the durability forecast -- injuries still
 reach the model through the IR flag and a re-save), and players missing from the saved
 page. Re-saving the Hashtag page mid-season still works and is still worth doing after

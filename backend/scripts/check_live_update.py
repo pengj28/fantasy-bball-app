@@ -16,6 +16,11 @@ and its error matrix was measured on it too.
 THE TRUE RATE DRIFTS, and this test keeps the drift in: the target is games n+1 onward,
 not the season average, so a role change mid-season counts against every method.
 
+TRADES are checked separately (`trades`): every player who changed teams once with 10+
+games before and 20+ after, predicted after k games on the new team, by pooling all his
+games against restarting at the trade as `live.apply_live` does. The trade section uses
+a 12 mpg cut whatever `--min-mpg` says: at 24 there are too few trades to read.
+
 SCALED OMEGA is the calibration check. If the fitted Omega is right, scaling it by 0.5
 or 2 should do worse than 1.0. That is a check on the fit, NOT a tuning knob.
 
@@ -36,7 +41,7 @@ import numpy as np  # noqa: E402
 from backend.fbb.model.variance import (  # noqa: E402
     RAW_STATS, load_covariance_fit, per_game_covariance,
 )
-from backend.fbb.projections.live import posterior  # noqa: E402
+from backend.fbb.projections.live import posterior, team_stints  # noqa: E402
 from backend.fbb.sim.gamelogs import load_game_rows  # noqa: E402
 from backend.scripts.build_covariance_fit import (  # noqa: E402
     MIN_GAMES_CARRY, MIN_MPG_REGULAR, by_player, carry_forward, season_lines,
@@ -45,6 +50,43 @@ from backend.scripts.build_covariance_fit import (  # noqa: E402
 SHOWN = ("fga", "fgm", "fta", "ftm", "fg3m", "pts", "reb", "ast", "stl", "blk", "tov")
 CHECKPOINTS = (1, 2, 3, 5, 10, 20, 30)
 SCALES = (0.5, 1.0, 2.0)
+
+
+TRADE_GAMES = (1, 3, 5, 10)
+TRADE_MIN_MPG = 12.0
+
+
+def trades(rows, games_of, prior_lines, coef, base, cols) -> None:
+    """Pooled vs restarted at the trade date, relative MSE against pooled."""
+    cases = []
+    for p, ks in games_of.items():
+        if p not in prior_lines or prior_lines[p][0] < MIN_GAMES_CARRY:
+            continue
+        if prior_lines[p][3] < TRADE_MIN_MPG:
+            continue
+        stints = team_stints(rows.team_id[ks])
+        if len(stints) == 2 and len(stints[0]) >= 10 and len(stints[1]) >= 20:
+            cases.append((p, len(stints[0])))
+    if not cases:
+        print("no traded players to check")
+        return
+    start = np.array([
+        [np.polyval(coef[j], prior_lines[p][1][j]) for j in range(len(RAW_STATS))]
+        for p, _ in cases
+    ])
+    before = np.array([float(cut) for _, cut in cases])
+    pre = np.array([rows.stats[games_of[p][:cut]].mean(0) for p, cut in cases])
+    at_trade = posterior(start, pre, before, base)[0]
+    print(f"{len(cases)} traded players (one move, {TRADE_MIN_MPG:g}+ mpg, 10+ games "
+          f"before, 20+ after): relative MSE of restarting, against pooling")
+    for k in TRADE_GAMES:
+        so_far = np.array([rows.stats[games_of[p][:cut + k]].mean(0) for p, cut in cases])
+        since = np.array([rows.stats[games_of[p][cut:cut + k]].mean(0) for p, cut in cases])
+        rest = np.array([rows.stats[games_of[p][cut + k:]].mean(0) for p, cut in cases])
+        pooled = posterior(start, so_far, before + k, base)[0]
+        restart = posterior(at_trade, since, np.full(len(cases), float(k)), base)[0]
+        ratio = ((restart - rest) ** 2).mean(0)[cols] / ((pooled - rest) ** 2).mean(0)[cols]
+        print(f"  {k:2d} games on the new team: {np.mean(ratio):.3f}")
 
 
 def main() -> int:
@@ -103,6 +145,8 @@ def main() -> int:
         expected = np.diagonal(omega_post + noise, axis1=1, axis2=2).mean(0)[cols]
         print(f"{n:3d}  {'(predicted)':<13} " + " ".join(f"{v:6.3f}" for v in np.sqrt(expected)))
         print()
+
+    trades(rows, games_of, prior_lines, coef, base, cols)
     return 0
 
 
