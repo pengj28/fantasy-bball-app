@@ -29,6 +29,16 @@ export const getWaivers = (team, drop) => {
   const query = params.toString()
   return call(`/waivers${query ? `?${query}` : ''}`)
 }
+// The same wire scored on this ESPN period's matchup: the real opponent, the banked
+// score and everybody's games left. `drop` is a rostered player or an open slot's
+// stand-in; omitted, the backend picks.
+export const getWeekWaivers = (team, drop) => {
+  const params = new URLSearchParams()
+  if (team) params.set('team', team)
+  if (drop != null) params.set('drop', drop)
+  const query = params.toString()
+  return call(`/waivers/week${query ? `?${query}` : ''}`)
+}
 export const analyseTrade = (trade) => post('/trade', trade)
 // Writes nothing. A pickup is recorded by `purchase` at $0 or, with a drop, `editPick`.
 export const analysePickup = (pickup) => post('/pickup', pickup)

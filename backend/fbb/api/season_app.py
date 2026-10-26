@@ -53,6 +53,7 @@ from .simulator import (  # noqa: E402
 from .snapshot import league_view  # noqa: E402
 from .trades import Trade, trade_payload, validate_trade  # noqa: E402
 from .waivers import waiver_payload  # noqa: E402
+from .waivers_week import week_waiver_payload  # noqa: E402
 
 app = new_app("Season Helper", workspace.SEASON, dev_port=5173,
               on_startup=live_projections.start)
@@ -208,6 +209,23 @@ def read_waivers(
             row["games_left"] = games[row["person_id"]]
         out["week"] = week
         return out
+
+    return guard(go)
+
+
+@app.get("/api/waivers/week")
+def read_week_waivers(team: str | None = None, drop: int | None = None) -> dict:
+    """Every free agent, scored as what he would do to ONE team's matchup this ESPN
+    period: its real opponent, its banked score and everybody's games left. See
+    `waivers_week.py`. Needs an ESPN league linked, since that is where the matchup is."""
+    board = static_board()
+
+    def go():
+        state = draft().state()
+        live, note = live_week(board, None, state=state)
+        if live is None:
+            raise ValueError(note or "link an ESPN league to score this week's matchup")
+        return week_waiver_payload(board, state, live, team=team, drop=drop)
 
     return guard(go)
 

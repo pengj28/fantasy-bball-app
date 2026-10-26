@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 import { heat, pct, signedPct, tone } from './format'
 import PickupAnalyzer from './PickupAnalyzer'
+import WaiversWeek from './WaiversWeek'
 
 // The Waiver Wire tab: every undrafted player, priced in win probability.
 //
@@ -70,6 +71,7 @@ export default function Waivers({
   const [analyzing, setAnalyzing] = useState(null)   // the waiver row being analyzed
   const [recorded, setRecorded] = useState(null)     // { text, restore? } from the analyzer
   const [chosenDrop, setChosenDrop] = useState(null) // { team, personId } picked over the suggestion
+  const [view, setView] = useState('season')         // 'season' | 'week'
   const activeIds = roster(current).filter((p) => !p.ir).map((p) => p.person_id)
   const drop = chosenDrop && chosenDrop.team === current
     && activeIds.includes(chosenDrop.personId) ? chosenDrop.personId : null
@@ -78,13 +80,14 @@ export default function Waivers({
   // -- which matters here more than on any other tab, since opening a roster slot
   // changes every number on the page.
   useEffect(() => {
+    if (view !== 'season') return undefined
     let live = true
     setPayload(null)
     api.getWaivers(current, drop)
       .then((next) => { if (live) { setPayload(next); setError('') } })
       .catch((e) => { if (live) setError(e.message) })
     return () => { live = false }
-  }, [version, current, drop])
+  }, [version, current, drop, view])
 
   const picker = (
     <select
@@ -99,6 +102,35 @@ export default function Waivers({
     </select>
   )
 
+  // THE SAME WIRE, TWO HORIZONS. "Season" scores a pickup on the season-long win rate;
+  // "This week" on the ESPN matchup being played now (WaiversWeek.jsx). A dropdown
+  // rather than another tab, and the team picker carries across.
+  const mode = (
+    <select
+      className="waiver-team"
+      value={view}
+      onChange={(e) => setView(e.target.value)}
+      title="Score pickups on the whole season, or on this week's matchup"
+    >
+      <option value="season">Season</option>
+      <option value="week">This week’s matchup</option>
+    </select>
+  )
+
+  if (view === 'week') {
+    return (
+      <WaiversWeek
+        version={version}
+        team={current}
+        me={me}
+        picker={picker}
+        mode={mode}
+        locked={locked}
+        busy={busy}
+        onSign={onSign && ((personId) => onSign(personId, current))}
+      />
+    )
+  }
   if (error) return <div className="tab-body"><div className="error">{error}</div></div>
   if (!payload) return <div className="tab-body dim">Scoring every free agent…</div>
   // A player who has just been signed is no longer on the wire, so his analysis closes.
@@ -140,6 +172,7 @@ export default function Waivers({
         analyzingId={stillFree ? analyzing.person_id : null}
         payload={payload}
         picker={picker}
+        mode={mode}
         mine={current === me}
         locked={locked}
         busy={busy}
@@ -157,7 +190,7 @@ export default function Waivers({
 const NO_GAIN = new Set(['no_lineup_gain', 'not_an_upgrade'])
 
 export function WaiverView({
-  payload, picker, mine = true, locked, busy, onSign, onAnalyze, analyzingId, onDrop,
+  payload, picker, mode, mine = true, locked, busy, onSign, onAnalyze, analyzingId, onDrop,
 }) {
   const { rows, categories, base, team, available, open_slots: openSlots } = payload
   const drop = payload.drop ?? null
@@ -188,6 +221,7 @@ export function WaiverView({
     <section className="panel waivers">
       <div className="waivers-head">
         <h2>Waiver wire</h2>
+        {mode}
         <span className="dim">
           {available} undrafted · scored as what they would add to{' '}
           {picker || <strong>{team}</strong>}

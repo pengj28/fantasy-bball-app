@@ -557,10 +557,11 @@ def _play(board, lineups, played, base, runs, rng) -> dict:
 
 
 def default_games(board, lineup: Sequence[tuple[int, list[bool], bool]],
-                  live: LiveWeek) -> dict[int, int]:
+                  live: LiveWeek, *, since: date | None = None) -> dict[int, int]:
     """Games left for each lineup player: his scheduled days that have not finished, on
     which he is on this lineup, less any game of his already final today. A player with no known schedule gets FALLBACK_DAYS' share
-    of those days. `lineup` is one team's `week_lineups` entry."""
+    of those days. `lineup` is one team's `week_lineups` entry. `since` counts only days
+    from then on -- the games a transaction made now would move."""
     try:
         schedule = load_schedule()
     except ScheduleUnavailable:
@@ -570,7 +571,7 @@ def default_games(board, lineup: Sequence[tuple[int, list[bool], bool]],
     for index, on_team, _ in lineup:
         player = board.pool.players[index]
         left = [d for d, on in zip(live.days, on_team)
-                if on and d not in live.finished
+                if on and d not in live.finished and (since is None or d >= since)
                 and (player.person_id, d.isoformat()) not in played
                 and not live.over(player.team, d)]
         scheduled = _scheduled_days(schedule, player.team, left)
