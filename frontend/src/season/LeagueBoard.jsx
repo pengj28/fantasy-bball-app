@@ -35,15 +35,24 @@ export default function LeagueBoard({ version }) {
       className="waiver-team"
       value={fullStrength ? 'full' : 'current'}
       onChange={(e) => setFullStrength(e.target.value === 'full')}
-      title="Score the rosters as they are, or with every IR player healthy"
+      title="Score the rosters as they are, or with every IR player back and everyone playing 82 games"
     >
       <option value="current">Current rosters</option>
-      <option value="full">Full strength (IR healthy)</option>
+      <option value="full">Full strength (all healthy, 82 GP)</option>
     </select>
   )
 
-  if (error) return <div className="tab-body"><div className="error">{error}</div></div>
-  if (!payload) return <div className="tab-body dim">Scoring every pair…</div>
+  // The view switch stays on screen while loading or failed, so it is never hidden.
+  if (error || !payload) {
+    return (
+      <div className="tab-body">
+        <section className="panel">
+          <div className="waivers-head"><h2>Projected standings</h2>{picker}</div>
+          {error ? <div className="error">{error}</div> : <div className="dim">Scoring every pair…</div>}
+        </section>
+      </div>
+    )
+  }
 
   return <div className="tab-body"><LeagueBoardView payload={payload} picker={picker} /></div>
 }
@@ -121,11 +130,13 @@ export function LeagueBoardView({ payload, picker }) {
         <p className="note">
           {full && (
             <>
-              <strong>Every IR player is back.</strong> A roster that goes over the limit
-              keeps the seven with the best win rate against the league, so who sits is
-              the team’s own best choice rather than its lowest-ranked players. A returning
-              player keeps his projected GP, so somebody out for months still misses most
-              weeks here.{' '}
+              <strong>Every IR player is back, and everyone plays all 82 games</strong> —
+              not only the returning players, or an IR return would look better than a
+              healthy player of the same quality. A roster that goes over the limit keeps
+              the seven with the best win rate against the league, so who sits is the
+              team’s own best choice rather than its lowest-ranked players. “Δ now” is
+              therefore IR returns <em>and</em> durability: a roster of injury-prone
+              players gains even with nobody on IR.{' '}
             </>
           )}
           {projection.complete ? (

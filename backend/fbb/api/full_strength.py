@@ -20,7 +20,7 @@ AGAINST A FROZEN ROOM, so the answer does not depend on league order. Each team'
 depends on who it plays, and who it plays depends on their choices. Solving that as a
 best-response loop has no convergence guarantee and would be a different model; instead
 every team chooses against the same reference league, in which each over-full team keeps
-its top seven by baseline. That is the rule `imputation.py` already uses for stand-ins,
+its top seven by value. That is the rule `imputation.py` already uses for stand-ins,
 for the same reason.
 
 THE PLAYERS WHO SIT STAY OWNED. They are flagged IR in the hypothetical state, which means
@@ -28,11 +28,26 @@ owned and contributing nothing. Removing them from the log instead would put the
 the wire, where another team's open slot could claim them as its stand-in, so the view
 would quietly hand one team's bench to another.
 
-A RETURNING PLAYER KEEPS HIS PROJECTED GP. The board thins every player by gp/82, and a
-long-term absence is already in his GP (Hashtag cuts it), so a player out for months
-comes back here still missing most weeks. There is no "GP if healthy" in the data to use
-instead, and inventing one would be a new GUESS constant. Most IR players are short-term,
-which leaves their GP close to a healthy player's anyway.
+EVERYONE PLAYS 82 GAMES. The real board thins every player by gp/82, and a long absence
+is already in his GP (Hashtag cuts it), so keeping projected GP would bring a player out
+for months "back" still missing most weeks -- Jimmy Butler at 25 GP sat on his own team
+here when it did. So this view sets a = 1 for every player, not only the returning ones:
+giving the injured 82 games while the healthy kept their 65-75 would make an IR return
+look better than a healthy player of the same quality. "Full strength" is then exactly
+"everybody healthy", and a few things follow:
+
+  * Contributions are rebuilt at a = 1 (`full_contributions`). The long-absence mixture in
+    `weekly_covariance` has weight (1 - a) * s, so it vanishes: no wire weeks, no
+    clustered-absence variance.
+  * Players are ranked by `aggregate`, the G-score value before durability thins it,
+    which is what `baseline_value` is at a = 1. That orders the frozen room, breaks ties,
+    and sets each team's strength for the top-weighted column's opponent weights.
+  * A team's "Δ now" is therefore its IR returns AND its durability: a roster of
+    injury-prone players gains even with nobody on IR.
+
+Stand-ins for any slot still open are chosen by the ordinary completion, at projected
+GP; the board then scores them at 82 like everyone else. At the live league no team has
+an open slot once its IR players are back.
 
 DISPLAY ONLY, like `matchups.py`: it lives in `api/`, writes nothing, and nothing in
 `pricing/` or `model/` imports it.
@@ -44,11 +59,16 @@ from itertools import combinations
 
 import numpy as np
 
+from functools import lru_cache
+
+from ..constants import GAMES_IN_SEASON
 from ..league.state import DraftState, derive
 from ..model.imputation import Projection, project_rosters, top_contributors
-from ..model.marginal import live_contributions
-from ..model.winprob import category_moments, matchup_grid, negated_mask
-from ..settings import get_settings
+from ..model.variance import weekly_covariance
+from ..model.winprob import (
+    Contributions, category_moments, contributions, matchup_grid, negated_mask,
+)
+from ..settings import get_settings, settings_version
 from .matchups import league_board, league_board_payload
 
 
@@ -67,7 +87,7 @@ def full_strength(board, state: DraftState) -> FullStrength:
     """`state` with every IR player active, and over-full rosters cut to the best seven."""
     spots = get_settings().roster_spots
     index_by_id = board.scored.index_by_id()
-    baseline = board.scored.baseline_value
+    value = board.scored.aggregate
 
     # Who each team chooses from: everyone it owns who is in the projections. A rostered
     # player missing from the projections still holds a spot -- he is not a choice, and
@@ -81,9 +101,9 @@ def full_strength(board, state: DraftState) -> FullStrength:
         room[name] = max(0, spots - off_pool)
 
     over = [name for name in state.teams if len(choices[name]) > room[name]]
-    # The frozen room: an over-full team keeps its top seven by baseline.
+    # The frozen room: an over-full team keeps its top seven by 82-game value.
     kept = {
-        name: (top_contributors(choices[name], baseline, room[name]) if name in over
+        name: (top_contributors(choices[name], value, room[name]) if name in over
                else tuple(choices[name]))
         for name in state.teams
     }
@@ -125,8 +145,9 @@ def full_strength_payload(board, state: DraftState, *, team: str | None = None) 
     """The League Board's payload for the full-strength league, plus, per team, who came
     back, who sits, and how far the team moved from the real board."""
     full = full_strength(board, state)
-    projection = project_rosters(board, full.state)
-    out = league_board_payload(board, projection, team=team)
+    projection = at_full_strength(board, project_rosters(board, full.state))
+    scored = league_board(board, projection, layout=full_contributions(board))
+    out = league_board_payload(board, projection, team=team, scored=scored)
     now = league_board(board, project_rosters(board, state))
     now_by_team = dict(zip(now.teams, now.vs_field))
 
@@ -142,11 +163,12 @@ def full_strength_payload(board, state: DraftState, *, team: str | None = None) 
 
 def _best_subset(board, reference: Projection, team: str, choices, size: int) -> tuple:
     """The `size` of `choices` with the best mean win probability against `reference`'s
-    other teams. Ties go to the higher-baseline set, so the answer is deterministic."""
-    layout = live_contributions(board)
+    other teams, everyone at 82 games. Ties go to the higher-value set, so the answer is
+    deterministic."""
+    layout = full_contributions(board)
     opponents = reference.opponents_of(team)
-    baseline = board.scored.baseline_value
-    ordered = sorted(choices, key=lambda i: (-baseline[i], i))
+    value = board.scored.aggregate
+    ordered = sorted(choices, key=lambda i: (-value[i], i))
     subsets = [tuple(c) for c in combinations(ordered, size)]
     if not opponents:
         return subsets[0]
@@ -159,7 +181,38 @@ def _best_subset(board, reference: Projection, team: str, choices, size: int) ->
     grid = matchup_grid(mu_a[:, None], cov_a[:, None], mu_b[None], cov_b[None],
                         negated_mask(layout.categories))
     win = grid.matchup().mean(axis=1)                       # (subsets,)
-    strength = np.array([baseline[list(s)].sum() for s in subsets])
+    strength = np.array([value[list(s)].sum() for s in subsets])
     # lexsort sorts by the LAST key first: best win, then the stronger set.
     best = np.lexsort((-strength, -win))[0]
     return subsets[int(best)]
+
+
+def full_contributions(board) -> Contributions:
+    """Every player's weekly contributions at 82 games (a = 1).
+
+    The same construction as `imputation.live_contributions`, on copies of the players
+    with `gp` set to a full season. At a = 1 the long-absence weight is zero, so the
+    replacement level is never read and is passed as None.
+    """
+    return _cached_full(board, settings_version())
+
+
+@lru_cache(maxsize=4)
+def _cached_full(board, _settings_version: int) -> Contributions:
+    players = [replace(p, gp=GAMES_IN_SEASON) for p in board.pool.players]
+    return contributions(
+        weekly_covariance(players, replacement=None),
+        counting_categories=board.scored.weekly.counting_categories,
+        percentage_categories=board.scored.weekly.percentage_categories,
+    )
+
+
+def at_full_strength(board, projection: Projection) -> Projection:
+    """`projection` with each team's strength re-summed at 82 games, so the top-weighted
+    column weighs opponents by the same values the board scores them at."""
+    value = board.scored.aggregate
+    return Projection(teams={
+        name: replace(team, strength=float(value[list(team.roster)].sum())
+                      if team.roster else 0.0)
+        for name, team in projection.teams.items()
+    })

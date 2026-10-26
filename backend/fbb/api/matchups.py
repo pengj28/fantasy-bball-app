@@ -80,7 +80,7 @@ class LeagueBoard:
     negated: np.ndarray
 
 
-def league_board(board, projection: Projection) -> LeagueBoard:
+def league_board(board, projection: Projection, *, layout=None) -> LeagueBoard:
     """Score every ordered pair of projected lineups.
 
     One vectorised pass, the same shape the marginal layer uses: stack the sixteen
@@ -90,8 +90,11 @@ def league_board(board, projection: Projection) -> LeagueBoard:
     teams is 256 matchups and the whole thing is smaller than one candidate batch on the
     draft board -- the vectorisation is for consistency with the layer it must agree
     with, not for speed.
+
+    `layout` overrides the per-player weekly contributions; the full-strength view
+    passes one with every player at 82 games (`full_strength.py`).
     """
-    layout = live_contributions(board)
+    layout = layout if layout is not None else live_contributions(board)
     names = tuple(projection.teams)
     n = len(names)
 
