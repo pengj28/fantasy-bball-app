@@ -241,9 +241,11 @@ league scores nine categories, a save without it costs nothing.
 **The season helper's stats update themselves every day.** It takes the saved Hashtag page
 as the preseason projection and folds in every game played this season, from the NBA
 stats API (`nba_api`'s `PlayerGameLogs`: one request for the whole season). A background
-thread in the app checks hourly and refetches once the cache is six hours old, then
-rebuilds the board, so waivers, trades, the League Board and the Matchup sim all move with
-it. The header says through which day: **Stats thru Oct 24**. The draft helper, the frozen
+thread in the app refetches once a day, shortly after **8 AM** (the same rollover ESPN and
+the Matchup sim use, by when every game of the night before is final), then rebuilds the
+board, so waivers, trades, the League Board, Player stats and the Matchup sim all move
+with it. The Waivers tab's **Left** column -- games each player's team has left in the
+current matchup week -- rolls over at the same 8 AM. The header says through which day: **Stats thru Oct 24**. The draft helper, the frozen
 pre-draft board ("board $") and every offline script keep the projections exactly as saved.
 
 How a player's line moves is a Bayesian update built entirely from constants already

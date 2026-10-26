@@ -4,13 +4,15 @@ SEASON HELPER ONLY. `projections/live.py` does the maths; this keeps its input f
 
 A BACKGROUND THREAD, NOT A CRON JOB. The app is a local process the operator starts with
 `./reload.sh`; a thread inside it needs no second thing installed or kept running, and it
-stops when the app does. Every hour it asks `live.refresh` whether the game-log cache is
-older than `REFRESH_HOURS`, and if so fetches the season (one request). The new file's
+stops when the app does. Every 15 minutes it asks `live.refresh` whether the game-log cache
+predates the latest 8 AM (`live.refresh_boundary`), and if so fetches the season (one
+request). So the stats turn over once a day, shortly after 8 AM, together with the Waivers
+tab's games-left column and the Matchup sim's finished days. The new file's
 mtime is part of the pool's cache key, so the next request after a fetch builds a new
 board; the thread builds it right away instead, so no page load waits on it.
 
 A FAILED FETCH COSTS FRESHNESS, NOTHING ELSE. The old cache stays in place, the error is
-logged and shown in the status, and the next hour tries again. stats.nba.com is slow or
+logged and shown in the status, and the next check (15 minutes) tries again. stats.nba.com is slow or
 refuses now and then; that must never take the app down.
 
 `FBB_LIVE_REFRESH=0` turns the thread off. The test suite sets it: a test must never
@@ -27,9 +29,9 @@ import numpy as np
 
 from ..projections import live
 
-#: How often the thread checks whether the cache is stale. The fetch itself happens at
-#: most every `live.REFRESH_HOURS`.
-CHECK_SECONDS = 3600
+#: How often the thread checks whether the cache is stale: a file's mtime, so cheap. It
+#: bounds how long after 8 AM the day's fetch happens. The fetch itself is once a day.
+CHECK_SECONDS = 900
 
 _status: dict = {"last_check": None, "last_fetch": None, "error": None}
 _lock = threading.Lock()

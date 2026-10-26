@@ -51,6 +51,9 @@ const SORTS = {
   win: (a, b) => b.win_delta - a.win_delta,
   objective: (a, b) => b.objective_delta - a.objective_delta,
   rank: (a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9),
+  // Most games left this week first; win % breaks ties, so a 4-game streamer who helps
+  // sorts above a 4-game one who does not.
+  games: (a, b) => (b.games_left ?? -1) - (a.games_left ?? -1) || b.win_delta - a.win_delta,
 }
 
 // ANY TEAM, NOT JUST YOURS. The picker scores the wire for whichever roster is selected
@@ -269,6 +272,9 @@ export function WaiverView({
         <button className={sort === 'rank' ? 'on' : ''} onClick={() => setSort('rank')}>
           Pool rank
         </button>
+        <button className={sort === 'games' ? 'on' : ''} onClick={() => setSort('games')}>
+          Games left
+        </button>
       </div>
 
       <div className="waiver-scroll">
@@ -281,6 +287,7 @@ export function WaiverView({
 good he is in the abstract, regardless of your roster">#</th>
               <th>Player</th>
               <th className="num" title="Projected games played">GP</th>
+              <th className="num" title={weekTitle(payload.week)}>Left</th>
               <th className="num" title="Change in the fraction of weeks you win, averaged
 over the other teams. This is the headline number.">Win %</th>
               <th className="num" title="The same change under top-team weighting — the
@@ -354,6 +361,7 @@ he adds nothing to a weekly total at any price.">bench</span>
                   )}
                 </td>
                 <td className="num dim">{row.gp}</td>
+                <td className="num games-left">{row.games_left ?? '—'}</td>
                 <td className={`num big-delta ${tone(row.win_delta)}`}>
                   {signedPct(row.win_delta, 1)}
                 </td>
@@ -372,7 +380,7 @@ he adds nothing to a weekly total at any price.">bench</span>
               </tr>
             ))}
             {visible.length === 0 && (
-              <tr><td colSpan={5 + (canSign ? 1 : 0) + (onAnalyze ? 1 : 0) + categories.length} className="dim">
+              <tr><td colSpan={6 + (canSign ? 1 : 0) + (onAnalyze ? 1 : 0) + categories.length} className="dim">
                 Nobody matches.
               </td></tr>
             )}
@@ -405,4 +413,16 @@ he adds nothing to a weekly total at any price.">bench</span>
       </p>
     </section>
   )
+}
+
+
+// The Left column's header tooltip: which week, and from which day it counts.
+function weekTitle(week) {
+  if (!week) return 'Games left this week'
+  if (!week.schedule) return 'No NBA schedule cache: run backend/scripts/fetch_schedule.py'
+  return `Games each player's NBA team has left in ${week.label} `
+    + `(${week.start} to ${week.end}), counting from ${week.from}: ${week.days_left} `
+    + 'days left. A day counts as played from 8 AM the next morning, when ESPN rolls '
+    + 'over and the stats refresh. Team schedule: an injured player still shows his '
+    + "team's games."
 }

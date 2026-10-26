@@ -254,6 +254,23 @@ def _write_cache(cache: dict) -> None:
     path.write_text(json.dumps(cache))
 
 
+def cached_period(league_id: int, season: int, *, opener: date, game_days: Sequence[date],
+                  day: date) -> Period | None:
+    """The matchup period holding `day`, from the cached ESPN schedule only. NO NETWORK.
+
+    For pages that only need the week's dates (Waivers' games-left column): the period
+    calendar does not move within a season, so a schedule cached by any earlier
+    `load_week` is good for it, and a page must not wait on ESPN for dates it already has.
+    None when nothing is cached for this league yet.
+    """
+    with _lock:
+        cache = _read_cache()
+    if cache.get("key") != f"{league_id}/{season}" or "schedule" not in cache:
+        return None
+    schedule = parse_schedule(cache["schedule"], opener, game_days)
+    return schedule.period_for(day) if schedule is not None else None
+
+
 @dataclass(frozen=True)
 class WeekData:
     schedule: Schedule

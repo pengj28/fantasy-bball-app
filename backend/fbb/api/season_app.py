@@ -36,6 +36,7 @@ from ..league.events import get_draft_log  # noqa: E402
 from ..model.imputation import project_rosters  # noqa: E402
 from ..pricing.board import static_board  # noqa: E402
 from . import live_projections  # noqa: E402
+from .games_left import games_left_by_player  # noqa: E402
 from .players import players_payload  # noqa: E402
 from . import snapshot as snapshot_module  # noqa: E402
 from .common import add_ledger_routes, draft, guard, mount_frontend, new_app  # noqa: E402
@@ -194,9 +195,17 @@ def read_waivers(
     """Every free agent, scored as what he would add to ONE roster. `drop` (a person id)
     overrides the suggested drop on a full roster; see `waiver_payload`."""
     board = static_board()
-    return guard(lambda: waiver_payload(
-        board, draft().state(), team=team, limit=limit, drop=drop
-    ))
+
+    def go():
+        out = waiver_payload(board, draft().state(), team=team, limit=limit, drop=drop)
+        by_id = board.pool.by_id()
+        games, week = games_left_by_player([by_id[r["person_id"]] for r in out["rows"]])
+        for row in out["rows"]:
+            row["games_left"] = games[row["person_id"]]
+        out["week"] = week
+        return out
+
+    return guard(go)
 
 
 @app.get("/api/players")

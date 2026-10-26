@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Sequence
 
@@ -68,10 +68,6 @@ from .schema import PlayerProjection
 
 _COL = {stat: i for i, stat in enumerate(RAW_STATS)}
 
-#: Re-fetch the season's game logs once the cache is this old. One request per fetch
-#: (`PlayerGameLogs` returns the whole season), so this is about freshness, not load:
-#: overnight box scores land within one cycle of the app's hourly check.
-REFRESH_HOURS = 6.0
 
 
 def current_season(today: date | None = None) -> str:
@@ -227,16 +223,27 @@ def load_rows():
         return None
 
 
-def refresh(max_age_hours: float = REFRESH_HOURS) -> bool:
-    """Fetch the season's game logs if the cache is missing or stale. NETWORK CALL.
-    Returns whether it fetched. Raises on a failed fetch: the old cache stays in place, so
-    a failure costs freshness and nothing else."""
-    import time
+def refresh_boundary(now: datetime | None = None) -> datetime:
+    """The latest 8 AM at or before `now`. Logs fetched before it are stale.
 
+    THE 8 AM RULE (`espn.matchups.cutoff`), shared with the Matchup sim and the Waivers
+    tab's games-left column: by 8 AM ET every game of the night before is final and ESPN
+    has rolled its day over, so the stats and "games left this week" turn over together,
+    once a day, and agree with each other all day.
+    """
+    from ..espn.matchups import REFRESH_HOUR, cutoff
+
+    return datetime.combine(cutoff(now), time(REFRESH_HOUR))
+
+
+def refresh(now: datetime | None = None) -> bool:
+    """Fetch the season's game logs if the cache is missing or predates the latest 8 AM.
+    NETWORK CALL. Returns whether it fetched. Raises on a failed fetch: the old cache stays
+    in place, so a failure costs freshness and nothing else, and the next check retries."""
     from ..sim.gamelogs import fetch_game_logs
 
     path = logs_path()
-    if path.exists() and time.time() - path.stat().st_mtime < max_age_hours * 3600:
+    if path.exists() and datetime.fromtimestamp(path.stat().st_mtime) >= refresh_boundary(now):
         return False
     fetch_game_logs(current_season(), path=path)
     return True
