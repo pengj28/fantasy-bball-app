@@ -35,8 +35,8 @@ the real rate drifts. That gap is FITTED (`drift_error`, section 5 of
     Omega_live = Omega_post + lambda * D,    lambda = min(1, tr(Omega - Omega_post) / tr(D))
 
 The ramp keeps it continuous with the preseason: no player is ever handed MORE
-uncertainty than he had before he played. For a 24+ mpg regular lambda is a median 0.57
-after one game, 1.0 after three, and 1.0 for everyone by six. Each
+uncertainty than he had before he played. For a 24+ mpg regular lambda is a median 0.68
+after one game, 1.0 after two, and 1.0 for everyone by four. Each
 updated player carries this in `PlayerProjection.projection_error`, and
 `variance.projection_errors` reads it everywhere Omega is used.
 
@@ -67,6 +67,17 @@ from ..model.variance import (
 from .schema import PlayerProjection
 
 _COL = {stat: i for i, stat in enumerate(RAW_STATS)}
+
+#: The eleven stats the posterior updates: RAW_STATS less PTS (see `posterior`).
+_UPDATED = [i for i, stat in enumerate(RAW_STATS) if stat != "pts"]
+
+#: (12, 11) linear map from the eleven back to RAW_STATS: each stat is itself, and PTS
+#: is 2 FGM + 3PM + FTM. `_DERIVE_SELECT` (11, 12) picks the eleven out of twelve.
+_DERIVE = np.zeros((len(RAW_STATS), len(_UPDATED)))
+_DERIVE[_UPDATED, range(len(_UPDATED))] = 1.0
+for _stat, _weight in (("fgm", 2.0), ("fg3m", 1.0), ("ftm", 1.0)):
+    _DERIVE[_COL["pts"], _UPDATED.index(_COL[_stat])] = _weight
+_DERIVE_SELECT = np.eye(len(RAW_STATS))[_UPDATED]
 
 
 
@@ -103,26 +114,44 @@ def posterior(
 
     `prior` and `sample_mean` are `(n, 12)` per-game rates over RAW_STATS; `games` is
     `(n,)`. A player with no games keeps his prior and the preseason Omega. `gain` is the
-    `(n, 12, 12)` matrix K, returned so a caller can see how far each stat moved.
+    `(n, 12, 12)` matrix taking `sample_mean - prior` to the move in `rates`, returned so
+    a caller can see how far each stat moved.
+
+    POINTS ARE NOT UPDATED, THEY ARE DERIVED. In every box score PTS = 2 FGM + 3PM + FTM
+    exactly, so the twelve stats are collinear. Omega has nearly learned that (the
+    identity's own variance under it is 0.011, against 8.5 for PTS), but S has not -- PTS
+    is a noise coordinate of its own, so S claims a points total carries a sliver of
+    information its makes do not. Updated as a twelfth stat, (Omega + S/n) is then
+    near-singular (condition number 4,517 for Jokic after two games, 139 without PTS)
+    and the solve invents huge offsetting gains: two games of 8.5-for-21 RAISED his FGM
+    10.5 -> 11.7 and his PTS 28.4 -> 31.9. So the update runs on the other eleven, and
+    points come from the posterior makes through the identity, `rates = L r11`, with
+    the covariance mapped the same way, `Omega_post = L Omega_post11 L^T`. Replayed on
+    2025-26 this lowered the relative MSE at every checkpoint (0.955 -> 0.838 after one
+    game, 0.804 -> 0.722 after three, 0.541 -> 0.528 after twenty).
     """
     fit = fit or load_covariance_fit()
     prior = np.asarray(prior, dtype=float)
     sample_mean = np.asarray(sample_mean, dtype=float)
     games = np.asarray(games, dtype=float)
-    n, k = prior.shape
-    omega = np.broadcast_to(fit.projection_error, (n, k, k))
+    n = len(prior)
+    omega = np.broadcast_to(fit.projection_error[np.ix_(_UPDATED, _UPDATED)],
+                            (n, len(_UPDATED), len(_UPDATED)))
 
     observed = games > 0
-    noise = per_game_covariance(prior, fit) / np.where(observed, games, 1.0)[:, None, None]
+    noise = per_game_covariance(prior, fit)[:, _UPDATED][:, :, _UPDATED]
+    noise = noise / np.where(observed, games, 1.0)[:, None, None]
     # K = Omega A^-1 with A = Omega + S/n. Both are symmetric, so K^T = A^-1 Omega,
     # which `solve` gives directly without forming an inverse.
     gain = np.linalg.solve(omega + noise, omega).transpose(0, 2, 1)
     gain[~observed] = 0.0
 
-    rates = prior + np.einsum("nij,nj->ni", gain, sample_mean - prior)
-    omega_post = omega - gain @ omega
-    omega_post = 0.5 * (omega_post + omega_post.transpose(0, 2, 1))
-    return _feasible(rates), omega_post, gain
+    moved = prior[:, _UPDATED] + np.einsum("nij,nj->ni", gain, (sample_mean - prior)[:, _UPDATED])
+    rates = np.where(observed[:, None], moved @ _DERIVE.T, prior)
+    post11 = omega - gain @ omega
+    omega_post = _DERIVE @ (0.5 * (post11 + post11.transpose(0, 2, 1))) @ _DERIVE.T
+    omega_post[~observed] = fit.projection_error
+    return _feasible(rates), omega_post, _DERIVE @ gain @ _DERIVE_SELECT
 
 
 def live_error(omega_post: np.ndarray, fit: CovarianceFit) -> np.ndarray:

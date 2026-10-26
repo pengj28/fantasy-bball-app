@@ -91,8 +91,27 @@ def test_points_stay_the_sum_of_their_makes():
     prior = _line(_player())[None]
     seen = _line(_player(fgm=10.0, fga=18.0, ftm=7.0, fta=8.0, fg3m=3.0))[None]
     r = live.posterior(prior, seen, np.array([6.0]), fit)[0][0]
-    assert r[COL["pts"]] == pytest.approx(
-        2 * r[COL["fgm"]] + r[COL["fg3m"]] + r[COL["ftm"]], abs=0.05)
+    assert r[COL["pts"]] == pytest.approx(2 * r[COL["fgm"]] + r[COL["fg3m"]] + r[COL["ftm"]])
+
+
+def test_a_points_total_adds_nothing_its_makes_did_not_say():
+    """Regression: PTS was updated as a twelfth stat. It is 2 FGM + 3PM + FTM in every box
+    score, so (Omega + S/n) was near-singular and the solve put huge offsetting weights on
+    it -- two games of 8.5-for-21 raised Jokic's FGM 10.5 -> 11.7 and PTS 28.4 -> 31.9.
+    Points are now derived, so the sample's own PTS column cannot move anything."""
+    fit = load_covariance_fit()
+    prior = _line(_player(fgm=10.5, fga=18.3, ftm=5.6, fta=6.8, fg3m=1.8))[None]
+    seen = _line(_player(fgm=8.5, fga=21.0, ftm=5.0, fta=6.0, fg3m=2.0))[None]
+    off = seen.copy()
+    off[0, COL["pts"]] += 10.0
+    a = live.posterior(prior, seen, np.array([2.0]), fit)
+    b = live.posterior(prior, off, np.array([2.0]), fit)
+    assert np.allclose(a[0], b[0]) and np.allclose(a[1], b[1])
+    assert a[0][0, COL["fgm"]] < 11.2
+    # The carried error obeys the identity too: no variance in 2 FGM + 3PM + FTM - PTS.
+    v = np.zeros(len(RAW_STATS))
+    v[[COL["fgm"], COL["fg3m"], COL["ftm"], COL["pts"]]] = (2.0, 1.0, 1.0, -1.0)
+    assert v @ a[1][0] @ v == pytest.approx(0.0, abs=1e-9)
 
 
 def test_the_posterior_is_a_feasible_box_score():

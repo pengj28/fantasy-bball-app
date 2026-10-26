@@ -52,8 +52,8 @@ FOUR THINGS ARE FITTED, and each is checked against something before it is writt
    season -- carry-forward prior, Omega = (3), first n games observed -- and compare its
    error against the rest of the season with what the posterior predicts (its own
    covariance plus the rest-average's sampling noise). The gap is the error that does
-   NOT shrink with games. It is stable across checkpoints (PTS 2.5-3.5 from 5 to 30
-   games), so one matrix, averaged over DRIFT_CHECKPOINTS, is the fit.
+   NOT shrink with games. It is stable across checkpoints (PTS 2.1-2.6 from 10 to 30
+   games, 1.4 at 5), so one matrix, averaged over DRIFT_CHECKPOINTS, is the fit.
 """
 from __future__ import annotations
 

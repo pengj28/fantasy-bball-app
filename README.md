@@ -270,8 +270,10 @@ win probabilities use that. Details in `backend/fbb/projections/live.py`.
 ```
 
 Mean squared error against each player's rest of season, relative to the projection alone:
-0.96 after 1 game, 0.80 after 3, 0.65 after 10, 0.53 after 30. The season-so-far
+0.84 after 1 game, 0.72 after 3, 0.61 after 10, 0.53 after 30. The season-so-far
 average alone is 7.1, 2.9, 1.1 and 0.66 -- far worse early, and still worse at 30 games.
+The fitted Omega is also checked for calibration: scaling it by 0.5 or 2 does worse at
+every checkpoint, so the update moves neither too fast nor too slow on early games.
 
 Not updated: **games played** (Hashtag's GP stays the durability forecast -- injuries still
 reach the model through the IR flag and a re-save), and players missing from the saved
