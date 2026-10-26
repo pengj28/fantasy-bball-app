@@ -477,7 +477,7 @@ def test_a_clone_without_the_projections_page_gets_told_what_to_save(tmp_path, m
 
 def test_player_stats_rows_carry_owner_live_line_and_preseason_rank():
     """The Player Stats tab: every projected player, ranked, with who owns him and where
-    he stood preseason. With no live logs (conftest), live and preseason agree."""
+    he stood a week ago and preseason. With no live logs (conftest), all three agree."""
     from backend.fbb.api.season_app import app as season_app
 
     response = TestClient(season_app).get("/api/players")
@@ -488,5 +488,7 @@ def test_player_stats_rows_carry_owner_live_line_and_preseason_rank():
     assert {c["key"] for c in data["categories"]} == set(get_settings().categories)
     top = rows[0]
     assert top["preseason"]["rank"] == top["rank"]
+    assert top["last_week_rank"] == top["rank"]
+    assert data["week_ago"] is not None
     assert top["live_games"] == 0
     assert {"fga", "fta", "mpg", "owner", "value", "stats"} <= set(top)

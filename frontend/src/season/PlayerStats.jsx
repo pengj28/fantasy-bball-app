@@ -11,9 +11,10 @@ import { matches } from '../shared/fold'
 // backend. So these numbers move on their own, and the header says through which day.
 //
 // RANKED BY THE MODEL'S VALUE, not by one stat: the board's aggregate G-score times
-// availability. The +/- column is how far that rank has moved from the preseason
-// projections, and every stat cell's tooltip gives its preseason number, so "why did he
-// jump" is one hover away.
+// availability. The +/- column is how far that rank has moved IN THE LAST WEEK -- against
+// the live board rebuilt from only the games before then -- so it shows who is moving
+// now rather than the whole season's drift. Its tooltip also gives the preseason rank,
+// and every stat cell's tooltip gives its preseason number.
 //
 // Fetches on its own, so a failure here cannot blank another tab. It refetches when the
 // league changes (`version`) and when the backend reports newer game logs (`refreshKey`).
@@ -144,7 +145,7 @@ export default function PlayerStats({ version, refreshKey, teams = [] }) {
                 <SortHeader sortKey="rank" label="#" ascendingFirst
                   title="Rank by the model's value" />
                 <SortHeader sortKey="move" label="±"
-                  title="Rank change since the preseason projections" />
+                  title={`Rank change in the last week, since the morning of ${data.week_ago ?? 'a week ago'}`} />
                 <th>Player</th>
                 <th>NBA</th>
                 <th>Owner</th>
@@ -237,26 +238,31 @@ function sortValue(key) {
     const stat = key.slice(5)
     return (row) => row.stats[stat]
   }
-  if (key === 'move') return (row) => (row.preseason ? row.preseason.rank - row.rank : 0)
+  if (key === 'move') return (row) => weekMove(row) ?? 0
   return (row) => row[key]
 }
 
+// Places gained since a week ago: positive is up the list.
+function weekMove(row) {
+  return row.last_week_rank == null ? null : row.last_week_rank - row.rank
+}
+
 function moveLabel(row) {
-  if (!row.preseason) return ''
-  const move = row.preseason.rank - row.rank
-  if (move === 0) return ''
+  const move = weekMove(row)
+  if (!move) return ''
   return move > 0 ? `+${move}` : `${move}`
 }
 
 function moveTone(row) {
-  if (!row.preseason) return ''
-  const move = row.preseason.rank - row.rank
+  const move = weekMove(row)
   return move > 0 ? 'pos' : move < 0 ? 'neg' : ''
 }
 
 function moveTitle(row) {
-  if (!row.preseason) return ''
-  return `Preseason rank ${row.preseason.rank}`
+  const parts = []
+  if (row.last_week_rank != null) parts.push(`A week ago: #${row.last_week_rank}`)
+  if (row.preseason) parts.push(`Preseason: #${row.preseason.rank}`)
+  return parts.join(' · ')
 }
 
 function was(row, field, before, digits) {

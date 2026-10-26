@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, replace
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
@@ -51,11 +52,14 @@ class Pool:
         return {p.person_id: p for p in self.players}
 
 
-def load_pool(path: str | Path | None = None, *, live: bool = True) -> Pool:
+def load_pool(
+    path: str | Path | None = None, *, live: bool = True, before: date | None = None,
+) -> Pool:
     """Load and cache the pool. Pass an explicit path to bypass the default location.
 
     `live=False` is the projections exactly as saved even in the season helper -- the
-    preseason baseline the Player Stats tab compares the live line against."""
+    preseason baseline the Player Stats tab compares the live line against. `before`
+    folds in only games played before that day (`live.load_rows`)."""
     resolved = Path(path) if path else _default_path()
     proj_mtime = resolved.stat().st_mtime_ns if resolved.exists() else 0
     ovr_mtime = OVERRIDES_PATH.stat().st_mtime_ns if OVERRIDES_PATH.exists() else 0
@@ -77,6 +81,7 @@ def load_pool(path: str | Path | None = None, *, live: bool = True) -> Pool:
         live_key = (
             str(logs), logs.stat().st_mtime_ns,
             finals.stat().st_mtime_ns if finals.exists() else 0, cutoff().isoformat(),
+            before.isoformat() if before else None,
         )
     return _load_cached(
         str(resolved), proj_mtime, ovr_mtime, pf_mtime, "pf" in get_settings().categories,
@@ -149,7 +154,8 @@ def _load_cached(
     # The live update comes AFTER PF, so the modelled foul rate is the prior that real
     # fouls update, and BEFORE overrides, which stay the operator's final word.
     if live_key is not None:
-        rows = live_module.load_rows()
+        before = date.fromisoformat(live_key[4]) if live_key[4] else None
+        rows = live_module.load_rows(before=before)
         if rows is not None:
             fouled = live_module.apply_live(fouled, rows)
     final = apply_overrides(fouled)

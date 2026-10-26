@@ -15,6 +15,7 @@ artifact here without anyone remembering to bust it.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
@@ -107,13 +108,17 @@ class StaticBoard:
         return out
 
 
-def static_board(path: str | Path | None = None, *, live: bool = True) -> StaticBoard:
+def static_board(
+    path: str | Path | None = None, *, live: bool = True, before: date | None = None,
+) -> StaticBoard:
     """Build (or return the cached) static board. `live=False`: the board over the
-    projections as saved, even in the season helper (see `load_pool`)."""
-    return _cached_board(load_pool(path, live=live), settings_version())
+    projections as saved, even in the season helper (see `load_pool`). `before`: the
+    live board as it stood that morning, from only the games played before it."""
+    return _cached_board(load_pool(path, live=live, before=before), settings_version())
 
 
-@lru_cache(maxsize=3)
+#: Four, for the season helper's live, preseason and week-ago boards plus one spare.
+@lru_cache(maxsize=4)
 def _cached_board(pool: Pool, _settings_version: int) -> StaticBoard:
     scored = score_pool(pool.players)
     replacement = compute_replacement(pool.players, scored.baseline_value)

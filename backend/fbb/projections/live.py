@@ -277,13 +277,16 @@ def _team_now(projected: str | None, team_id: int) -> str | None:
     return now
 
 
-def load_rows(now: datetime | None = None):
+def load_rows(now: datetime | None = None, *, before: date | None = None):
     """The current season's FINISHED game rows, or None if there is no cache yet.
 
     Every game before today's cutoff day (the 8 AM rule) is final. On the cutoff day
     itself only games `poll_games` has seen Final on the scoreboard count: the logs are
     refetched mid-evening, and a game still being played must not be folded into a
     projection or fixed in the Matchup sim as if it were over.
+
+    `before` keeps only games played before that day: the projections as they stood at
+    8 AM on it. The Player Stats tab's week-ago ranks.
     """
     from ..espn.matchups import cutoff
     from ..sim.gamelogs import GameLogsUnavailable, load_game_rows
@@ -299,6 +302,8 @@ def load_rows(now: datetime | None = None):
     edge_int = edge.year * 10000 + edge.month * 100 + edge.day
     done = np.isin(rows.game_id, list(logged_finals(edge)))
     keep = (rows.date < edge_int) | ((rows.date == edge_int) & done)
+    if before is not None:
+        keep &= rows.date < before.year * 10000 + before.month * 100 + before.day
     if keep.all():
         return rows
     return replace(

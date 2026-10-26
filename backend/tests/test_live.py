@@ -273,6 +273,27 @@ def test_the_season_helper_sees_them_updated(live_logs):
     assert row["live_games"] == 1
 
 
+def test_a_board_before_a_day_folds_in_only_the_games_before_it(live_logs):
+    """The Player Stats tab's week-ago ranks: `before` cuts the logs at a day. The hot
+    game is on 2026-10-20, so a board before that day is the projections as saved, and
+    one from the day after carries the game."""
+    from datetime import date
+
+    from backend.fbb.pricing.board import static_board
+
+    workspace._active = workspace.SEASON
+
+    def row(board):
+        return next(r for r in board.rows() if r["person_id"] == live_logs.person_id)
+
+    before = static_board(before=date(2026, 10, 20))
+    after = static_board(before=date(2026, 10, 21))
+    assert row(before)["live_games"] == 0
+    assert row(before)["baseline_value"] == row(static_board(live=False))["baseline_value"]
+    assert row(after)["live_games"] == 1
+    assert row(after)["baseline_value"] == row(static_board())["baseline_value"]
+
+
 def test_minutes_move_by_the_attempts_only_weight_not_the_gain_diagonal():
     """Regression: the fga diagonal of K was used for minutes, and it is several times
     the weight attempts alone deserve -- one overtime game put the Nuggets atop MPG."""

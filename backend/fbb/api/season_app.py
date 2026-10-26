@@ -20,7 +20,7 @@ and its own error state, so one failing never blanks another.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -232,11 +232,19 @@ def read_week_waivers(team: str | None = None, drop: int | None = None) -> dict:
 
 @app.get("/api/players")
 def read_players() -> dict:
-    """The Player Stats tab: every player's live per-game line, ranked, with his owner
-    and his preseason rank."""
-    return guard(lambda: players_payload(
-        static_board(), static_board(live=False), draft().state(),
-    ))
+    """The Player Stats tab: every player's live per-game line, ranked, with his owner,
+    his rank a week ago and his preseason line."""
+    def go():
+        from ..espn.matchups import cutoff
+
+        # A week before today's 8 AM day: the board as it stood that morning.
+        week_ago = cutoff() - timedelta(days=7)
+        return players_payload(
+            static_board(), static_board(live=False), draft().state(),
+            static_board(before=week_ago), week_ago=week_ago,
+        )
+
+    return guard(go)
 
 
 @app.get("/api/projections")
