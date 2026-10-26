@@ -170,19 +170,27 @@ def apply_live(
     games = np.array([ends[i] - starts[i] for i in played], dtype=float)
     blocks = [order[starts[i]:ends[i]] for i in played]
     sample = np.array([rows.stats[b].mean(axis=0) for b in blocks])
-    rates, omega_post, gain = posterior(prior, sample, games, fit)
+    rates, omega_post, _ = posterior(prior, sample, games, fit)
     omega_live = live_error(omega_post, fit)
 
-    out = list(players)
+    # Minutes are not one of the twelve stats the fit covers. They move with the weight
+    # the fit gives ATTEMPTS ALONE, the box-score stat that tracks minutes most closely:
+    # Omega_fga / (Omega_fga + S_fga / n). NOT the fga diagonal of the gain matrix K: in a
+    # multivariate update each diagonal entry is offset by negative weights on correlated
+    # stats, so used alone it is three or four times too big (0.74 for Jokic after two
+    # games, against 0.17 here), and it put the Nuggets atop the minutes column after one
+    # overtime game. Display and the (inert) foul model read mpg; nothing is priced off it.
     fga = _COL["fga"]
+    omega_fga = fit.projection_error[fga, fga]
+    noise_fga = per_game_covariance(prior, fit)[:, fga, fga] / games
+    minutes_weight = omega_fga / (omega_fga + noise_fga)
+
+    out = list(players)
     for j, i in enumerate(played):
         p = players[i]
         block = blocks[j]
         latest = block[np.argmax(rows.date[block])]
-        # Minutes are not one of the twelve stats the fit covers. They move with the gain
-        # the fit gives ATTEMPTS, the box-score stat that tracks minutes most closely.
-        # Display and the (inert) foul model read mpg; nothing is priced off it.
-        mpg = p.mpg + gain[j, fga, fga] * (float(rows.minutes[block].mean()) - p.mpg)
+        mpg = p.mpg + minutes_weight[j] * (float(rows.minutes[block].mean()) - p.mpg)
         out[i] = replace(
             p,
             **{s: float(rates[j, c]) for c, s in enumerate(RAW_STATS)},

@@ -220,3 +220,20 @@ def test_the_season_helper_sees_them_updated(live_logs):
     # The board is keyed on the pool, so it carries the update too.
     row = next(r for r in static_board().rows() if r["person_id"] == live_logs.person_id)
     assert row["live_games"] == 1
+
+
+def test_minutes_move_by_the_attempts_only_weight_not_the_gain_diagonal():
+    """Regression: the fga diagonal of K was used for minutes, and it is several times
+    the weight attempts alone deserve -- one overtime game put the Nuggets atop MPG."""
+    from backend.fbb.model.variance import per_game_covariance
+
+    fit = load_covariance_fit()
+    p = _player(mpg=35.0)
+    rows = _rows([(p.person_id, DEN, _line(p), 35.0), (p.person_id, DEN, _line(p), 44.0)])
+    moved = live.apply_live([p], rows)[0].mpg - p.mpg
+    fga = COL["fga"]
+    omega = fit.projection_error[fga, fga]
+    noise = per_game_covariance(_line(p)[None], fit)[0, fga, fga] / 2
+    assert moved == pytest.approx((omega / (omega + noise)) * 4.5)
+    _, _, gain = live.posterior(_line(p)[None], _line(p)[None], np.array([2.0]), fit)
+    assert moved < gain[0, fga, fga] * 4.5
