@@ -9,9 +9,11 @@ backend/data/*.html
 *Hashtag Basketball*
 
 # NOT IGNORED, deliberately: backend/data/game_logs_<finished season>.npz and
-# backend/data/schedule_*.npz. Public NBA data, under 1.2 MB together, and committed so a
+# backend/data/schedule_*.npz. Public NBA data, under 2 MB together, and committed so a
 # fresh clone runs without a network round trip first: the Matchup sim needs the
-# schedule, and the covariance fit, PF rates and backtests need two finished seasons.
+# schedule, and the covariance fit, PF rates and backtests need two finished seasons. A
+# third (2023-24) is the replication season: `check_live_update.py --fit 2024-25 --prior
+# 2023-24` re-runs the live-update checks one year earlier.
 #   .venv/bin/python backend/scripts/fetch_game_logs.py --season 2025-26
 #   .venv/bin/python backend/scripts/fetch_schedule.py
 #
