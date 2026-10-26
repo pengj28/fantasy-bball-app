@@ -11,6 +11,9 @@ ESPN rolls its day over and the stats refresh with the night's box scores. So fr
 on Wednesday, Wednesday's games count as left and Tuesday's do not; at 1 AM Wednesday,
 Tuesday's still count, because nothing has refreshed since they were played.
 
+GAME BY GAME TODAY. A team whose game today is already final (and in the NBA's logs,
+`projections/live.poll_games`) has that game taken off at once, not at 8 AM.
+
 It counts the TEAM's schedule. A player who is out still shows his team's games, and a
 traded player follows his new team (the live projections move him on his first game
 there). The NBA publishes its Cup knockout games late, so a week with one of those reads
@@ -72,8 +75,15 @@ def games_left_by_player(players, now: datetime | None = None) -> tuple[dict[int
     if schedule is None:
         return {p.person_id: None for p in players}, {**week, "schedule": False}
 
+    from ..espn.matchups import cutoff
+    from ..projections.live import teams_done
+    from ..sim.schedule import TRICODE_ALIASES
+
+    edge = cutoff(now)
+    done = teams_done(edge)
     column = {d: i for i, d in enumerate(schedule.dates)}
     cols = [column[d] for d in left if d in column]
+    later = [column[d] for d in left if d in column and d != edge]
     by_team: dict[str | None, int | None] = {}
     out = {}
     for p in players:
@@ -82,6 +92,9 @@ def games_left_by_player(players, now: datetime | None = None) -> tuple[dict[int
                 row = schedule.team_rows([p.team])[0] if p.team else None
             except KeyError:
                 row = None
-            by_team[p.team] = None if row is None else int(schedule.plays[row, cols].sum())
+            # Today's game is over once it is final and logged: what is left is later.
+            over = TRICODE_ALIASES.get(p.team, p.team) in done
+            by_team[p.team] = (None if row is None
+                               else int(schedule.plays[row, later if over else cols].sum()))
         out[p.person_id] = by_team[p.team]
-    return out, {**week, "schedule": True}
+    return out, {**week, "schedule": True, "final_today": len(done) // 2}

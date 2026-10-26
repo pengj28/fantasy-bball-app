@@ -156,6 +156,7 @@ def apply_live(
     person id, which both the projections and the stats API use.
     """
     fit = fit or load_covariance_fit()
+    rows = align_ids(rows, players)
     order = np.argsort(rows.person_id, kind="stable")
     ids = rows.person_id[order]
     starts = np.searchsorted(ids, [p.person_id for p in players], side="left")
@@ -210,17 +211,204 @@ def _team_now(projected: str | None, team_id: int) -> str | None:
     return now
 
 
-def load_rows():
-    """The current season's game rows, or None if there is no cache yet."""
+def load_rows(now: datetime | None = None):
+    """The current season's FINISHED game rows, or None if there is no cache yet.
+
+    Every game before today's cutoff day (the 8 AM rule) is final. On the cutoff day
+    itself only games `poll_games` has seen Final on the scoreboard count: the logs are
+    refetched mid-evening, and a game still being played must not be folded into a
+    projection or fixed in the Matchup sim as if it were over.
+    """
+    from ..espn.matchups import cutoff
     from ..sim.gamelogs import GameLogsUnavailable, load_game_rows
 
     path = logs_path()
     if not path.exists():
         return None
     try:
-        return load_game_rows(current_season(), path=path)
+        rows = load_game_rows(current_season(), path=path)
     except GameLogsUnavailable:
         return None
+    edge = cutoff(now)
+    edge_int = edge.year * 10000 + edge.month * 100 + edge.day
+    done = np.isin(rows.game_id, list(logged_finals(edge)))
+    keep = (rows.date < edge_int) | ((rows.date == edge_int) & done)
+    if keep.all():
+        return rows
+    return replace(
+        rows, person_id=rows.person_id[keep], team_id=rows.team_id[keep],
+        game_id=rows.game_id[keep], date=rows.date[keep], stats=rows.stats[keep],
+        minutes=rows.minutes[keep], name=None if rows.name is None else rows.name[keep],
+    )
+
+
+def align_ids(rows, players: Sequence[PlayerProjection]):
+    """`rows` with each SYNTHETIC-id player's games moved onto his synthetic id.
+
+    The projections give a rookie the bundled NBA player list does not know yet a
+    synthetic id (`identity.py`), so his real NBA id in the logs joins to nobody and his
+    line would never update. The logs carry the NBA's spelling of his name, and that is
+    matched here, accent-folded, exactly as identity resolution matches names -- but only
+    to an NBA id no projected player already has, so a real player's games never move.
+    """
+    from .identity import SYNTHETIC_ID_BASE, normalize_name
+
+    synthetic = [p for p in players if p.person_id >= SYNTHETIC_ID_BASE]
+    if rows is None or rows.name is None or not synthetic:
+        return rows
+    known = {p.person_id for p in players}
+    by_name: dict[str, set[int]] = {}
+    for pid, name in zip(rows.person_id.tolist(), rows.name.tolist()):
+        if pid not in known:
+            by_name.setdefault(normalize_name(name), set()).add(pid)
+    person_id = rows.person_id.copy()
+    for p in synthetic:
+        ids = by_name.get(normalize_name(p.name), set())
+        if len(ids) == 1:
+            person_id[rows.person_id == next(iter(ids))] = p.person_id
+    return replace(rows, person_id=person_id)
+
+
+# -- game by game: today's finals -------------------------------------------------------
+#
+# The 8 AM refresh folds in a whole night at once. Between refreshes, `poll_games` (run
+# every few minutes by the season helper while games are on) watches the cutoff day's
+# NBA scoreboard; when a game goes Final it refetches the season's logs and, once that
+# game's box scores are in them, records it here as LOGGED. From then on that game is
+# over everywhere: folded into the projections (`load_rows`), fixed in the Matchup sim
+# (`edge_day_lines`), and gone from the Waivers tab's games left (`teams_done`).
+#
+# THE NBA STATS API, BOTH HALVES: ScoreboardV3 for which games are Final (0.2 s, one
+# date), PlayerGameLogs for their box scores (the same request the 8 AM refresh makes).
+# The NBA's live CDN feeds answer 403 to scripts, and this does not try to get round
+# that. ScoreboardV2 is avoided on purpose: for this season it reports every game as
+# scheduled (nba_api issue 596).
+
+def finals_path() -> Path:
+    """The cutoff day's scoreboard and which of its finals are logged. Season store."""
+    return workspace.path("live_finals.json", "FBB_LIVE_FINALS_PATH")
+
+
+def read_finals() -> dict:
+    import json
+
+    path = finals_path()
+    try:
+        return json.loads(path.read_text()) if path.exists() else {}
+    except (ValueError, OSError):
+        return {}
+
+
+def _write_finals(state: dict) -> None:
+    import json
+
+    path = finals_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(json.dumps(state, indent=1))
+    partial.replace(path)
+
+
+def logged_finals(day: date) -> set[int]:
+    """Game ids on `day` that are Final and whose box scores are in the logs."""
+    state = read_finals()
+    if state.get("date") != day.isoformat():
+        return set()
+    return {int(g) for g in state.get("logged", [])}
+
+
+def teams_done(day: date) -> set[str]:
+    """NBA tricodes whose game on `day` is over and logged."""
+    state = read_finals()
+    if state.get("date") != day.isoformat():
+        return set()
+    logged = set(state.get("logged", []))
+    return {t for g in state.get("games", []) if g["id"] in logged for t in (g["home"], g["away"])}
+
+
+def edge_day_lines(now: datetime | None = None,
+                   players: Sequence[PlayerProjection] = ()) -> dict[int, tuple[int, ...]]:
+    """person_id -> his 12-stat box score (RAW_STATS order) from a logged final on the
+    cutoff day. What the Matchup sim fixes before ESPN's own line arrives at 8 AM. Pass
+    the pool's `players` so a synthetic-id rookie's line comes back under his id."""
+    from ..espn.matchups import cutoff
+
+    rows = align_ids(load_rows(now), players)
+    if rows is None:
+        return {}
+    edge = cutoff(now)
+    edge_int = edge.year * 10000 + edge.month * 100 + edge.day
+    out = {}
+    for k in np.flatnonzero(rows.date == edge_int):
+        out[int(rows.person_id[k])] = tuple(int(round(v)) for v in rows.stats[k])
+    return out
+
+
+def fetch_scoreboard(day: date) -> list[dict]:
+    """One date's NBA games: id, tricodes, status (1 scheduled, 2 live, 3 final), tip
+    (UTC ISO). NETWORK CALL."""
+    from nba_api.stats.endpoints import scoreboardv3
+
+    raw = scoreboardv3.ScoreboardV3(game_date=day.isoformat(), league_id="00", timeout=30)
+    board = raw.get_dict().get("scoreboard", {})
+    return [
+        {
+            "id": int(g["gameId"]),
+            "home": g["homeTeam"]["teamTricode"],
+            "away": g["awayTeam"]["teamTricode"],
+            "status": int(g["gameStatus"]),
+            "tip": g.get("gameTimeUTC"),
+        }
+        for g in board.get("games", [])
+    ]
+
+
+def poll_games(now: datetime | None = None, *, scoreboard=None, fetch_logs=None) -> list[int]:
+    """One look at the cutoff day's games. Returns the game ids newly logged as final.
+
+    Cheap when nothing can have changed: no request at all once every game is logged, or
+    before the next tip-off. Otherwise one scoreboard request, and a logs refetch only if
+    a game has gone Final since the last look. A Final game whose box scores are not in
+    the logs yet stays unlogged and is retried next time. `scoreboard` and `fetch_logs`
+    stand in for the network in tests.
+    """
+    from datetime import timezone
+
+    from ..espn.matchups import cutoff
+    from ..sim.gamelogs import fetch_game_logs, load_game_rows
+
+    scoreboard = scoreboard or fetch_scoreboard
+    fetch_logs = fetch_logs or (lambda: fetch_game_logs(current_season(), path=logs_path()))
+    edge = cutoff(now)
+    state = read_finals()
+    if state.get("date") != edge.isoformat():
+        state = {"date": edge.isoformat(), "games": [], "logged": [], "fetched": False}
+    logged = set(state["logged"])
+    utc_now = (now.astimezone(timezone.utc) if now and now.tzinfo
+               else (now or datetime.now()).astimezone(timezone.utc))
+
+    def started(game) -> bool:
+        tip = game.get("tip")
+        return bool(tip) and datetime.fromisoformat(tip.replace("Z", "+00:00")) <= utc_now
+
+    pending = [g for g in state["games"] if g["id"] not in logged]
+    if state["fetched"] and not any(started(g) for g in pending):
+        return []
+
+    state["games"] = scoreboard(edge)
+    state["fetched"] = True
+    final = {g["id"] for g in state["games"] if g["status"] == 3} - logged
+    newly: list[int] = []
+    if final:
+        fetch_logs()
+        rows = load_game_rows(current_season(), path=logs_path())
+        edge_int = edge.year * 10000 + edge.month * 100 + edge.day
+        present = set(rows.game_id[rows.date == edge_int].tolist())
+        newly = sorted(final & present)
+        logged |= set(newly)
+    state["logged"] = sorted(logged)
+    _write_finals(state)
+    return newly
 
 
 def refresh_boundary(now: datetime | None = None) -> datetime:

@@ -108,6 +108,10 @@ class GameRows:
     date: np.ndarray            # (n,) int64 as YYYYMMDD, sortable
     stats: np.ndarray           # (n, len(CATEGORY_COLUMNS))
     minutes: np.ndarray         # (n,)
+    #: (n,) the player's name as the NBA spells it, or None for a cache written before
+    #: names were kept. Only the live projections read it: a rookie the bundled player
+    #: list does not know has a synthetic id, and his name is how his games find him.
+    name: np.ndarray | None = None
 
 
 def cache_path(season: str = DEFAULT_SEASON) -> Path:
@@ -181,6 +185,7 @@ def load_game_rows(season: str = DEFAULT_SEASON, *, path: Path | None = None) ->
             date=data["game_date"],
             stats=data["game_stats"],
             minutes=data["game_minutes"],
+            name=data["game_name"] if "game_name" in data.files else None,
         )
 
 
@@ -202,6 +207,7 @@ def _game_rows(rows, headers: Mapping[str, int]) -> dict[str, np.ndarray]:
             [float(r[headers["MIN"]]) if r[headers["MIN"]] is not None else 0.0
              for r in rows]
         ),
+        "game_name": np.array([str(r[headers["PLAYER_NAME"]] or "") for r in rows]),
     }
 
 

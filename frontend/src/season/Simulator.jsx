@@ -187,7 +187,11 @@ export default function Simulator({ version, me }) {
                 {matchup.finished_days > 0
                   ? `${matchup.finished_days} ${matchup.finished_days === 1 ? 'day' : 'days'} played — simulating from the real score`
                   : 'nothing played yet'}
-                {' · finished games update at 8 AM'}
+                {matchup.final_today > 0
+                  && ` · ${matchup.final_today} ${matchup.final_today === 1 ? 'box score' : 'box scores'} from today’s finals counted`}
+                <span title="A game counts the moment it is final and in the NBA's logs (checked every 5 minutes while games are on). At 8 AM the day hands over to ESPN's own box scores.">
+                  {' · games count as they go final'}
+                </span>
               </span>
               <button disabled={busy || !matchup.pairs.length} onClick={runSlate}>
                 Simulate every matchup
@@ -294,15 +298,21 @@ function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
                   )}
                 </td>
                 {setupDays.map((d, i) => {
-                  if (finished?.[i]) {
+                  // A finished day, or a game already final on today's unfinished one:
+                  // played, its box score is in the starting total, never simulated.
+                  if (finished?.[i] || p.actual?.[i] || p.over?.[i]) {
                     const line = p.actual?.[i]
+                    const final = !finished?.[i]
                     return (
                       <td key={d} className="day">
                         {line ? (
-                          <span className="played" title={`${dayLabel(d)}: ${statLine(line)}`}>
+                          <span
+                            className={`played ${final ? 'final-today' : ''}`}
+                            title={`${dayLabel(d)}${final ? ' (final, from the NBA box score; ESPN takes over at 8 AM)' : ''}: ${statLine(line)}`}
+                          >
                             {line[STAT.pts]}
                           </span>
-                        ) : <span className="no-game" title={`${dayLabel(d)}: did not count`}>–</span>}
+                        ) : <span className="no-game" title={`${dayLabel(d)}: ${final ? 'his team’s game is final and he has no box score (did not play)' : 'did not count'}`}>–</span>}
                       </td>
                     )
                   }
@@ -685,13 +695,14 @@ function dayKey(team, personId) {
 }
 
 // Days switched ON to simulate. A finished day is never on: it has been played, and its
-// box score is already in the starting total. Nor is a day he is on another roster.
+// box score is already in the starting total. Nor is a game already final today. Nor is a day he is on another roster.
 function initialDays(setup) {
   const out = {}
   const done = setup.finished || []
   for (const team of setup.teams) {
     for (const p of team.players) {
       out[dayKey(team.name, p.person_id)] = setup.days.map((d, i) => !done[i]
+        && !p.actual?.[i] && !p.over?.[i]
         && (!p.on_team || p.on_team[i]) && (p.scheduled
         ? p.scheduled[i]
         : setup.fallback_days.includes((new Date(`${d}T00:00:00`).getDay() + 6) % 7)))

@@ -33,6 +33,7 @@ os.environ["FBB_PREDRAFT_PATH"] = str(_espn_dir / "predraft_snapshot.json")
 # suite's pools are the saved projections exactly, and never start the thread: a test
 # must not reach the network. Tests of the live layer pass their own rows in.
 os.environ["FBB_LIVE_LOGS_PATH"] = str(_espn_dir / "game_logs_live.npz")
+os.environ["FBB_LIVE_FINALS_PATH"] = str(_espn_dir / "live_finals.json")
 os.environ["FBB_LIVE_REFRESH"] = "0"
 os.environ.pop("ESPN_S2", None)
 os.environ.pop("ESPN_SWID", None)

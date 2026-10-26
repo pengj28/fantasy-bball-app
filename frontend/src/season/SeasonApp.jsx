@@ -26,8 +26,9 @@ import Waivers from './Waivers'
 // change a few times a day, and the diff is self-healing, so a late poll only delays a
 // change and can never miss one. Opening the app syncs at once.
 const ESPN_SYNC_EVERY_MS = 5 * 60 * 1000
-// The backend refreshes the season's game logs itself; this only re-reads its status.
-const PROJECTIONS_POLL_MS = 30 * 60 * 1000
+// The backend refreshes the season's game logs itself, game by game while games are on;
+// this only re-reads its status, and a change refetches the Player stats tab.
+const PROJECTIONS_POLL_MS = 5 * 60 * 1000
 
 const TABS = [
   ['rosters', 'Rosters'],
@@ -311,6 +312,10 @@ function projectionsTitle(p) {
       ? `Saved projections updated with every ${p.season} game through ${p.games_through}: `
         + `${p.players_updated} of ${p.players} players have played.`
       : `No ${p.season} games fetched yet: these are the saved projections.`,
+    p.today?.games
+      ? `Today (${p.today.date}): ${p.today.final} of ${p.today.games} games final and counted; `
+        + 'each game counts within about 5 minutes of going final.'
+      : null,
     p.logs_fetched ? `Game logs fetched ${p.logs_fetched.replace('T', ' ')}.` : null,
     p.error ? `Last refresh failed (kept the previous logs): ${p.error}` : null,
   ]

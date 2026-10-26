@@ -987,3 +987,4 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
 .player-stats tbody tr.mine { box-shadow: inset 2px 0 0 var(--accent); }
 .filter-gap { width: 10px; }
 .waiver-table td.games-left { font-weight: 600; }
+.played.final-today { outline: 1px dashed var(--good); outline-offset: 1px; }

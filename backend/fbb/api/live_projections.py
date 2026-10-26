@@ -4,15 +4,21 @@ SEASON HELPER ONLY. `projections/live.py` does the maths; this keeps its input f
 
 A BACKGROUND THREAD, NOT A CRON JOB. The app is a local process the operator starts with
 `./reload.sh`; a thread inside it needs no second thing installed or kept running, and it
-stops when the app does. Every 15 minutes it asks `live.refresh` whether the game-log cache
-predates the latest 8 AM (`live.refresh_boundary`), and if so fetches the season (one
-request). So the stats turn over once a day, shortly after 8 AM, together with the Waivers
-tab's games-left column and the Matchup sim's finished days. The new file's
+stops when the app does. Every 5 minutes it does two things:
+
+  * THE 8 AM REFRESH. `live.refresh` refetches the season's logs once they predate the
+    latest 8 AM (`live.refresh_boundary`), when every game of the night before is final
+    and ESPN rolls its day over.
+  * GAME BY GAME IN BETWEEN. `live.poll_games` looks at the cutoff day's scoreboard once a
+    game has tipped, and when one goes Final refetches the logs and records it as logged.
+    That game is then fixed in the Matchup sim, gone from the Waivers tab's games left,
+    and folded into the projections, within about five minutes of the NBA logging it.
+    Before the first tip, and once every game is logged, the poll makes no request. The new file's
 mtime is part of the pool's cache key, so the next request after a fetch builds a new
 board; the thread builds it right away instead, so no page load waits on it.
 
 A FAILED FETCH COSTS FRESHNESS, NOTHING ELSE. The old cache stays in place, the error is
-logged and shown in the status, and the next check (15 minutes) tries again. stats.nba.com is slow or
+logged and shown in the status, and the next check (5 minutes) tries again. stats.nba.com is slow or
 refuses now and then; that must never take the app down.
 
 `FBB_LIVE_REFRESH=0` turns the thread off. The test suite sets it: a test must never
@@ -29,9 +35,10 @@ import numpy as np
 
 from ..projections import live
 
-#: How often the thread checks whether the cache is stale: a file's mtime, so cheap. It
-#: bounds how long after 8 AM the day's fetch happens. The fetch itself is once a day.
-CHECK_SECONDS = 900
+#: How often the thread looks. Each look is free unless a game has tipped and is not yet
+#: logged; then it is one scoreboard request (0.2 s), and a logs refetch only when a game
+#: has gone Final. It bounds how long after the final buzzer a game takes to count.
+CHECK_SECONDS = 300
 
 _status: dict = {"last_check": None, "last_fetch": None, "error": None}
 _lock = threading.Lock()
@@ -57,7 +64,8 @@ def _run() -> None:
 
 
 def refresh_now() -> bool:
-    """One check: fetch if stale, then build the board. Returns whether it fetched."""
+    """One check: the 8 AM refresh, then today's finals, then build the board. Returns
+    whether anything new came in."""
     from ..pricing.board import static_board
 
     _status["last_check"] = _now()
@@ -66,6 +74,11 @@ def refresh_now() -> bool:
         if fetched:
             _status["last_fetch"] = _now()
             print(f"live projections: fetched {live.current_season()} game logs")
+        newly = live.poll_games()
+        if newly:
+            _status["last_fetch"] = _now()
+            print(f"live projections: {len(newly)} game(s) final and logged: {newly}")
+            fetched = True
         static_board()
         _status["error"] = None
         return fetched
@@ -94,8 +107,17 @@ def status_payload(board) -> dict:
                          if path.exists() else None),
         "last_check": _status["last_check"],
         "error": _status["error"],
+        # Today's games (the cutoff day's, by the 8 AM rule): how many are final and in.
+        "today": _today(),
     }
 
 
 def _now() -> str:
     return datetime.now().isoformat(timespec="minutes")
+
+
+def _today() -> dict | None:
+    state = live.read_finals()
+    if not state.get("fetched"):
+        return None
+    return {"date": state["date"], "games": len(state["games"]), "final": len(state["logged"])}

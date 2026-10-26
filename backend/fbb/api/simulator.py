@@ -112,9 +112,28 @@ class LiveWeek:
     periods: tuple[tuple[int, date, date, bool], ...]
     cutoff: date
     moves: tuple[Move, ...] = ()
+    #: NBA tricodes whose game on the cutoff day is already final and logged. A player of
+    #: theirs with no line that day did not play: his day is over, not simulated.
+    done_today: frozenset[str] = frozenset()
+
+    def over(self, team: str | None, day: date) -> bool:
+        """Whether `team`'s game on `day` is over though the day has not finished."""
+        from ..sim.schedule import TRICODE_ALIASES
+
+        return (day == self.cutoff and day not in self.finished and team is not None
+                and TRICODE_ALIASES.get(team, team) in self.done_today)
+
+    def played(self) -> frozenset[tuple[int, str]]:
+        """(person_id, iso day) for every game already in `lines`: a finished day's, or a
+        final game on today's unfinished one. Those games are fixed, never simulated."""
+        return frozenset(
+            (pid, iso) for rows in self.lines.values() for iso, pid, _, _ in rows
+            if pid is not None
+        )
 
     def base(self, team: str) -> np.ndarray:
-        """(12,) the team's finished-day totals over RAW_STATS."""
+        """(12,) the team's fixed totals over RAW_STATS: finished days, plus today's
+        final games."""
         out = np.zeros(len(RAW_STATS), dtype=np.int64)
         for _, _, _, line in self.lines.get(team, ()):
             out += np.asarray(line, dtype=np.int64)
@@ -161,6 +180,7 @@ def simulator_setup(
             week = week - timedelta(days=week.weekday())
         days = [week + timedelta(days=d) for d in range(7)]
     finished = [d in live.finished for d in days] if live else [False] * len(days)
+    played = live.played() if live else frozenset()
     index_of = {d.isoformat(): i for i, d in enumerate(days)}
     lineups = week_lineups(board, state, days, live, projection=projection)
 
@@ -191,6 +211,10 @@ def simulator_setup(
                 "per_game": _per_game(player),
                 # Day index -> his real box score, for finished days he played.
                 "actual": actual,
+                # Null, or True on today's unfinished day once his team's game is final:
+                # played or not, that day is over for him and is never simulated.
+                "over": ([live.over(player.team, d) for d in days]
+                         if live and any(live.over(player.team, d) for d in days) else None),
             })
         teams.append({
             "name": name, "is_me": name == settings.my_team, "players": rows,
@@ -215,6 +239,9 @@ def simulator_setup(
             "opponent": live.opponent(settings.my_team),
             "finished_days": sum(finished),
             "cutoff": live.cutoff.isoformat(),
+            # Games final today, before 8 AM hands the day to ESPN's own lines.
+            "final_today": sum(1 for _, iso in played
+                               if iso in index_of and not finished[index_of[iso]]),
         }
 
     return {
@@ -532,16 +559,20 @@ def _play(board, lineups, played, base, runs, rng) -> dict:
 def default_games(board, lineup: Sequence[tuple[int, list[bool], bool]],
                   live: LiveWeek) -> dict[int, int]:
     """Games left for each lineup player: his scheduled days that have not finished, on
-    which he is on this lineup. A player with no known schedule gets FALLBACK_DAYS' share
+    which he is on this lineup, less any game of his already final today. A player with no known schedule gets FALLBACK_DAYS' share
     of those days. `lineup` is one team's `week_lineups` entry."""
     try:
         schedule = load_schedule()
     except ScheduleUnavailable:
         schedule = None
     out = {}
+    played = live.played()
     for index, on_team, _ in lineup:
         player = board.pool.players[index]
-        left = [d for d, on in zip(live.days, on_team) if on and d not in live.finished]
+        left = [d for d, on in zip(live.days, on_team)
+                if on and d not in live.finished
+                and (player.person_id, d.isoformat()) not in played
+                and not live.over(player.team, d)]
         scheduled = _scheduled_days(schedule, player.team, left)
         out[player.person_id] = (
             sum(scheduled) if scheduled is not None

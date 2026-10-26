@@ -65,10 +65,19 @@ def load_pool(path: str | Path | None = None, *, live: bool = True) -> Pool:
     # so a pool cached while PF was unscored must not be served after PF is switched back
     # on. That is the same class of bug the call-time settings rule exists to prevent --
     # here the cache, not an import, is what would freeze the stale answer.
-    # The live layer is in the key as the game-log file's path and mtime, or None when
-    # it is off -- in the draft helper, in scripts, or before the first fetch.
+    # The live layer is in the key as the game-log file, the record of today's logged
+    # finals, and the cutoff day that decides which of the logs' rows are finished -- or
+    # None when it is off: in the draft helper, in scripts, or before the first fetch.
     logs = live_module.logs_path() if live and live_module.live_enabled() else None
-    live_key = (str(logs), logs.stat().st_mtime_ns) if logs and logs.exists() else None
+    live_key = None
+    if logs and logs.exists():
+        from ..espn.matchups import cutoff
+
+        finals = live_module.finals_path()
+        live_key = (
+            str(logs), logs.stat().st_mtime_ns,
+            finals.stat().st_mtime_ns if finals.exists() else 0, cutoff().isoformat(),
+        )
     return _load_cached(
         str(resolved), proj_mtime, ovr_mtime, pf_mtime, "pf" in get_settings().categories,
         live_key,
@@ -109,7 +118,7 @@ def identified_players(
 @lru_cache(maxsize=4)
 def _load_cached(
     path_str: str, _proj_mtime: int, _ovr_mtime: int, _pf_mtime: int, pf_scored: bool,
-    live_key: tuple[str, int] | None = None,
+    live_key: tuple | None = None,
 ) -> Pool:
     path = Path(path_str)
     identified, unresolved = identified_players(path)

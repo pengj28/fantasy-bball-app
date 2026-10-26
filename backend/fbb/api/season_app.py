@@ -277,8 +277,9 @@ def read_simulator(week: str | None = None) -> dict:
 
     def go():
         day = date.fromisoformat(week) if week else None
-        live, note = live_week(board, day)
-        out = simulator_setup(board, draft().state(), week=day, live=live)
+        state = draft().state()
+        live, note = live_week(board, day, state=state)
+        out = simulator_setup(board, state, week=day, live=live)
         out["espn_note"] = note
         return out
 
@@ -293,8 +294,10 @@ def simulate(body: SimulateBody) -> dict:
                          games_b=body.games_b, runs=body.runs, seed=body.seed)
 
     def go():
-        live, _ = live_week(board, date.fromisoformat(body.week) if body.week else None)
-        return simulate_payload(board, draft().state(), request, live)
+        state = draft().state()
+        live, _ = live_week(board, date.fromisoformat(body.week) if body.week else None,
+                            state=state)
+        return simulate_payload(board, state, request, live)
 
     return guard(go)
 
@@ -305,10 +308,12 @@ def simulate_week(body: SimulateWeekBody) -> dict:
     board = static_board()
 
     def go():
-        live, note = live_week(board, date.fromisoformat(body.week) if body.week else None)
+        state = draft().state()
+        live, note = live_week(board, date.fromisoformat(body.week) if body.week else None,
+                               state=state)
         if live is None:
             raise ValueError(note or "link an ESPN league to simulate its real matchups")
-        return simulate_week_payload(board, draft().state(), live, body.runs)
+        return simulate_week_payload(board, state, live, body.runs)
 
     return guard(go)
 

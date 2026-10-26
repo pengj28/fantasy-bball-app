@@ -145,8 +145,12 @@ def _mismatches(league: EspnLeague) -> list[str]:
 
 # -- the Matchup sim's live week ---------------------------------------------------------
 
-def live_week(board, day=None, *, now=None, fetch=None):
+def live_week(board, day=None, *, state=None, now=None, fetch=None):
     """(LiveWeek or None, a sentence for the page or None).
+
+    With `state` (the league log), games already FINAL on today's unfinished day join the
+    finished days' lines (`live.edge_day_lines`), credited to the team the player was on
+    today and only if he was active there: what ESPN will count for that day at 8 AM.
 
     None whenever there is no link, no NBA schedule cache to date the days with, or ESPN
     cannot be reached with nothing cached -- and then the simulator works exactly as it
@@ -195,6 +199,7 @@ def live_week(board, day=None, *, now=None, fetch=None):
                     (iso, match.person_id, row["name"], tuple(row["line"]))
                 )
     from ..espn.matchups import cutoff
+    edge = cutoff(now)
     moves = []
     for m in config.moves:
         try:
@@ -206,6 +211,25 @@ def live_week(board, day=None, *, now=None, fetch=None):
             ))
         except (KeyError, TypeError, ValueError):
             continue          # a hand-edited or older file: the sim runs without that move
+    if state is not None and edge in data.period.days and edge not in data.finished:
+        from ..projections import live as live_module
+        from .simulator import _placed
+
+        placed = _placed(state, moves, edge)
+        names_by_id = {p.person_id: p.name for p in board.pool.players}
+        for pid, line in live_module.edge_day_lines(now, board.pool.players).items():
+            owner = placed.owners.get(pid)
+            if owner is None or owner.ir:
+                continue
+            lines.setdefault(owner.team, []).append(
+                (edge.isoformat(), pid, names_by_id.get(pid, str(pid)), line)
+            )
+    done_today: frozenset[str] = frozenset()
+    if edge in data.period.days and edge not in data.finished:
+        from ..projections import live as live_module
+        from ..sim.schedule import TRICODE_ALIASES
+
+        done_today = frozenset(TRICODE_ALIASES.get(t, t) for t in live_module.teams_done(edge))
     return LiveWeek(
         number=data.period.number,
         days=tuple(data.period.days),
@@ -214,6 +238,7 @@ def live_week(board, day=None, *, now=None, fetch=None):
         pairs=pairs,
         lines={k: tuple(v) for k, v in lines.items()},
         periods=tuple((p.number, p.start, p.end, p.inferred) for p in data.schedule.periods),
-        cutoff=cutoff(now),
+        cutoff=edge,
         moves=tuple(moves),
+        done_today=done_today,
     ), None

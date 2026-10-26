@@ -245,7 +245,15 @@ thread in the app refetches once a day, shortly after **8 AM** (the same rollove
 the Matchup sim use, by when every game of the night before is final), then rebuilds the
 board, so waivers, trades, the League Board, Player stats and the Matchup sim all move
 with it. The Waivers tab's **Left** column -- games each player's team has left in the
-current matchup week -- rolls over at the same 8 AM. The header says through which day: **Stats thru Oct 24**. The draft helper, the frozen
+current matchup week -- rolls over at the same 8 AM.
+
+**And game by game in between.** Every 5 minutes while games are on, the app checks the
+NBA scoreboard (stats.nba.com `ScoreboardV3`); when a game goes Final and its box scores
+reach the logs, that game is over everywhere within minutes, not at 8 AM: the Matchup sim
+fixes each player's real line (a dashed box; a rostered player with no line is a DNP,
+"–") and simulates only what is left, the Waivers tab's Left drops it, and the
+projections fold it in. At 8 AM the day hands over to ESPN's own box scores as before.
+Live, in-progress stats are not used: a game counts once it is final. The header says through which day: **Stats thru Oct 24**. The draft helper, the frozen
 pre-draft board ("board $") and every offline script keep the projections exactly as saved.
 
 How a player's line moves is a Bayesian update built entirely from constants already
