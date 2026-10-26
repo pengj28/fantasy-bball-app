@@ -43,6 +43,7 @@ from .common import add_ledger_routes, draft, guard, mount_frontend, new_app  # 
 from .espn import (  # noqa: E402
     fetch_configured, league_payload, live_week, save_config_payload, status_payload,
 )
+from .full_strength import full_strength_payload  # noqa: E402
 from .matchups import league_board_payload  # noqa: E402
 from .pickups import Pickup, pickup_payload  # noqa: E402
 from .predraft import SnapshotMissing, load_snapshot, snapshot_path  # noqa: E402
@@ -180,9 +181,12 @@ def import_handoff(body: HandoffBody, team: str | None = None) -> dict:
 # -- analysis: each tab its own endpoint -------------------------------------------
 
 @app.get("/api/matchups")
-def read_matchups(team: str | None = None) -> dict:
-    """The league board: all-pairs weekly matchup win probabilities."""
+def read_matchups(team: str | None = None, full_strength: bool = False) -> dict:
+    """The league board: all-pairs weekly matchup win probabilities. `full_strength`
+    scores it with every IR player back (`full_strength.py`)."""
     board = static_board()
+    if full_strength:
+        return guard(lambda: full_strength_payload(board, draft().state(), team=team))
     return guard(lambda: league_board_payload(
         board, project_rosters(board, draft().state()), team=team
     ))

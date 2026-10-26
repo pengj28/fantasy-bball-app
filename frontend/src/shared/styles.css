@@ -988,3 +988,6 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
 .filter-gap { width: 10px; }
 .waiver-table td.games-left { font-weight: 600; }
 .played.final-today { outline: 1px dashed var(--good); outline-offset: 1px; }
+
+/* Full-strength League Board: who came back from IR and who sits. */
+.standings-table td.changes { font-size: 0.72rem; white-space: nowrap; }

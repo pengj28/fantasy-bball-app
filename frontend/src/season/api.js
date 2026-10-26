@@ -14,7 +14,10 @@ export const getLeague = () => call('/league')
 export const importHandoff = (bundle, { dryRun = false, replace = false } = {}) =>
   post('/handoff', { bundle, dry_run: dryRun, replace })
 
-export const getMatchups = () => call('/matchups')
+// `fullStrength` scores the board with every IR player back, over-full rosters cut to
+// their best seven.
+export const getMatchups = (fullStrength = false) =>
+  call(`/matchups${fullStrength ? '?full_strength=true' : ''}`)
 // Whether the stats are the saved projections updated with this season's games, and
 // through which day. Reads only; the backend refetches the game logs by itself.
 export const getProjections = () => call('/projections')

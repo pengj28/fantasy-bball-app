@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as api from './api'
-import { heat, pct, shortName } from './format'
+import { heat, pct, shortName, signedPct, tone } from './format'
 
 // The League Board tab: every team against every other team.
 //
@@ -10,33 +10,55 @@ import { heat, pct, shortName } from './format'
 // tool that shared them could put its own error where the price entry's error goes,
 // mid-auction. Isolation is the whole reason it is a separate endpoint too.
 
+// TWO VIEWS, ONE TAB. "Current rosters" is the league as it stands; "Full strength"
+// brings every IR player back and cuts each over-full roster to its best seven (see
+// backend/fbb/api/full_strength.py). A dropdown rather than another tab, since it is
+// the same board asked a different question.
 export default function LeagueBoard({ version }) {
   const [payload, setPayload] = useState(null)
   const [error, setError] = useState('')
+  const [fullStrength, setFullStrength] = useState(false)
 
   // Keyed on the draft version, so it re-fetches after a purchase but not on every
   // re-render. Nothing on this tab is worth a refetch that the draft did not cause.
   useEffect(() => {
     let live = true
-    api.getMatchups()
+    setPayload(null)
+    api.getMatchups(fullStrength)
       .then((next) => { if (live) { setPayload(next); setError('') } })
       .catch((e) => { if (live) setError(e.message) })
     return () => { live = false }
-  }, [version])
+  }, [version, fullStrength])
+
+  const picker = (
+    <select
+      className="waiver-team"
+      value={fullStrength ? 'full' : 'current'}
+      onChange={(e) => setFullStrength(e.target.value === 'full')}
+      title="Score the rosters as they are, or with every IR player healthy"
+    >
+      <option value="current">Current rosters</option>
+      <option value="full">Full strength (IR healthy)</option>
+    </select>
+  )
 
   if (error) return <div className="tab-body"><div className="error">{error}</div></div>
   if (!payload) return <div className="tab-body dim">Scoring every pair…</div>
 
-  return <div className="tab-body"><LeagueBoardView payload={payload} /></div>
+  return <div className="tab-body"><LeagueBoardView payload={payload} picker={picker} /></div>
 }
 
-export function LeagueBoardView({ payload }) {
+export function LeagueBoardView({ payload, picker }) {
   const { teams, grid, categories, projection } = payload
+  const full = Boolean(payload.full_strength)
 
   return (
     <>
       <section className="panel">
-        <h2>Projected standings</h2>
+        <div className="waivers-head">
+          <h2>Projected standings</h2>
+          {picker}
+        </div>
         <table className="standings-table">
           <thead>
             <tr>
@@ -51,6 +73,11 @@ export function LeagueBoardView({ payload }) {
               >
                 top-weighted
               </th>
+              {full && (
+                <th className="num" title="Change in vs field from the current-rosters board">
+                  Δ now
+                </th>
+              )}
               <th className="num" title="Real picks on this roster; the rest are stand-ins">
                 picks
               </th>
@@ -61,6 +88,7 @@ export function LeagueBoardView({ payload }) {
                   {category.label}
                 </th>
               ))}
+              {full && <th title="Back from IR, and who sits to get back to the roster limit">Changes</th>}
             </tr>
           </thead>
           <tbody>
@@ -70,6 +98,11 @@ export function LeagueBoardView({ payload }) {
                 <td className="name">{team.name}</td>
                 <td className="num">{pct(team.vs_field, 1)}</td>
                 <td className="num dim">{pct(team.top_weighted, 1)}</td>
+                {full && (
+                  <td className={`num ${tone(team.vs_field - team.vs_field_now)}`}>
+                    {signedPct(team.vs_field - team.vs_field_now, 1)}
+                  </td>
+                )}
                 <td className="num dim">{team.real}/{team.real + team.imputed}</td>
                 {team.categories.map((probability, index) => (
                   <td
@@ -80,11 +113,21 @@ export function LeagueBoardView({ payload }) {
                     {pct(probability)}
                   </td>
                 ))}
+                {full && <td className="changes dim">{changes(team)}</td>}
               </tr>
             ))}
           </tbody>
         </table>
         <p className="note">
+          {full && (
+            <>
+              <strong>Every IR player is back.</strong> A roster that goes over the limit
+              keeps the seven with the best win rate against the league, so who sits is
+              the team’s own best choice rather than its lowest-ranked players. A returning
+              player keeps his projected GP, so somebody out for months still misses most
+              weeks here.{' '}
+            </>
+          )}
           {projection.complete ? (
             <>Every roster is final — nothing here is imputed.</>
           ) : (
@@ -147,4 +190,12 @@ export function LeagueBoardView({ payload }) {
       </section>
     </>
   )
+}
+
+// "back: Kawhi Leonard · sits: Alex Caruso, Maxime Raynaud", or blank when nothing moved.
+function changes(team) {
+  const parts = []
+  if (team.returning?.length) parts.push(`back: ${team.returning.join(', ')}`)
+  if (team.sitting?.length) parts.push(`sits: ${team.sitting.join(', ')}`)
+  return parts.join(' · ')
 }
