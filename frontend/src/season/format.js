@@ -42,6 +42,21 @@ export function signedPct(delta, digits = 2) {
   return delta > 0 ? `+${value}` : value
 }
 
+// A per-game stat line: percentages as .512, counting stats to one decimal. Shared by
+// the two tables that put raw projections side by side, the pickup and trade analyzers.
+const PERCENT = new Set(['fg_pct', 'ft_pct'])
+
+export function stat(category, value) {
+  if (value == null || !Number.isFinite(value)) return '—'
+  return PERCENT.has(category) ? value.toFixed(3).replace(/^0/, '') : value.toFixed(1)
+}
+
+export function signedStat(category, delta) {
+  if (delta == null || !Number.isFinite(delta)) return '—'
+  const text = stat(category, Math.abs(delta))
+  return `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${text}`
+}
+
 // Sixteen team names across a grid header, where the full name does not fit. "Team 12"
 // is the default naming, so it collapses to "T12"; anything the human renamed keeps as
 // much of its own name as fits, because they chose it to be recognisable.

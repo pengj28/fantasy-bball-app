@@ -49,7 +49,11 @@ should answer it:
   * The side that ends up SHORT has its empty slots filled by the same imputation the
     draft board uses, from the same undrafted pool. Post-draft, with the budget spent,
     that resolves to a minimum-bid player -- which is a fair model of the waiver wire,
-    and is stated on screen rather than left as a silent assumption.
+    and is stated on screen rather than left as a silent assumption. The free agent it
+    signs is NAMED, in the warning and in the stat-line table under the team gaining
+    him: a fit to this team's needs, claimed in waiver order, makes him a specific
+    player and not necessarily the wire's top-ranked one, and an unnamed "waiver
+    pickup" is an assumption nobody can check.
   * The side that ends up OVER the roster limit keeps everyone, and a warning says so.
     The extra body changes almost nothing on purpose: only `settings.contributors` contribute to a
     weekly total, so a tenth man is worth ~0 by construction, exactly as `imputation.py`
@@ -71,7 +75,7 @@ from ..model.imputation import (
     AvailablePool, Projection, available_pool, complete_teams, imputation_budget,
     price_matched_projection, project_rosters, project_team,
 )
-from ..settings import get_settings
+from ..settings import CATEGORY_LABELS, NEGATED_CATEGORIES, get_settings
 from .matchups import LeagueBoard, league_board, league_board_payload
 
 
@@ -225,6 +229,7 @@ def trade_payload(
 
     before_scored = league_board(board, base)
     after_scored = league_board(board, after)
+    fills = _standin_changes(base, after, trade)
 
     return {
         "moves": {
@@ -233,13 +238,145 @@ def trade_payload(
             "a_sends": [_moved(board, pid) for pid in trade.a_sends],
             "b_sends": [_moved(board, pid) for pid in trade.b_sends],
         },
+        "stat_lines": _stat_lines(board, state, base, after, trade, fills),
         "before": league_board_payload(board, base, team=me, scored=before_scored),
         "after": league_board_payload(board, after, team=me, scored=after_scored),
         "deltas": league_deltas(
             before_scored, after_scored, {trade.team_a, trade.team_b}, me
         ),
-        "warnings": _warnings(state, trade),
+        "warnings": _warnings(board, state, trade, fills),
     }
+
+
+def _standin_changes(
+    base: Projection, after: Projection, trade: Trade
+) -> dict[str, tuple[list[int], list[int]]]:
+    """Per side, the stand-ins the trade ADDS and the ones it RETIRES (pool indices).
+
+    The short side of an uneven trade gets a real free agent in its new open slot -- the
+    one `complete_teams` claims for it, in waiver order -- and he is as much a part of the
+    AFTER board as the players who changed hands, so he is named rather than left as "a
+    slot filled from the pool". The reverse happens too: a team that had an open slot and
+    takes back the extra body no longer needs the stand-in it was imputing.
+
+    A set diff, not "the last stand-in": a re-fit can swap an existing stand-in for a
+    different one (a claim order shifted under it), and that swap is part of the trade.
+    """
+    out = {}
+    for name in (trade.team_a, trade.team_b):
+        was, now = set(base.teams[name].standins), set(after.teams[name].standins)
+        out[name] = (sorted(now - was), sorted(was - now))
+    return out
+
+
+def _stat_lines(board, state: DraftState, base: Projection, after: Projection,
+                trade: Trade, fills) -> dict:
+    """Per-game projections of everyone the trade moves, grouped by the team GAINING them.
+
+    Raw stat lines, like the pickup analyzer's swing table. Each side lists what it gets
+    and what it gives up, as rows of three kinds:
+
+      * `trade` -- the players changing hands.
+      * `fill` -- a free agent signed into a slot the trade opened (or, on the side that
+        took the extra body, the stand-in it no longer needs).
+      * `bench` -- a player who stays put but enters or leaves the contributing lineup.
+        This is the over-the-limit case: a team that takes two for one carries one body
+        too many, and the model scores only its top `contributors`, so its weakest man
+        stops counting. Without this row the net below would not add up to the rows above
+        it, by however much that player was worth -- 20 points a game on a real test.
+
+    THE NET ROW IS THE TEAM'S PROJECTED LINEUP, AFTER MINUS BEFORE. That is the number the
+    board actually scores, and it is the only way to get the percentages right: two
+    players' FG% do not add, and a .600 shooter on 2 attempts moves a team's FG% far less
+    than a .450 shooter on 15 -- so net FG% is made over attempted across the whole
+    lineup, before and after. For counting stats it equals the rows' sum, with one
+    exception the UI tags: an IR'd player is listed but counts for nothing this week.
+    """
+    settings = get_settings()
+    categories = settings.categories
+    index_by_id = board.scored.index_by_id()
+    players = board.pool.players
+
+    def row(index: int | None, *, gets: bool, kind: str,
+            person_id: int | None = None) -> dict:
+        p = players[index] if index is not None else None
+        pid = person_id if person_id is not None else p.person_id
+        owner = state.owners.get(pid)
+        return {
+            "person_id": pid,
+            "name": p.name if p else f"player {pid}",
+            "positions": list(p.positions) if p else [],
+            "nba_team": p.team if p else None,
+            "gets": gets,
+            "kind": kind,
+            "ir": bool(owner and owner.ir),
+            "stats": {c: _player_stat(p, c) for c in categories} if p else None,
+        }
+
+    sides = []
+    for name, sends, receives in (
+        (trade.team_a, trade.a_sends, trade.b_sends),
+        (trade.team_b, trade.b_sends, trade.a_sends),
+    ):
+        added, retired = fills[name]
+        was, now = base.teams[name], after.teams[name]
+        moved = {index_by_id.get(pid) for pid in (*sends, *receives)}
+        stayed = set(was.real) & set(now.real) - moved
+        benched = sorted(i for i in set(was.lineup) - set(now.lineup) if i in stayed)
+        unbenched = sorted(i for i in set(now.lineup) - set(was.lineup) if i in stayed)
+        rows = [
+            *(row(index_by_id.get(pid), person_id=pid, gets=True, kind="trade")
+              for pid in receives),
+            *(row(i, gets=True, kind="fill") for i in added),
+            *(row(i, gets=True, kind="bench") for i in unbenched),
+            *(row(index_by_id.get(pid), person_id=pid, gets=False, kind="trade")
+              for pid in sends),
+            *(row(i, gets=False, kind="fill") for i in retired),
+            *(row(i, gets=False, kind="bench") for i in benched),
+        ]
+        before = _lineup_line(players, was.lineup, categories)
+        after_line = _lineup_line(players, now.lineup, categories)
+        sides.append({
+            "team": name,
+            "rows": rows,
+            "net": {c: after_line[c] - before[c] for c in categories},
+        })
+
+    return {
+        "categories": [
+            {
+                "category": c,
+                "label": CATEGORY_LABELS.get(c, c.upper()),
+                "lower_is_better": c in NEGATED_CATEGORIES,
+            }
+            for c in categories
+        ],
+        "sides": sides,
+    }
+
+
+def _player_stat(player, category: str) -> float:
+    if category == "fg_pct":
+        return player.fg_pct
+    if category == "ft_pct":
+        return player.ft_pct
+    return player.counting_stat(category)
+
+
+def _lineup_line(players, lineup: Sequence[int], categories) -> dict[str, float]:
+    """A lineup's per-game totals, with the percentages volume-weighted."""
+    team = [players[i] for i in lineup]
+    out = {}
+    for c in categories:
+        if c == "fg_pct":
+            fga = sum(p.fga for p in team)
+            out[c] = sum(p.fgm for p in team) / fga if fga > 0 else 0.0
+        elif c == "ft_pct":
+            fta = sum(p.fta for p in team)
+            out[c] = sum(p.ftm for p in team) / fta if fta > 0 else 0.0
+        else:
+            out[c] = sum(p.counting_stat(c) for p in team)
+    return out
 
 
 def league_deltas(
@@ -270,7 +407,7 @@ def league_deltas(
     ]
 
 
-def _warnings(state: DraftState, trade: Trade) -> list[str]:
+def _warnings(board, state: DraftState, trade: Trade, fills) -> list[str]:
     """Roster-size consequences OF THE TRADE, in the sentence the UI prints.
 
     Only what the trade CHANGES. The first version of this said "Me would be down to 5
@@ -319,6 +456,11 @@ def _warnings(state: DraftState, trade: Trade) -> list[str]:
                 f"post-draft that is a minimum-bid player, i.e. the waiver wire, which "
                 f"may be generous."
             )
+            signed = [board.pool.players[i].name for i in fills[name][0]]
+            if signed:
+                # The fill is a real free agent, so say which -- otherwise "the waiver
+                # wire" is an assumption the reader cannot check against the actual wire.
+                sentence += f" The analysis signs {_join(signed)}."
             if after < settings.contributors <= before:
                 sentence += (
                     f" That also drops them below a full {settings.contributors}-man "
@@ -327,6 +469,10 @@ def _warnings(state: DraftState, trade: Trade) -> list[str]:
             messages.append(sentence)
 
     return messages
+
+
+def _join(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def _moved(board, person_id: int) -> dict:

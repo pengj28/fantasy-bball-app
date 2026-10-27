@@ -272,6 +272,90 @@ def test_a_two_for_one_is_analysed_and_the_consequence_is_stated():
     assert "waiver wire" in warnings
 
 
+def test_the_free_agent_filling_a_two_for_one_is_named_and_shown():
+    """The short side's open slot is a real free agent, not an anonymous "waiver pickup".
+
+    He is the stand-in the AFTER board has and the BEFORE board did not, he is listed under
+    the team that gains him, and the warning names him, so the reader can check the
+    assumption against the actual wire.
+    """
+    update_settings(draft_locked=True)
+    board = static_board()
+    state = _completed_draft(board)
+    rosters = {name: team.person_ids for name, team in state.teams.items()}
+
+    trade = Trade("Team 2", "Team 3", rosters["Team 2"][:2], rosters["Team 3"][:1])
+    payload = trade_payload(board, state, trade)
+
+    after = traded_projection(board, state, trade)
+    before = project_rosters(board, state)
+    signed = set(after.teams["Team 2"].standins) - set(before.teams["Team 2"].standins)
+    assert len(signed) == 1
+    name = board.pool.players[signed.pop()].name
+
+    side = next(s for s in payload["stat_lines"]["sides"] if s["team"] == "Team 2")
+    fills = [r for r in side["rows"] if r["kind"] == "fill"]
+    assert [(r["name"], r["gets"]) for r in fills] == [(name, True)]
+    assert fills[0]["stats"]["pts"] > 0
+    assert f"The analysis signs {name}." in " ".join(payload["warnings"])
+
+
+def test_the_net_row_adds_up_and_weights_the_percentages_by_volume():
+    """Counting stats: the net is the rows' sum, which only holds if the over-the-limit
+    side's benched player is listed -- found when Team 3's net read -1.7 points against
+    rows summing to +18.2. Percentages: never a sum, the lineup's makes over attempts."""
+    update_settings(draft_locked=True)
+    board = static_board()
+    state = _completed_draft(board)
+    rosters = {name: team.person_ids for name, team in state.teams.items()}
+
+    trade = Trade("Team 2", "Team 3", rosters["Team 2"][:2], rosters["Team 3"][:1])
+    payload = trade_payload(board, state, trade)
+    after = traded_projection(board, state, trade)
+    players = board.pool.players
+
+    for side in payload["stat_lines"]["sides"]:
+        rows = side["rows"]
+        total = sum((1 if r["gets"] else -1) * r["stats"]["pts"] for r in rows)
+        assert side["net"]["pts"] == pytest.approx(total, abs=1e-9), side["team"]
+
+        lineup = [players[i] for i in after.teams[side["team"]].lineup]
+        before = [players[i] for i in project_rosters(board, state).teams[side["team"]].lineup]
+        fg = lambda team: sum(p.fgm for p in team) / sum(p.fga for p in team)
+        assert side["net"]["fg_pct"] == pytest.approx(fg(lineup) - fg(before))
+
+    team_3 = next(s for s in payload["stat_lines"]["sides"] if s["team"] == "Team 3")
+    assert [r["gets"] for r in team_3["rows"] if r["kind"] == "bench"] == [False]
+
+
+def test_an_even_trade_between_full_rosters_lists_only_the_players_who_move():
+    update_settings(draft_locked=True)
+    board = static_board()
+    state = _completed_draft(board)
+    rosters = {name: team.person_ids for name, team in state.teams.items()}
+
+    payload = trade_payload(
+        board, state,
+        Trade("Team 2", "Team 3", rosters["Team 2"][:1], rosters["Team 3"][:1]),
+    )
+    for side in payload["stat_lines"]["sides"]:
+        assert [r["kind"] for r in side["rows"]] == ["trade", "trade"]
+
+
+def test_an_even_trade_with_open_slots_can_swap_the_stand_ins(client, drafted):
+    """A team with open slots re-fits its stand-ins to what the trade leaves it needing,
+    so even a one-for-one can change WHICH free agent the projection assumes. That swap
+    is part of the trade and is listed -- but it is a swap: as many in as out."""
+    mine = _roster(drafted, "Team 2")[0]["person_id"]
+    theirs = _roster(drafted, "Team 3")[0]["person_id"]
+    _, payload = _analyse(
+        client, team_a="Team 2", team_b="Team 3", a_sends=[mine], b_sends=[theirs],
+    )
+    for side in payload["stat_lines"]["sides"]:
+        fills = [r["gets"] for r in side["rows"] if r["kind"] == "fill"]
+        assert fills.count(True) == fills.count(False)
+
+
 def test_an_even_trade_mid_draft_warns_about_nothing(client, drafted):
     """The bug a browser caught and no test would have.
 

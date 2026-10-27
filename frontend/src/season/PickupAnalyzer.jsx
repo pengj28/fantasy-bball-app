@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as api from './api'
-import { tone } from './format'
+import { signedStat, stat, tone } from './format'
 import ImpactTable from './Impact'
 import { LeagueBoardView } from './LeagueBoard'
 
@@ -21,17 +21,8 @@ import { LeagueBoardView } from './LeagueBoard'
 // notice is handed UP to the Waivers tab (`onRecorded`): once he is signed he is off the
 // wire, this panel closes, and a notice living in here would vanish with it.
 
-const PERCENT = new Set(['fg_pct', 'ft_pct'])
-
-function stat(category, value) {
-  if (value == null || !Number.isFinite(value)) return '—'
-  return PERCENT.has(category) ? value.toFixed(3).replace(/^0/, '') : value.toFixed(1)
-}
-
 function swing(row) {
-  if (row.swing == null) return '—'
-  const text = stat(row.category, Math.abs(row.swing))
-  return `${row.swing > 0 ? '+' : row.swing < 0 ? '−' : ''}${text}`
+  return signedStat(row.category, row.swing)
 }
 
 export default function PickupAnalyzer({

@@ -854,6 +854,8 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
 }
 .stat-swing { margin: 10px 0 12px; width: auto; }
 .stat-swing .swing-row td { border-top: 1px solid var(--line); font-weight: 600; }
+.trade-lines .side-head td { padding-top: 10px; color: var(--dim); }
+.trade-lines tbody:first-of-type .side-head td { padding-top: 4px; }
 .waiver-table tbody tr.analyzing td { background: rgba(110, 168, 254, .10); }
 .pickup-recorded { margin: 0 0 10px; }
 

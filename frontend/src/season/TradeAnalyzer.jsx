@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import * as api from './api'
+import { signedStat, stat, tone } from './format'
 import ImpactTable from './Impact'
 import { LeagueBoardView } from './LeagueBoard'
 
@@ -230,6 +231,8 @@ function Result({ result, showBoard, onToggleBoard }) {
           <div className="gaps warn" key={warning}>{warning}</div>
         ))}
 
+        <TradeStatLines lines={result.stat_lines} />
+
         <ImpactTable after={after} deltas={deltas} what="trade" />
 
         <button className="link" onClick={onToggleBoard}>
@@ -239,5 +242,91 @@ function Result({ result, showBoard, onToggleBoard }) {
 
       {showBoard && <LeagueBoardView payload={after} />}
     </>
+  )
+}
+
+// What each row is, when it is not simply a player changing hands. The fill is a real
+// free agent: an uneven trade opens a slot, and the projection signs the wire's best
+// option for that team in waiver order -- named here, because "a waiver pickup" is an
+// assumption you cannot check against the actual wire.
+const TAGS = {
+  'fill:true': ['waiver add', 'Signed off the wire into the slot this trade opens. The ' +
+    'projection picks the free agent that does most for this team against the league, ' +
+    'after weaker teams with open slots claim first (waiver order).'],
+  'fill:false': ['stand-in', 'The free agent the projection had been assuming for an ' +
+    'open slot. Taking back an extra body fills that slot, so he is no longer needed.'],
+  'bench:false': ['benched', 'Stays on the roster, but the trade leaves the team over ' +
+    'the limit and only the top players count toward a weekly total, so he stops counting.'],
+  'bench:true': ['back in lineup', 'Was outside the counting lineup before; the trade ' +
+    'frees a spot for him.'],
+}
+
+// Per-game projections of every player the trade moves, grouped by the team GAINING
+// them, so the incoming and outgoing lines sit in the same columns, one under another.
+//
+// THE NET ROW IS NOT A COLUMN SUM, for the percentages: it is the team's projected
+// lineup FG%/FT% after minus before, volume-weighted on the backend. For counting stats
+// it does equal the rows' sum, except that an IR'd player counts for nothing this week.
+function TradeStatLines({ lines }) {
+  const { categories, sides } = lines
+  return (
+    <table className="standings-table stat-swing trade-lines">
+      <thead>
+        <tr>
+          <th>Per game</th>
+          {categories.map((c) => <th key={c.category} className="num">{c.label}</th>)}
+        </tr>
+      </thead>
+      {sides.map((side) => (
+        <tbody key={side.team}>
+          <tr className="side-head">
+            <td colSpan={categories.length + 1}><strong>{side.team}</strong></td>
+          </tr>
+          {side.rows.map((row) => {
+            const tag = TAGS[`${row.kind}:${row.gets}`]
+            return (
+              <tr key={`${row.kind}-${row.gets}-${row.person_id}`}>
+                <td className="name">
+                  {row.gets ? '+' : '−'} {row.name}
+                  {tag && <span className="standin-tag" title={tag[1]}>{tag[0]}</span>}
+                  {row.ir && (
+                    <span className="standin-tag" title="On injured reserve: listed, but
+counts for nothing this week on either side, so he is left out of the net.">IR</span>
+                  )}
+                </td>
+                {categories.map((c) => (
+                  <td
+                    key={c.category}
+                    className={`num ${row.gets && !row.ir ? '' : 'dim'}`}
+                  >
+                    {stat(c.category, row.stats?.[c.category])}
+                  </td>
+                ))}
+              </tr>
+            )
+          })}
+          <tr className="swing-row">
+            <td
+              className="name"
+              title="The team's projected lineup, after minus before. FG% and FT% are
+made over attempted across the whole lineup, so they are not a sum of the rows."
+            >
+              Net
+            </td>
+            {categories.map((c) => {
+              const delta = side.net[c.category]
+              return (
+                <td
+                  key={c.category}
+                  className={`num ${tone(c.lower_is_better ? -delta : delta)}`}
+                >
+                  {signedStat(c.category, delta)}
+                </td>
+              )
+            })}
+          </tr>
+        </tbody>
+      ))}
+    </table>
   )
 }
