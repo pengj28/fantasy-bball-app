@@ -41,7 +41,7 @@ from typing import Sequence
 
 import numpy as np
 
-from ..constants import DURABILITY_EXPONENT, REFERENCE_POOL_SIZE
+from ..constants import REFERENCE_POOL_SIZE
 from ..projections.schema import PlayerProjection
 from ..settings import (
     COUNTING_CATEGORIES,
@@ -49,7 +49,7 @@ from ..settings import (
     PERCENTAGE_CATEGORIES,
     get_settings,
 )
-from .variance import WeeklyStats, player_availability, weekly_stats
+from .variance import WeeklyStats, load_covariance_fit, player_availability, weekly_stats
 
 
 @dataclass(frozen=True)
@@ -100,11 +100,18 @@ class ScoredPool:
     #: circular -- never the final live value.
     aggregate: np.ndarray
 
-    #: (n_players,) aggregate * (gp/82)^1.0. What the pricing layer consumes.
+    #: (n_players,) the aggregate over a whole season, missed games included: a weighted
+    #: mean of his playing week, the wire's, and an empty one. See `_season_value`. What
+    #: the pricing layer consumes.
     baseline_value: np.ndarray
 
     #: (n_players,) availability a = gp/82.
     availability: np.ndarray
+
+    #: Pool indices of the waiver wire that covers a long absence. Chosen here, once, and
+    #: read by the live layer too (`imputation.replacement_tier`), so both layers back an
+    #: absence with the same players.
+    wire_tier: np.ndarray
 
     anchors: PoolAnchors
     weekly: WeeklyStats
@@ -155,13 +162,19 @@ def score_pool(
     gscores = _score_against(weekly, anchors, settings.kappa)
     aggregate = gscores.sum(axis=1)
 
-    # Durability, applied exactly once and LINEARLY (landmine 11: an earlier build used
-    # sqrt here and linear in the live layer, so the two disagreed precisely at fragile
-    # stars). Note this scales a SIGNED quantity, so a sub-average player who misses
-    # games moves toward zero rather than further down. That only reorders the
-    # sub-replacement tail, which the pricing layer floors at $1 regardless.
     availability = player_availability(players)
-    baseline_value = aggregate * availability**DURABILITY_EXPONENT
+    empty = _empty_week(anchors, weekly.counting_categories, settings.kappa)
+    share = load_covariance_fit().replaceable_share
+
+    # The wire is "the `teams` players ranked just below the league's active-roster
+    # count", and ranking needs a season value, which needs the wire. One bootstrap pass,
+    # as with the reference pool: rank with every missed game an empty one, take the tier
+    # from that, and value against it. The tier is twenty players averaged, so which
+    # exact twenty barely moves its line.
+    no_wire = _season_value(aggregate, availability, empty.sum(), empty.sum(), share)
+    wire_tier = _wire_tier(no_wire, settings.teams * settings.roster_spots, settings.teams)
+    wire = _wire_week(gscores, availability, wire_tier, empty)
+    baseline_value = _season_value(aggregate, availability, wire, empty.sum(), share)
 
     return ScoredPool(
         players=tuple(players),
@@ -172,7 +185,84 @@ def score_pool(
         availability=availability,
         anchors=anchors,
         weekly=weekly,
+        wire_tier=wire_tier,
     )
+
+
+def _season_value(
+    aggregate: np.ndarray, availability: np.ndarray,
+    wire: float, empty: float, share: float,
+) -> np.ndarray:
+    """A player's aggregate over the season, with what fills his missed games priced in.
+
+    The live layer's absence model (`variance.weekly_covariance`), carried into G units.
+    Of the `1 - a` games he misses, the fitted replaceable share `s` fall in spells long
+    enough to IR him and play the wire, and the rest are simply empty. His expected week is
+    then the mixture
+
+        a * (his week)  +  (1 - a) s * (the wire's)  +  (1 - a)(1 - s) * (nothing)
+
+    and because a G-score is AFFINE in the weekly mean (percentages included: impact is
+    linear in makes and attempts, and an empty week has zero of both), the G-score of that
+    mixture is the same weighted mean of the three G-scores. Exact, not an approximation.
+
+    WHY NOT `aggregate * a`, which this replaced. That is the same mixture with every
+    missed game filled by a G = 0 player, the reference pool's AVERAGE: about the 95th
+    best player in a 20 x 7 league, far better than the real wire (~141st) and infinitely
+    better than an empty game. It understated every absence, and for a below-average line
+    it ran backwards: shrinking a negative aggregate toward zero lifted a 10-game player
+    with a poor line (Mark Williams, #98) over a 75-game one with a better line (Randle,
+    #100). The players it moved were not a sub-replacement tail -- in 20 x 7 everyone from
+    about 95 to 140 is rostered.
+
+    Still applied exactly once, to an aggregate with no availability inside it, and still
+    linear in `a` -- landmine 11's two rules both hold. And a player at full health is
+    worth exactly his aggregate, so nothing changes for the full-strength board.
+    """
+    missed = 1.0 - availability
+    return availability * aggregate + missed * (share * wire + (1.0 - share) * empty)
+
+
+def _empty_week(
+    anchors: PoolAnchors, counting: tuple[str, ...], kappa: float
+) -> np.ndarray:
+    """(n_categories,) the G-score of a week with no games in it, percentage columns first.
+
+    Zero in the percentages (no attempts, no impact on the team rate) and `-mean / denom`
+    in each counting category -- POSITIVE in TO, because an empty week commits none.
+    """
+    denom = _denominator(anchors.counting_sd, anchors.counting_tau2, kappa)
+    sign = np.array([-1.0 if c in NEGATED_CATEGORIES else 1.0 for c in counting])
+    return np.concatenate([
+        np.zeros(len(anchors.percentage_categories)),
+        -anchors.counting_mean / denom * sign,
+    ])
+
+
+def _wire_tier(value: np.ndarray, rostered: int, size: int) -> np.ndarray:
+    """Pool indices of the `size` players ranked just below the first `rostered`.
+
+    STRUCTURAL rather than fitted: in a 20 x 7 league the 140 best are rostered, so the
+    best healthy free agents sit at about 141-160, and averaging twenty of them stands for
+    "whoever is on the wire that week" without pretending to know which one. Static by
+    design -- it does not track who is actually unowned. A pool too small to reach that far
+    has no wire, and every missed game is an empty one.
+    """
+    order = np.argsort(-value, kind="stable")
+    return order[rostered:rostered + size]
+
+
+def _wire_week(
+    gscores: np.ndarray, availability: np.ndarray, tier: np.ndarray, empty: np.ndarray
+) -> float:
+    """The aggregate G-score of a week of the wire, as the live layer plays it
+    (`variance.replacement_level`): the tier's average line, at the tier's MEDIAN
+    availability, with the wire's own missed games empty -- nobody streams a stand-in for
+    the stand-in."""
+    if not len(tier):
+        return float(empty.sum())
+    a = float(np.median(availability[tier]))
+    return float(a * gscores[tier].mean(axis=0).sum() + (1.0 - a) * empty.sum())
 
 
 def impact(

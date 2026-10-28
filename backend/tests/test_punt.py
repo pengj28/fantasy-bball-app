@@ -156,20 +156,28 @@ def test_end_state_fit_is_not_mechanically_anti_punt(board, draft):
     assert end_gap < 0.5 * current_gap
 
 
-def test_the_real_board_still_commits_to_a_punt_at_pick_zero(board):
+def test_the_real_board_keeps_a_punt_in_contention_at_pick_zero(board):
     """The operational form of the test above, on real projections rather than a fixture.
 
-    A punt ensemble that never leads with a punt is an ensemble that never commits, which
+    A punt ensemble that collapses onto Balanced is an ensemble that never commits, which
     is the failure phase 4 exists to prevent. Kept separate because it is a property of
-    THIS pool -- an eleven-category board where punting got ~7x stronger (finding 7) --
-    rather than of the mechanism.
+    THIS pool rather than of the mechanism.
+
+    THIS USED TO ASSERT THAT A PUNT LEADS. That was written for an eleven-category board
+    where punting got ~7x stronger (finding 7), and after the league went back to nine it
+    held by a hair: Punt REB 0.1592 against Balanced 0.1583. MODEL_BRIEF §20.28's
+    durability fix tipped it -- Balanced 0.1691, Punt FT% 0.1510 -- which matches the
+    harness, where the ensemble picks Balanced in 86% of drafts (§23.6). What the test is
+    for is that a punt stays a live option, so that is what it now asserts.
     """
     ensemble = punt_ensemble(board, derive(()), "Me", undrafted_candidates(board, derive(())))
-    leader = ensemble.leader()
-    assert leader.strategy.punts, (
-        f"the leading build at pick 0 is {leader.strategy.name}, which concedes nothing"
+    standings = ensemble.by_name()
+    best_punt = max((s for s in standings.values() if s.strategy.punts),
+                    key=lambda s: s.weight)
+    assert best_punt.weight > 0.8 * standings["Balanced"].weight, (
+        f"best punt {best_punt.strategy.name} carries {best_punt.weight:.4f} against "
+        f"Balanced {standings['Balanced'].weight:.4f}: the ensemble has collapsed"
     )
-    assert leader.weight > ensemble.by_name()["Balanced"].weight
 
 
 def test_end_state_equals_current_only_when_the_roster_is_full(board, draft):

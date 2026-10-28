@@ -398,12 +398,20 @@ def test_the_delta_on_the_row_is_what_signing_him_does(board):
 
 # -- exclusive stand-ins -------------------------------------------------------
 
+#: The two teams the fixture opens a slot on. Chosen because, WITHOUT the exclusive-wire
+#: rule, they impute the same free agent -- which depends on the board's values, so it
+#: has to be re-checked when those move. Until 2026-10-28 it was ("Me", "Team 2"); the
+#: durability fix (MODEL_BRIEF §20.28) gave those two different first choices, and the
+#: control assertion below caught the test going vacuous.
+OPEN_SLOTS = ("Team 3", "Team 4")
+
+
 def _full_league_with_two_open_slots() -> Draft:
     spots = get_settings().roster_spots
     for n, name in enumerate(get_settings().team_names):
         _fill(name, spots, price=1, skip=0 if name == "Me" else 100 + 10 * n)
     draft = Draft(get_draft_log())
-    for name in ("Me", "Team 2"):
+    for name in OPEN_SLOTS:
         draft.edit(draft.state().team(name).purchases[0].event_id, ir=True)
     return draft
 
@@ -420,14 +428,15 @@ def test_two_open_slots_never_sign_the_same_free_agent(board):
     update_settings(draft_locked=True)
     teams = project_rosters(board, draft.state()).teams
 
-    mine, theirs = teams["Me"].standins, teams["Team 2"].standins
+    mine, theirs = (teams[name].standins for name in OPEN_SLOTS)
     assert len(mine) == 1 and len(theirs) == 1
     assert not set(mine) & set(theirs)
 
     # The same league WITHOUT the rule hands both teams the same man. Asserted, so this
     # fixture keeps proving the bug it guards against rather than passing vacuously.
     shared = project_rosters(board, draft.state(), exclusive_standins=False).teams
-    assert shared["Me"].standins == shared["Team 2"].standins
+    first, second = OPEN_SLOTS
+    assert shared[first].standins == shared[second].standins
 
 
 def test_stand_ins_are_shared_during_the_auction(board):

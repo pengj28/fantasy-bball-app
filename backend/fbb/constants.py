@@ -137,12 +137,6 @@ N_CONTRIBUTORS = 7
 #: over a linear sum of category win probabilities -- see model/winprob.py.
 MATCHUP_CATEGORIES_TO_WIN = 5
 
-#: Availability enters expectation math linearly, in BOTH the static and live layers.
-#: An earlier build used sqrt() in the static layer only; the two layers then disagreed
-#: exactly at fragile stars, producing a phantom positive fit-delta on injury-prone
-#: players. Noise-damping belongs in the input (GP shrinkage), not the output.
-DURABILITY_EXPONENT = 1.0
-
 #: Size of the bootstrapped G-score reference pool. Scoring the full ~580-player pool
 #: against its own mean drags down the "average player" and miscalibrates replacement
 #: level badly (only ~45 of 582 cleared replacement instead of ~144).

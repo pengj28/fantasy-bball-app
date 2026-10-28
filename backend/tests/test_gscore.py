@@ -7,11 +7,15 @@ plausible-looking board. Only an assertion on the underlying identity catches th
 """
 from __future__ import annotations
 
+from dataclasses import replace
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
 from backend.fbb.constants import REFERENCE_POOL_SIZE
 from backend.fbb.model.gscore import _denominator, impact, score_pool
+from backend.fbb.model.imputation import replacement_tier
 from backend.fbb.model.variance import weekly_stats
 from backend.fbb.settings import ALL_CATEGORIES, get_settings, reset_settings, update_settings
 from backend.tests.conftest import make_player, spread_pool
@@ -144,19 +148,51 @@ def test_reference_pool_is_the_top_of_the_board():
 
 
 def test_durability_is_applied_once_and_linearly():
-    """Landmine 11. baseline_value = aggregate * (gp/82)^1.0 -- never sqrt, and never
-    also inside the G-score itself."""
+    """Landmine 11. Availability is never inside the G-score, enters the season value
+    linearly (never sqrt), and a player at full health is worth exactly his aggregate."""
     pool = spread_pool()
-    durable = make_player("Durable", gp=82, pts=25.0)
-    fragile = make_player("Fragile", gp=41, pts=25.0)
-    scored = score_pool([*pool, durable, fragile])
+    lines = [make_player(f"GP {gp}", gp=gp, pts=25.0) for gp in (82, 54, 27)]
+    scored = score_pool([*pool, *lines])
+    agg, value, a = (x[-3:] for x in (scored.aggregate, scored.baseline_value,
+                                      scored.availability))
 
     # Identical stat lines, so identical G-scores: availability is NOT inside them.
-    assert scored.aggregate[-1] == pytest.approx(scored.aggregate[-2])
-    assert scored.baseline_value[-1] == pytest.approx(scored.aggregate[-1] * 0.5)
-    assert scored.baseline_value[-1] != pytest.approx(
-        scored.aggregate[-1] * np.sqrt(0.5), abs=1e-6
-    )
+    assert agg == pytest.approx(np.full(3, agg[0]))
+    assert value[0] == pytest.approx(agg[0])
+    # Affine in a: equal slope between any two availabilities. sqrt would bend it.
+    slope = np.diff(value) / np.diff(a)
+    assert slope[0] == pytest.approx(slope[1])
+
+
+def test_a_missed_game_is_not_filled_by_an_average_player():
+    """The bug `aggregate * a` had. It filled every missed game with a G = 0 player --
+    the reference pool's average, far better than the wire -- so a below-average line got
+    BETTER the more games it missed, and a 10-game player outranked a 75-game one with a
+    stronger line. Missing games must cost a rostered-quality player, whatever his sign."""
+    pool = spread_pool()
+    scored = score_pool(pool)
+    below_average = int(np.flatnonzero(scored.aggregate < 0)[0])
+    healthy = replace(pool[below_average], gp=82, person_id=900_001, name="Healthy")
+    hurt = replace(pool[below_average], gp=10, person_id=900_002, name="Hurt")
+
+    rescored = score_pool([*pool, healthy, hurt])
+    assert rescored.aggregate[-1] < 0
+    assert rescored.baseline_value[-1] < rescored.baseline_value[-2]
+
+
+def test_the_live_layer_backs_an_absence_with_the_same_wire():
+    """One tier, chosen once. If the live layer picked its own, the two layers would value
+    the same absence differently -- the disagreement landmine 11 is about."""
+    scored = score_pool(spread_pool())
+    settings = get_settings()
+    assert len(scored.wire_tier) == settings.teams
+    assert replacement_tier(SimpleNamespace(scored=scored)) == tuple(scored.wire_tier)
+
+
+def test_a_pool_too_small_to_reach_the_wire_values_missed_games_as_empty():
+    scored = score_pool(spread_pool(100))
+    assert len(scored.wire_tier) == 0
+    assert np.isfinite(scored.baseline_value).all()
 
 
 def test_aggregate_is_the_sum_of_the_category_scores():

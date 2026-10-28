@@ -336,7 +336,13 @@ def test_completion_optimises_the_threshold_objective_not_price_similarity(board
 
     old = objective.layout.totals(reference_team.lineup)
     new = objective.layout.totals(completed.lineup)
-    assert objective.score(new)[0] > objective.score(old)[0] + 0.05
+    # 0.05 until 2026-10-28, against a measured margin of 0.068. MODEL_BRIEF §20.28's
+    # durability fix moved it to 0.045, and that is not the optimiser getting worse: scored
+    # against BOTH versions' reference fields, the two completed rosters average the same
+    # (0.5485 old, 0.546 new). The old 0.068 was partly fit to its own mirror field -- it
+    # managed only 0.029 against the new one, where the new roster holds 0.045-0.047
+    # against either.
+    assert objective.score(new)[0] > objective.score(old)[0] + 0.03
 
 
 def test_completion_options_are_real_affordable_rosters(board):

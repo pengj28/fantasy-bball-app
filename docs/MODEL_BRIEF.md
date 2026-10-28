@@ -232,8 +232,11 @@ pass settles.
 so the percentage G-scores need no centering term. A mean-of-percentages anchor breaks this
 identity by many orders of magnitude; see §19.18.
 
-**Availability is applied exactly once**, afterwards and linearly:
-`baseline_value = aggregate × (gp/82)^1.0`. `DURABILITY_EXPONENT = 1.0` — see §19.17.
+**Availability is applied exactly once**, afterwards and linearly, as the live layer's
+absence mixture carried into G units (§20.28):
+`baseline_value = a·aggregate + (1−a)·[s·G_wire + (1−s)·G_empty]`, with `a = gp/82` and `s`
+the fitted replaceable share (0.588). A full-health player is worth exactly his aggregate.
+See §19.17 for why linear.
 
 **`aggregate = Σ_c G_c` is the linearised seed**, following Rosenof's linearity result. It
 is a sort key and a bootstrap, never the final live value. Its known defect — unbounded
@@ -603,7 +606,7 @@ placebo.
 - **FITTED** — `GAMES_PER_WEEK 3.28`, `GAMES_PER_WEEK_VAR 0.592`, the seven `DISPERSION`
   values, `PF_RATE_SHRINKAGE 0.747`, `GP_SHRINKAGE_WEIGHT 0.486`. Refit from data or leave
   alone.
-- **STRUCTURAL** — `DURABILITY_EXPONENT 1.0`, `REFERENCE_POOL_SIZE 200`,
+- **STRUCTURAL** — `REFERENCE_POOL_SIZE 200`,
   `GP_SHRINKAGE_ENABLED False`, `GAMES_IN_SEASON 82`. Changing these changes what the model
   *means*.
 - **EXPERIMENT** — `VIABILITY_FIT_WEIGHT 0.70` / `VIABILITY_REST_WEIGHT 0.15`. Real but
@@ -881,7 +884,8 @@ verdict, not a reason to fit another threshold to one board.
 *Result:* removed. The static layer used `sqrt(availability)` while the live layer used it
 linearly; the two then disagreed exactly at fragile stars, producing a **phantom positive
 fit-delta on injury-prone players**. Noise-damping belongs in the input (GP shrinkage), not
-the output. `DURABILITY_EXPONENT = 1.0` in both.
+the output. Linear in both. (`DURABILITY_EXPONENT` itself is gone since §20.28: the
+static layer's durability is now the live layer's mixture, which is linear by construction.)
 
 **19.18 — A mean-of-percentages anchor.**
 *Result:* rejected; it breaks the centering identity in §4 by more than six orders of
@@ -2396,6 +2400,47 @@ contributes nothing at all. That is a real answer, and also 262 rows of `0.0` in
 the eight that matter, so the UI folds them with a count. Worth noting as a consequence of
 `contributors = roster_spots` rather than a property of this pool: at nine-against-seven
 there was a bench for a marginal pickup to sit on.
+
+**20.28 — FIXED 2026-10-28. The static layer filled every missed game with an AVERAGE
+player.** `baseline_value = aggregate × a` is the mixture `a·(his week) + (1−a)·(a G = 0
+week)`, and G = 0 is the reference pool's mean — about the **95th** player in 20 × 7, where
+the real wire is about the **141st** (aggregate ≈ −1.3) and an empty game is −7.1. So every
+absence was understated, and for a below-average line it ran *backwards*: shrinking a
+negative aggregate toward zero lifted a 10-game Mark Williams (#98) over a 75-game Randle
+(#100). The old comment called this "only the sub-replacement tail"; in 20 × 7 everything
+from ~95 to 140 is rostered, so it was not a tail at all.
+
+*Found* by valuing every player as the mean P(win week) of (real team minus one + him)
+against the other 19 real teams, through the live layer. Rank correlation with the board
+was 0.909; with the fix, **0.975**. Among healthy players it was already 0.989 — nearly all
+the disagreement was durability, not category weighting.
+
+*Fix:* the live layer's mixture (§3a), in G units. G is affine in the weekly mean, so the
+G-score of the mixture is exactly the weighted mean of three G-scores: his, the wire's (the
+tier's average line at its median availability, its own misses empty), and an empty week's
+(0 in the percentages, `−mean/denom` in counting, positive in TO). This also closes a
+§19.17-style split that phase 14 had reopened: the live layer backed long absences with the
+wire while the static layer did not. The wire tier is now chosen ONCE, in `score_pool` —
+one bootstrap pass, ranked with every miss empty — and `imputation.replacement_tier` reads
+it. Re-picking the tier from the final ranking keeps only 8 of 20 players but moves the
+wire's week by 0.07 (−2.40 vs −2.47), so one pass settles.
+
+*Effect on the live board:* fragile players fall (Butler #73 → #208, Porzingis #74 → ~#137,
+Mark Williams #98 → #292), durable mid-tier players rise (Randle #100 → #79, Mikal Bridges
+#144 → ~#106). Replacement still calibrates at rank 46 with 141 clearing. **Not yet measured
+in the self-play harness**: `baseline_value` drives VOR, market price and opponent
+imputation, so draft prices for fragile players drop. Re-run the harness before next
+season's draft.
+
+*Three tests pinned values the fix moved, and none was a regression.* (1) The completion
+optimiser's pick-0 margin over the price-matched roster fell 0.068 → 0.045; scored against
+both versions' reference fields the two completed rosters average the same (0.5485 vs
+0.546), so the old margin was partly fit to its own mirror field — threshold now 0.03.
+(2) "A punt leads at pick 0" was an eleven-category property still holding by 0.0009
+(Punt REB 0.1592 vs Balanced 0.1583); now Balanced 0.1691, Punt FT% 0.1510, which matches
+the harness's 86% Balanced (§23.6). Restated as "a punt stays within 80% of Balanced".
+(3) The exclusive-wire fixture's two teams stopped wanting the same free agent, so its
+control assertion fired; the fixture now opens Team 3 and Team 4, which do collide.
 
 ---
 

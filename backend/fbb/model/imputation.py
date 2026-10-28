@@ -188,20 +188,17 @@ def _cached_contributions(board, _settings_version: int) -> Contributions:
 
 def replacement_tier(board) -> tuple[int, ...]:
     """Who a long absence is covered by: the `teams` players ranked just below the
-    league's active-roster count, by baseline value.
+    league's active-roster count.
 
-    STRUCTURAL rather than fitted: in a 20x7 league the 140 best are rostered, so the best
-    healthy free agents sit at about 141-160, and averaging twenty of them stands for
-    "whoever is on the wire that week" without pretending to know which one. Static by
-    design -- it does not track who is undrafted in this draft state, because the layout
-    it feeds is cached per board, and the actual waiver claims for slots that are open
-    RIGHT NOW are already modelled exactly by the exclusive stand-ins below. This covers
-    the injuries that have not happened yet.
+    Chosen by the G-score layer (`gscore._wire_tier`, where the reasoning lives) and only
+    read here, so the static value and the live layer back an absence with the SAME
+    twenty players. Two definitions would drift apart -- landmine 11 is what that costs.
+    Static by design -- it does not track who is undrafted in this draft state, because
+    the layout it feeds is cached per board, and the actual waiver claims for slots that
+    are open RIGHT NOW are already modelled exactly by the exclusive stand-ins below. This
+    covers the injuries that have not happened yet.
     """
-    settings = get_settings()
-    order = np.argsort(-board.scored.baseline_value, kind="stable")
-    start = settings.teams * settings.roster_spots
-    return tuple(int(i) for i in order[start:start + settings.teams])
+    return tuple(int(i) for i in board.scored.wire_tier)
 
 
 def completion_objective(
