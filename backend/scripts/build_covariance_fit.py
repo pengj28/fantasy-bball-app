@@ -262,13 +262,27 @@ def season_lines(rows: GameRows) -> dict[int, tuple[int, np.ndarray, np.ndarray,
     return out
 
 
-def carry_forward(prior: dict, fit: dict):
-    """Per-stat regression of fit-season rates on prior-season rates, and its error."""
-    ids = [
+def carry_forward_ids(prior: dict, fit: dict) -> list[int]:
+    """The players the carry-forward error is measured on: regulars in both seasons."""
+    return [
         p for p in prior if p in fit
         and prior[p][0] >= MIN_GAMES_CARRY and fit[p][0] >= MIN_GAMES_CARRY
         and prior[p][3] >= MIN_MPG_REGULAR
     ]
+
+
+def reference_fta(prior: dict, fit: dict) -> float:
+    """RMS free throws attempted per game across the carry-forward population, in the fit
+    season. The error's makes component is in absolute FTM; this is the volume at which it
+    means a percentage error (`projections/live.py`). RMS, not mean, because the pooled
+    makes error averages attempts-squared times the percentage error."""
+    fta = np.array([fit[p][1][COL["fta"]] for p in carry_forward_ids(prior, fit)])
+    return float(np.sqrt((fta ** 2).mean()))
+
+
+def carry_forward(prior: dict, fit: dict):
+    """Per-stat regression of fit-season rates on prior-season rates, and its error."""
+    ids = carry_forward_ids(prior, fit)
     X = np.array([prior[p][1] for p in ids])
     Y = np.array([fit[p][1] for p in ids])
     coef = [np.polyfit(X[:, j], Y[:, j], 1) for j in range(len(RAW_STATS))]
@@ -423,6 +437,7 @@ def main() -> int:
         "ir_reaction_lag_games": IR_REACTION_LAG_GAMES,
         "carry_forward_error": [[round(float(v), 5) for v in row] for row in error],
         "projection_skill": round(float(skill), 4),
+        "reference_fta": round(reference_fta(prior_lines, fit_lines), 3),
         "drift_error": [[round(float(v), 5) for v in row] for row in drift],
         "samples": {"noise_players": n_noise, "carry_forward_players": n_carry,
                     "skill_players": n_skill, "drift_players": n_drift},

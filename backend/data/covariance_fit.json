@@ -418,6 +418,7 @@
   ]
  ],
  "projection_skill": 0.6785,
+ "reference_fta": 3.994,
  "drift_error": [
   [
    0.20971,

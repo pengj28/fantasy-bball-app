@@ -352,6 +352,12 @@ class CovarianceFit:
     #: only by `projections/live.py`.
     drift_error: np.ndarray
 
+    #: Root-mean-square free throws attempted per game across the population the
+    #: carry-forward error was measured on. Omega's makes error is in absolute FTM, so it
+    #: describes a free-throw PERCENTAGE error only at this volume; `projections/live.py`
+    #: converts it to one here. None in a hand-built fit, which skips that conversion.
+    reference_fta: float | None = None
+
     @property
     def projection_error(self) -> np.ndarray:
         """(12, 12) over RAW_STATS. The error covariance of the preseason projections.
@@ -384,6 +390,7 @@ def _load_covariance_fit(path: str) -> CovarianceFit:
         projection_skill=float(raw["projection_skill"]),
         replaceable_share=float(raw["replaceable_absence_share"]),
         drift_error=np.array(raw["drift_error"], dtype=float),
+        reference_fta=float(raw["reference_fta"]),
     )
 
 

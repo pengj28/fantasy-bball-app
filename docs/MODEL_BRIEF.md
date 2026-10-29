@@ -2442,6 +2442,57 @@ the harness's 86% Balanced (§23.6). Restated as "a punt stays within 80% of Bal
 (3) The exclusive-wire fixture's two teams stopped wanting the same free agent, so its
 control assertion fired; the fixture now opens Team 3 and Team 4, which do collide.
 
+**20.29 — FIXED 2026-10-28. Low-volume shooters showed 100% and sub-40% FT%, from two
+separate bugs.** Seen on the Player Stats tab: mid free-throw shooters at exactly 1.000 or
+under .400, nearly all low-minute players whose preseason lines were normal.
+
+*1. The parser threw away the precise percentage.* Hashtag prints `0.875 (0.3/0.3)`: a
+three-place percentage and one-decimal volumes. The parser kept the volumes, so Sam
+Hauser's FT read as 100% and Hugo González's `0.489 (0.2/0.5)` as 40%. Makes are now
+`printed pct × attempts`. At starter volume the two agree to the third decimal; 13 of 428
+preseason lines had an extreme percentage before, 3 after, all of them real.
+
+*2. The live update cannot hold a low-volume shooter's percentage still.* Omega is in
+absolute per-game units, fit on 24+ mpg regulars. Its makes error means a ~3-point FT%
+error at their ~4 FTA a game; at 0.5 FTA the same absolute error means ~19 points, where two
+seasons of logs measure ~4 at every volume. So a couple of games overwrote the prior. And
+makes and attempts move separately, so near zero their ratio is anything: three games
+without a free throw took a 74% shooter to 0.00/0.02, and `_feasible`'s clip of makes to
+attempts printed exact 100%s. FTM is now re-derived from a beta-binomial update of the
+percentage, `(K·prior + made) / (K + attempted)`, with `K = φ p(1−p) / σ²` and σ the
+percentage error Omega implies at the fit population's RMS FTA (`reference_fta`, 3.994, a
+new field in `covariance_fit.json` written by the build script). For a regular that is
+exactly the linear update's weight on makes luck; it just cannot run away at low volume.
+About 160 attempts at a .780 shooter, 82 at Giannis's .628.
+
+*Free throws only, on measurement.* Replayed on 2025-26 (prior = regressed carry-forward,
+as `check_live_update.py`), rest-of-season FT% RMSE weighted by attempts:
+
+| prior mpg | n after | projection | linear update | rate update |
+|---|---|---|---|---|
+| 8–16 | 3 | 0.081 | 0.181 | **0.079** |
+| 8–16 | 20 | 0.082 | 0.092 | **0.072** |
+| 16–24 | 5 | 0.071 | 0.102 | **0.070** |
+| 24+ | 5 | 0.051 | 0.059 | **0.050** |
+| 24+ | 20 | 0.055 | 0.052 | **0.047** |
+
+Worst single FT% miss 0.30 against 0.78. FTM and PTS RMSE equal or better. The same update
+applied to FG% LOST from ~10 games for bench players (0.055 against the linear 0.048): shot
+mix moves with a role, and the multivariate update learns it through 3PM, REB and attempts.
+FT% is pure skill, so the rate update suits it alone.
+
+*Counting stats were checked and are NOT broken.* Bench players do move 2–6× faster than
+starters, but the carry-forward error by tier says their projections really are that much
+worse in relative terms (FTA ±69%, AST ±77% at 6–12 mpg, against ±21% / ±18% at 32+), and
+the linear update beats the projection on FGM and PTS at every checkpoint for 8–16 mpg
+players. Omega does overstate absolute ATTEMPT error at the very bottom (FTA sd 0.91
+against a measured 0.46 at 6–12 mpg) — recorded, not acted on.
+
+*Live league after the fix:* live FT% ≥ .97 or ≤ .45 went from 14 players to 4, all real
+(Mitchell Robinson, Topic, Quaintance, and Essengue, whose source line has no free throws
+to shrink toward). Giannis moved #18 → #23 because his FT% is now his 25/42 pulled toward
+.628 (.617); the linear update had moved it UP to .631 off rising attempts.
+
 ---
 
 ## 21. Invariants a redesign must not break

@@ -309,3 +309,38 @@ def test_minutes_move_by_the_attempts_only_weight_not_the_gain_diagonal():
     assert moved == pytest.approx((omega / (omega + noise)) * 4.5)
     _, _, gain = live.posterior(_line(p)[None], _line(p)[None], np.array([2.0]), fit)
     assert moved < gain[0, fga, fga] * 4.5
+
+
+# -- free-throw percentage ---------------------------------------------------------
+
+def test_a_low_volume_shooter_keeps_a_sane_percentage_through_games_without_a_free_throw():
+    """The bug that put mid shooters at exactly 100% or under 40% on the Player Stats tab.
+    Three games without a free throw drove a 0.74 FTA shooter's attempts toward zero; his
+    makes, updated separately, went to 0, and the percentage was a ratio of two near-zero
+    numbers. A percentage is now updated as a percentage, so missing evidence leaves it
+    where the projection put it."""
+    fit = load_covariance_fit()
+    p = _player(mpg=10.0, ftm=0.55, fta=0.74, fgm=1.5, fga=3.5, fg3m=0.4, reb=2.0,
+                ast=1.0, stl=0.3, blk=0.2, tov=0.5)
+    quiet = _line(p).copy()
+    quiet[COL["ftm"]] = quiet[COL["fta"]] = 0.0
+    quiet[COL["pts"]] = 2 * quiet[COL["fgm"]] + quiet[COL["fg3m"]]
+    rates = live.posterior(_line(p)[None], quiet[None], np.array([3.0]), fit)[0][0]
+    assert rates[COL["ftm"]] / rates[COL["fta"]] == pytest.approx(0.55 / 0.74)
+    assert rates[COL["pts"]] == pytest.approx(
+        2 * rates[COL["fgm"]] + rates[COL["fg3m"]] + rates[COL["ftm"]])
+
+
+def test_free_throw_percentage_moves_by_attempts_seen_not_by_volume():
+    """A prior worth K attempts: a few makes on a few attempts barely move it, and the
+    same percentage on many attempts moves it most of the way. Either way it stays a
+    weighted mean of two percentages, so it can never leave [0, 1]."""
+    fit = load_covariance_fit()
+    p = _player(mpg=30.0, ftm=4.0, fta=5.0)
+    perfect = _line(p).copy()
+    perfect[COL["ftm"]] = perfect[COL["fta"]]
+    few = live.posterior(_line(p)[None], perfect[None], np.array([1.0]), fit)[0][0]
+    many = live.posterior(_line(p)[None], perfect[None], np.array([60.0]), fit)[0][0]
+    pct = [r[COL["ftm"]] / r[COL["fta"]] for r in (few, many)]
+    assert 0.8 < pct[0] < 0.82
+    assert pct[0] < pct[1] < 1.0

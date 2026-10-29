@@ -47,6 +47,9 @@ WHAT IT ASSUMES, stated rather than buried:
     the speed of the evidence rather than of the news. `check_live_update.py` backtests
     both on 2025-26 with the drift included.
   * S is evaluated at the PRIOR rate, so the weight cannot feed back on the data.
+  * FT% is the one stat NOT taken from the linear update: free throws made are
+    re-derived from a rate update of the percentage (`_free_throw_rate`), because the
+    linear one cannot hold a low-volume shooter's percentage still.
   * Availability (gp) is NOT updated. Hashtag's GP is a durability forecast, and missed
     games come in spells, so a first-week absence says little about March. Injuries
     still reach the model through the IR flag and a Hashtag re-save.
@@ -63,7 +66,7 @@ import numpy as np
 
 from .. import workspace
 from ..model.variance import (
-    RAW_STATS, CovarianceFit, load_covariance_fit, per_game_covariance,
+    NOISE_COORDS, RAW_STATS, CovarianceFit, load_covariance_fit, per_game_covariance,
 )
 from .schema import PlayerProjection
 
@@ -152,7 +155,65 @@ def posterior(
     post11 = omega - gain @ omega
     omega_post = _DERIVE @ (0.5 * (post11 + post11.transpose(0, 2, 1))) @ _DERIVE.T
     omega_post[~observed] = fit.projection_error
-    return _feasible(rates), omega_post, _DERIVE @ gain @ _DERIVE_SELECT
+    rates = _free_throw_rate(_feasible(rates), prior, sample_mean, games, fit)
+    return rates, omega_post, _DERIVE @ gain @ _DERIVE_SELECT
+
+
+def _free_throw_rate(
+    rates: np.ndarray, prior: np.ndarray, sample_mean: np.ndarray, games: np.ndarray,
+    fit: CovarianceFit,
+) -> np.ndarray:
+    """Re-derive FTM from an update of the PERCENTAGE, keeping the posterior's FTA.
+
+    THE LINEAR UPDATE CANNOT CARRY A LOW-VOLUME SHOOTER'S FT%. Omega's makes error is in
+    absolute FTM, measured on regulars shooting ~4 a game, where it means a percentage
+    error of about 3 points. On a man shooting 0.5 a game the same absolute error means
+    ~19 points (two seasons of logs put the real figure at ~4 at every volume), so a
+    couple of games overwrite his prior. And makes and attempts move separately, so near
+    zero their ratio is anything: three games without a free throw took a 74% shooter to
+    0.00/0.02, and the old clip of makes to attempts printed exact 100%s.
+
+    So the percentage is updated as a rate, beta-binomial style:
+
+        pct = (K * prior_pct + makes so far) / (K + attempts so far)
+
+    with K the prior's worth in attempts, phi p(1-p) / sigma^2, and sigma the percentage
+    error Omega implies at the volume it was measured at (`reference_fta`). For a regular
+    that IS the linear update's weight on makes luck -- the same Omega, the same phi -- so
+    nothing new is assumed; what changes is that it cannot run away at low volume, and a
+    percentage is always a weighted mean of two percentages, so it stays in [0, 1].
+
+    FREE THROWS ONLY, ON MEASUREMENT. Replayed on 2025-26 it beat both the linear update
+    and the bare projection on rest-of-season FT% at every minutes tier and checkpoint
+    (8-16 mpg after 3 games: 0.079 against 0.181 and 0.081; worst miss 0.30 against
+    0.78), and FTM and PTS came out equal or better. FG% did NOT: shot mix moves with a
+    role, and the multivariate update learns that from 3PM, REB and attempts -- after 10
+    games it beat the rate-only update for bench players (0.048 against 0.055). FT% is a
+    pure skill, uncorrelated with role, which is why the rate update suits it alone.
+
+    `omega_post` is left as the linear update made it: this moves the point estimate, and
+    the error it hands the weekly model only matters there through FT% variance at low
+    volume, where it errs wide.
+    """
+    if fit.reference_fta is None:
+        return rates
+    ftm, fta, fgm, fg3m, pts = (_COL[s] for s in ("ftm", "fta", "fgm", "fg3m", "pts"))
+    omega = fit.projection_error
+    p0 = np.divide(prior[:, ftm], prior[:, fta], out=np.zeros(len(prior)), where=prior[:, fta] > 0)
+    luck = omega[ftm, ftm] - 2.0 * p0 * omega[ftm, fta] + p0**2 * omega[fta, fta]
+    phi = fit.dispersion[NOISE_COORDS.index("ftm_luck")]
+    strength = np.divide(phi * p0 * (1.0 - p0) * fit.reference_fta**2, luck,
+                         out=np.zeros(len(prior)), where=luck > 0)
+    made, tried = games * sample_mean[:, ftm], games * sample_mean[:, fta]
+    total = strength + tried
+    pct = np.divide(strength * p0 + made, total, out=p0.copy(), where=total > 0)
+
+    out = rates.copy()
+    observed = games > 0
+    out[observed, ftm] = pct[observed] * out[observed, fta]
+    # Points are derived from the makes (see `posterior`), so they follow the new FTM.
+    out[observed, pts] = 2.0 * out[observed, fgm] + out[observed, fg3m] + out[observed, ftm]
+    return out
 
 
 def live_error(omega_post: np.ndarray, fit: CovarianceFit) -> np.ndarray:
