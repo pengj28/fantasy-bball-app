@@ -59,8 +59,11 @@ _OPTIONAL_COLUMNS = {"ADP": "adp", "TEAM": "team"}
 
 #: Hashtag prints percentage cells as `0.573(10.5/18.3)`. The parenthesised
 #: makes/attempts are MANDATORY -- see schema.py for why a percentage-only source is
-#: disqualified outright.
-_MAKES_ATTEMPTS = re.compile(r"\(\s*([0-9]*\.?[0-9]+)\s*/\s*([0-9]*\.?[0-9]+)\s*\)")
+#: disqualified outright. The leading percentage is optional to the pattern, so a cell
+#: printed without one still parses (on its makes, as before).
+_MAKES_ATTEMPTS = re.compile(
+    r"(?:([0-9]*\.?[0-9]+)\s*)?\(\s*([0-9]*\.?[0-9]+)\s*/\s*([0-9]*\.?[0-9]+)\s*\)"
+)
 
 #: ESPN writes `PG,SG`; the default provider writes `PF/C`. Accept either.
 _POSITION_SPLIT = re.compile(r"[,/]")
@@ -192,7 +195,16 @@ def _parse_makes_attempts(raw: str, *, field: str, player: str) -> tuple[float, 
             f"Tick every box in the Categories panel -- the model attempt-weights "
             f"percentage categories and cannot use a bare percentage."
         )
-    return float(match.group(1)), float(match.group(2))
+    pct, makes, attempts = match.groups()
+    # MAKES COME FROM THE PRINTED PERCENTAGE, NOT THE PRINTED MAKES. Both volumes are
+    # rounded to one decimal, which is harmless for a starter (10.5/18.3 is .574 against
+    # a printed .573) and destroys the rate for a low-volume shooter: Sam Hauser's FT
+    # cell is `0.875 (0.3/0.3)`, which read as 100%, and Hugo Gonzalez's `0.489
+    # (0.2/0.5)` as 40%. The percentage is printed to three places, so it is the
+    # precise number, and pct x attempts keeps the attempts the cell states.
+    if pct is not None:
+        return float(pct) * float(attempts), float(attempts)
+    return float(makes), float(attempts)
 
 
 def parse_projections(

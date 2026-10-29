@@ -48,6 +48,18 @@ def test_rejects_totals_table(make_table):
         parse_projections(make_table(rows))
 
 
+def test_makes_come_from_the_printed_percentage_not_the_rounded_makes(make_table):
+    """Volumes are printed to one decimal, so a low-volume shooter's makes/attempts is
+    noise: Sam Hauser's real FT cell `0.875 (0.3/0.3)` read as 100%. The percentage is
+    printed to three places and is the number to trust."""
+    rows = full_pool_rows(219) + [player_row(220, "Sam Hauser", ft="0.875 (0.3/0.3)",
+                                             fg="0.489 (0.2/0.5)")]
+    hauser = parse_projections(make_table(rows))[-1]
+    assert hauser.fta == 0.3 and hauser.fga == 0.5
+    assert hauser.ftm / hauser.fta == pytest.approx(0.875)
+    assert hauser.fgm / hauser.fga == pytest.approx(0.489)
+
+
 def test_rejects_percentage_only_column(make_table):
     """A source without makes/attempts is disqualified: the model attempt-weights the
     percentage categories and cannot work from a bare rate."""
