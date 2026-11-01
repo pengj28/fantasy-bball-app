@@ -1,4 +1,4 @@
-"""The Waiver Wire on this week's matchup.
+"""The Waiver Wire on one matchup: this week's, or a later one's.
 
 `test_the_base_is_the_matchup_sims_closed_form` is the important one, the same discipline
 `test_waivers.py` applies against the League Board: this page computes a win probability
@@ -11,7 +11,7 @@ It replays one swap through `closed_form` itself and checks the delta matches.
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import numpy as np
 import pytest
@@ -22,7 +22,7 @@ from backend.fbb.api.season_app import app
 from backend.fbb.api.simulator import (
     LiveWeek, Move, _categories, _games_for, closed_form, default_games, week_lineups,
 )
-from backend.fbb.api.waivers_week import pickup_day, week_waiver_payload
+from backend.fbb.api.waivers_week import pickup_day, selectable_weeks, week_waiver_payload
 from backend.fbb.league.events import get_draft_log
 from backend.fbb.league.state import Draft, DraftError
 from backend.fbb.model.imputation import project_rosters
@@ -72,11 +72,22 @@ def _league(board) -> Draft:
     return draft
 
 
-def _live(moves=()) -> LiveWeek:
+#: The weeks either side of DAYS, for the week picker.
+LAST_WEEK = tuple(d - timedelta(days=7) for d in DAYS)
+NEXT_WEEK = tuple(date(2026, 11, 9 + i) for i in range(7))
+PERIODS = ((1, LAST_WEEK[0], LAST_WEEK[-1], False), (2, DAYS[0], DAYS[-1], False),
+           (3, NEXT_WEEK[0], NEXT_WEEK[-1], False))
+
+
+def _live(moves=(), *, days=DAYS, number=2) -> LiveWeek:
+    """Matchup 2 is being played (cutoff Wednesday). Another period is scored as ESPN
+    serves it: a later one with nothing finished, an earlier one with everything."""
     a, b = get_settings().team_names[:2]
+    finished = (frozenset(DAYS[:2]) if days == DAYS
+                else frozenset(days) if days[-1] < DAYS[0] else frozenset())
     return LiveWeek(
-        number=2, days=DAYS, finished=frozenset(DAYS[:2]), inferred=False,
-        pairs=((a, b),), lines={}, periods=((2, DAYS[0], DAYS[-1], False),),
+        number=number, days=days, finished=finished, inferred=False,
+        pairs=((a, b),), lines={}, periods=PERIODS,
         cutoff=DAYS[2], moves=tuple(moves),
     )
 
@@ -172,3 +183,47 @@ def test_the_endpoint_needs_an_espn_link(board):
     response = TestClient(app).get("/api/waivers/week")
     assert response.status_code == 400
     assert "ESPN" in response.json()["detail"]
+
+
+# -- a later week ------------------------------------------------------------------
+
+def test_a_later_week_is_scored_whole_from_its_first_day(board):
+    """Next week's matchup, asked today: nothing is banked, a pickup plays every day of
+    it, and so a dropped player gives up all his games that week rather than keeping the
+    ones before the pickup lands."""
+    state = _league(board).state()
+    a, b = get_settings().team_names[:2]
+    live = _live(days=NEXT_WEEK, number=3)
+    out = week_waiver_payload(board, state, live, team=a, now=NOON)
+    assert out["period"] == 3 and out["current"] is False
+    assert out["pickup_day"] == NEXT_WEEK[0].isoformat()
+    assert out["days_left"] == 7 and out["so_far"] is None
+    assert out["base"]["win"] == pytest.approx(_closed(board, state, live, a, b), abs=1e-12)
+
+    index_by_id = board.scored.index_by_id()
+    out_pid = out["replaces"]["person_id"]
+    full = default_games(board, week_lineups(board, state, live.days, live)[a], live)[out_pid]
+    assert out["replaces"]["games_left"] == full
+    row = next(r for r in out["rows"]
+               if r["games_left"] > 0 and r["value_note"] != "already_there")
+    swap = (index_by_id[out_pid], index_by_id[row["person_id"]], row["games_left"])
+    assert out["base"]["win"] + row["win_delta"] == pytest.approx(
+        _closed(board, state, live, a, b, swap), abs=1e-12)
+
+
+def test_a_week_that_is_over_is_refused(board):
+    state = _league(board).state()
+    team = get_settings().team_names[0]
+    with pytest.raises(DraftError, match="over"):
+        week_waiver_payload(board, state, _live(days=LAST_WEEK, number=1), team=team, now=NOON)
+
+
+def test_the_picker_offers_this_week_and_every_later_one():
+    weeks = selectable_weeks(_live(), now=NOON)
+    assert [w["period"] for w in weeks] == [2, 3]
+    assert [w["current"] for w in weeks] == [True, False]
+    assert weeks[1]["week"] == NEXT_WEEK[0].isoformat()
+    assert weeks[1]["label"].startswith("Matchup 3 · Nov 9")
+    # Late on the week's last day a pickup lands in the next week, so this one is gone.
+    sunday_night = datetime(2026, 11, 8, 21, 0)
+    assert [w["period"] for w in selectable_weeks(_live(), now=sunday_night)] == [3]

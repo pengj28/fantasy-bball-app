@@ -71,7 +71,10 @@ export default function Waivers({
   const [analyzing, setAnalyzing] = useState(null)   // the waiver row being analyzed
   const [recorded, setRecorded] = useState(null)     // { text, restore? } from the analyzer
   const [chosenDrop, setChosenDrop] = useState(null) // { team, personId } picked over the suggestion
-  const [view, setView] = useState('season')         // 'season' | 'week'
+  // 'season', or the ISO first day of the matchup to score on. 'week' is the current
+  // matchup when ESPN's list of weeks is not known (yet, or at all).
+  const [view, setView] = useState('season')
+  const [weeks, setWeeks] = useState([])             // this matchup and every later one
   const activeIds = roster(current).filter((p) => !p.ir).map((p) => p.person_id)
   const drop = chosenDrop && chosenDrop.team === current
     && activeIds.includes(chosenDrop.personId) ? chosenDrop.personId : null
@@ -89,6 +92,16 @@ export default function Waivers({
     return () => { live = false }
   }, [version, current, drop, view])
 
+  // Which matchups the dropdown offers. Fetched apart from the wire so a slow or absent
+  // ESPN link costs only the extra options, never the season view.
+  useEffect(() => {
+    let live = true
+    api.getWaiverWeeks()
+      .then((next) => { if (live) setWeeks(next.weeks) })
+      .catch(() => { if (live) setWeeks([]) })
+    return () => { live = false }
+  }, [version])
+
   const picker = (
     <select
       className="waiver-team"
@@ -102,25 +115,34 @@ export default function Waivers({
     </select>
   )
 
-  // THE SAME WIRE, TWO HORIZONS. "Season" scores a pickup on the season-long win rate;
-  // "This week" on the ESPN matchup being played now (WaiversWeek.jsx). A dropdown
-  // rather than another tab, and the team picker carries across.
+  // THE SAME WIRE, MANY HORIZONS. "Season" scores a pickup on the season-long win rate;
+  // each matchup option on that ESPN period's matchup (WaiversWeek.jsx) -- this week's,
+  // or a later one's, to plan a streamer ahead. A dropdown rather than another tab, and
+  // the team picker carries across. A remembered week that has since ended is dropped.
+  const week = view !== 'season' && view !== 'week'
+    && !weeks.some((w) => w.week === view) && weeks.length ? weeks[0].week : view
   const mode = (
     <select
       className="waiver-team"
-      value={view}
+      value={week}
       onChange={(e) => setView(e.target.value)}
-      title="Score pickups on the whole season, or on this week's matchup"
+      title="Score pickups on the whole season, or on one matchup: this week's or a later one"
     >
       <option value="season">Season</option>
-      <option value="week">This week’s matchup</option>
+      {weeks.length === 0 && <option value="week">This week’s matchup</option>}
+      {weeks.map((w) => (
+        <option key={w.week} value={w.week}>
+          {w.current ? `This week’s matchup (Matchup ${w.period})` : w.label}
+        </option>
+      ))}
     </select>
   )
 
-  if (view === 'week') {
+  if (week !== 'season') {
     return (
       <WaiversWeek
         version={version}
+        week={week === 'week' ? null : week}
         team={current}
         me={me}
         picker={picker}

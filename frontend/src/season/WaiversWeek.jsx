@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 import { heat, pct, signedPct, tone } from './format'
 
-// The Waiver Wire, scored on THIS WEEK'S MATCHUP (backend/fbb/api/waivers_week.py).
+// The Waiver Wire, scored on ONE MATCHUP (backend/fbb/api/waivers_week.py): this week's,
+// or a later one's when `week` names it.
 //
 // Same wire, different question. The season view asks "how many more weeks out of a
-// hundred does this pickup win?"; this one asks "what does it do to the matchup being
-// played right now?" -- the real opponent, the score banked so far and every player's
-// games left. A four-game streamer beats a better two-game player here, which is the
-// point of the view.
+// hundred does this pickup win?"; this one asks "what does it do to this matchup?" --
+// the real opponent, the score banked so far and every player's games left. A four-game
+// streamer beats a better two-game player here, which is the point of the view. A later
+// week has nothing banked and a pickup plays all of it.
 //
 // THE SEASON COLUMN IS THE COST. Every row also carries the season-long delta of the
 // same swap, so a move that wins this week and costs the season says so on the same
@@ -36,7 +37,7 @@ const SORTS = {
   rank: (a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9),
 }
 
-export default function WaiversWeek({ version, team, me, picker, mode, locked, busy, onSign }) {
+export default function WaiversWeek({ version, week, team, me, picker, mode, locked, busy, onSign }) {
   const [payload, setPayload] = useState(null)
   const [error, setError] = useState('')
   const [chosen, setChosen] = useState(null)   // { team, personId } picked over the default
@@ -45,7 +46,7 @@ export default function WaiversWeek({ version, team, me, picker, mode, locked, b
   useEffect(() => {
     let live = true
     setPayload(null)
-    api.getWeekWaivers(team, drop)
+    api.getWeekWaivers(team, drop, week)
       .then((next) => { if (live) { setPayload(next); setError('') } })
       .catch((e) => {
         if (!live) return
@@ -55,7 +56,7 @@ export default function WaiversWeek({ version, team, me, picker, mode, locked, b
         setError(e.message)
       })
     return () => { live = false }
-  }, [version, team, drop])
+  }, [version, week, team, drop])
 
   // The view switch stays on screen while loading or failed, so the way back is never
   // hidden behind a slow ESPN call.
@@ -66,7 +67,7 @@ export default function WaiversWeek({ version, team, me, picker, mode, locked, b
           <div className="waivers-head"><h2>Waiver wire</h2>{mode}</div>
           {error
             ? <div className="error">{error}</div>
-            : <div className="dim">Scoring the wire on this week’s matchup…</div>}
+            : <div className="dim">Scoring the wire on the matchup…</div>}
         </section>
       </div>
     )
@@ -95,6 +96,9 @@ function WeekView({ payload, picker, mode, mine, locked, busy, onSign, onSlot })
   const [armed, setArmed] = useState(null)
   const canSign = Boolean(onSign) && locked && payload.open_slots > 0
   const who = mine ? 'your' : `${team}’s`
+  // "this week" for the matchup being played, its number for a later one.
+  const when = payload.current ? 'this week' : `in Matchup ${payload.period}`
+  const matchup = payload.current ? 'this week’s matchup' : `Matchup ${payload.period}`
 
   const { visible, hidden } = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -122,15 +126,18 @@ function WeekView({ payload, picker, mode, mine, locked, busy, onSign, onSlot })
       </div>
 
       <p className="note">
-        <strong>Every number is a change to {who} chance of winning this week’s
-        matchup</strong>, from the score so far
+        <strong>Every number is a change to {who} chance of winning {matchup}</strong>
+        {payload.current ? ', from the score so far' : ''}
         {payload.so_far
           ? <> ({payload.so_far[0]}–{payload.so_far[1]}–{payload.so_far[2]} in categories)</>
-          : null}{' '}
-        with {payload.days_left} {payload.days_left === 1 ? 'day' : 'days'} left. Base:{' '}
+          : null}
+        {payload.current ? ' with' : ', all'} {payload.days_left}{' '}
+        {payload.days_left === 1 ? 'day' : 'days'}{payload.current ? ' left' : ' to play'}. Base:{' '}
         <strong>{pct(base.win, 1)}</strong> on {base.games_left} games left in the lineup.
         A pickup plays from <strong>{day(payload.pickup_day)}</strong>
-        {' '}(ESPN moves a transaction to tomorrow after about 7 PM ET). Games left count
+        {payload.current
+          ? ' (ESPN moves a transaction to tomorrow after about 7 PM ET)'
+          : ', the matchup’s first day'}. Games left count
         the NBA team’s schedule, so an injured player still shows his team’s games.
         {canSign ? (
           <> <strong>Sign</strong> puts a player into {who} open spot for $0.</>
@@ -144,7 +151,7 @@ function WeekView({ payload, picker, mode, mine, locked, busy, onSign, onSlot })
             value={replaces.person_id ?? ''}
             onChange={(e) => onSlot(Number(e.target.value))}
             disabled={payload.options.length < 2}
-            title="Where the pickup goes. Each option shows the best single pickup it allows this week."
+            title={`Where the pickup goes. Each option shows the best single pickup it allows ${when}.`}
           >
             {payload.options.map((o) => (
               <option key={o.person_id ?? 'open'} value={o.person_id ?? ''}>
@@ -169,7 +176,8 @@ function WeekView({ payload, picker, mode, mine, locked, busy, onSign, onSlot })
 
       <div className="waiver-sorts">
         <span className="dim">Sort</span>
-        {[['week', 'This week'], ['season', 'Season'], ['games', 'Games left'],
+        {[['week', payload.current ? 'This week' : `Matchup ${payload.period}`],
+          ['season', 'Season'], ['games', 'Games left'],
           ['rank', 'Pool rank']].map(([key, label]) => (
           <button key={key} className={sort === key ? 'on' : ''} onClick={() => setSort(key)}>
             {label}
@@ -185,11 +193,11 @@ function WeekView({ payload, picker, mode, mine, locked, busy, onSign, onSlot })
               <th className="num" title="Rank in the whole pool by baseline value">#</th>
               <th>Player</th>
               <th className="num" title={`Games his NBA team plays from ${payload.pickup_day} to the end of the matchup, in this slot`}>Left</th>
-              <th className="num" title={`Change in ${who} chance of beating ${opponent} this week. The headline number.`}>Week</th>
+              <th className="num" title={`Change in ${who} chance of beating ${opponent} ${when}. The headline number.`}>Week</th>
               <th className="num" title="The same swap's change to the season-long win rate (the Season view's Win %). The cost of streaming, when negative.">Season</th>
               {categories.map((c, i) => (
                 <th key={c.category} className="num" title={
-                  `Change in ${who} chance of taking ${c.label} off ${opponent} this week `
+                  `Change in ${who} chance of taking ${c.label} off ${opponent} ${when} `
                   + `(now ${pct(base.categories[i])})`
                   + (c.lower_is_better ? '; lower is better, sign already flipped' : '')
                 }>
@@ -234,7 +242,7 @@ fills the slot, so signing him changes nothing it projects.">assumed</span>
 matchup from the pickup day on.">no games</span>
                   )}
                   {row.value_note === 'not_an_upgrade' && (
-                    <span className="note-mark" title="He does not improve this week's
+                    <span className="note-mark" title="He does not improve this
 matchup over the slot's current player.">no gain</span>
                   )}
                 </td>
@@ -270,13 +278,13 @@ matchup over the slot's current player.">no gain</span>
         {hidden > 0 && !showAll ? (
           <>
             <strong>{hidden} free {hidden === 1 ? 'agent is' : 'agents are'} hidden</strong>:
-            no games left this week, or no better than{' '}
+            no games left {when}, or no better than{' '}
             {replaces?.name ?? 'an empty slot'} for this matchup.{' '}
             <button className="link" onClick={() => setShowAll(true)}>show them</button>
           </>
         ) : hidden > 0 ? (
           <button className="link" onClick={() => setShowAll(false)}>
-            hide the {hidden} who do not help this week
+            hide the {hidden} who do not help {when}
           </button>
         ) : (
           <>Every free agent shown would help {who} matchup.</>

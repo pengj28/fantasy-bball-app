@@ -1,4 +1,4 @@
-"""The Waiver Wire, for this week's matchup: what a pickup does to the week being played.
+"""The Waiver Wire, for one matchup: what a pickup does to this week's, or a later one's.
 
 The ordinary wire (`waivers.py`) prices a free agent in season-long win probability: an
 average week, 3.28 games of everybody, against every team. This page prices the same
@@ -32,6 +32,12 @@ does want to stream a slot.
 AN OPEN SLOT IS FILLED BY ITS STAND-IN, as on the season page and in the Matchup sim: the
 model assumes the best free agent is signed into it. A pickup replaces that stand-in.
 
+ANY WEEK FROM THIS ONE ON, NOT JUST THIS ONE. A later matchup is the same calculation
+with nothing banked yet: ESPN's schedule names the opponent, no day is finished, and a
+pickup made now plays the whole week, so a dropped player gives up every game in it.
+That is what makes it worth asking in advance -- next week's four-game streamer, against
+next week's opponent. A week that is already over is refused: no pickup can change it.
+
 DISPLAY ONLY, like `waivers.py`: nothing in `pricing/` or `model/` imports it, and it
 writes nothing.
 """
@@ -52,7 +58,8 @@ from ..model.variance import (
 from ..model.winprob import Contributions, category_moments, matchup_grid, negated_mask
 from ..settings import PERCENTAGE_COMPONENTS, get_settings
 from .simulator import (
-    LiveWeek, _categories, _category_meta, _per_game, _score, default_games, week_lineups,
+    LiveWeek, _categories, _category_meta, _per_game, _score, _span, default_games,
+    week_lineups,
 )
 from .waivers import _name, waiver_payload
 
@@ -66,6 +73,22 @@ def pickup_day(now: datetime | None = None) -> date:
     local = now.astimezone(ESPN_TZ) if now.tzinfo else now
     day = local.date()
     return day + timedelta(days=1) if local.hour >= TRANSACTION_CUTOFF_HOUR else day
+
+
+def selectable_weeks(live: LiveWeek, now: datetime | None = None) -> list[dict]:
+    """Every matchup period a pickup made now can still change: this one and the rest of
+    the season. `week` is the period's first day, which is what `?week=` takes."""
+    since = pickup_day(now)
+    return [
+        {
+            "week": start.isoformat(),
+            "period": number,
+            "label": f"Matchup {number} · {_span(start, end)}" + (" (inferred)" if inferred else ""),
+            "current": start <= live.cutoff <= end,
+        }
+        for number, start, end, inferred in live.periods
+        if end >= since
+    ]
 
 
 @dataclass(frozen=True)
@@ -87,7 +110,8 @@ def week_waiver_payload(
     drop: int | None = None,
     now: datetime | None = None,
 ) -> dict:
-    """Every free agent, scored as what he would do to `team`'s matchup this period.
+    """Every free agent, scored as what he would do to `team`'s matchup in `live`'s
+    period: this week's, or any later one (see the module docstring).
 
     `drop` is a person id: a rostered player to drop, or the stand-in of an open slot to
     fill instead. Left out, an open slot this week is filled first, else the season
@@ -99,6 +123,14 @@ def week_waiver_payload(
     opponent = live.opponent(me)
     if opponent is None:
         raise DraftError(f"{me} has no matchup in Matchup {live.number}")
+    # A pickup made now plays from the day it lands -- or, in a later week, from that
+    # week's first day, since every day before it belongs to another matchup.
+    since = max(pickup_day(now), live.days[0])
+    if since > live.days[-1]:
+        raise DraftError(
+            f"Matchup {live.number} is over: a pickup can only change this week's matchup "
+            f"or a later one"
+        )
 
     players = board.pool.players
     index_by_id = board.scored.index_by_id()
@@ -127,8 +159,8 @@ def week_waiver_payload(
     moving = {m.person_id for m in live.moves}
     if drop is not None and drop in moving:
         raise DraftError(
-            f"{_name(board, drop)} has a move pending this week, so dropping them is not "
-            f"a pickup the week can score"
+            f"{_name(board, drop)} has a move pending, so dropping them is not a pickup "
+            f"the week can score"
         )
     if swapping:
         for option in season["drops"]:
@@ -154,7 +186,6 @@ def week_waiver_payload(
     season_delta = ({row["person_id"]: row["win_delta"] for row in season["rows"]}
                     if season_rows else {})
 
-    since = pickup_day(now)
     fit = load_covariance_fit()
     categories = _categories()
 
@@ -240,6 +271,10 @@ def week_waiver_payload(
         "team": me,
         "opponent": opponent,
         "period": live.number,
+        "week": live.days[0].isoformat(),
+        # Whether this is the matchup being played now, rather than a later one.
+        "current": live.days[0] <= live.cutoff <= live.days[-1],
+        "weeks": selectable_weeks(live, now),
         "days": [d.isoformat() for d in live.days],
         "days_left": sum(1 for d in live.days if d not in live.finished),
         "pickup_day": since.isoformat(),
