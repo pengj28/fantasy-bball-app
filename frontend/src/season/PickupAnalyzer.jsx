@@ -3,6 +3,7 @@ import * as api from './api'
 import { signedStat, stat, tone } from './format'
 import ImpactTable from './Impact'
 import { LeagueBoardView } from './LeagueBoard'
+import { InjuryTag, useInjuryText } from '../shared/injuries'
 
 // The Waiver Pickup Analyzer: what signing one free agent does to the WHOLE league,
 // before you press Sign. The Trade Analyzer's question for the other in-season move.
@@ -30,6 +31,7 @@ export default function PickupAnalyzer({
   onClose, defaultDrop = null,
 }) {
   const active = roster.filter((p) => !p.ir)
+  const injuryText = useInjuryText()
   const needsDrop = openSlots <= 0
   // Opened from the waiver table, the drop starts as the one that table's numbers were
   // measured against -- otherwise the analysis would answer a different question from
@@ -95,7 +97,8 @@ export default function PickupAnalyzer({
         <div className="waivers-head">
           <h2>Pickup analyzer</h2>
           <span className="dim">
-            <strong>{team}</strong> signs <strong>{player.name}</strong>{' '}
+            <strong>{team}</strong> signs <strong>{player.name}</strong>
+            <InjuryTag pid={player.person_id} />{' '}
             <span className="pos">{player.positions.join('/')}</span>
             {player.team && <span className="nba-team">{player.team}</span>}
           </span>
@@ -110,7 +113,7 @@ export default function PickupAnalyzer({
                 <option value="">choose a player…</option>
                 {active.map((p) => (
                   <option key={p.event_id} value={p.event_id}>
-                    {p.name} ({p.positions.join('/')}, ${p.price})
+                    {p.name}{injuryText(p.person_id)} ({p.positions.join('/')}, ${p.price})
                   </option>
                 ))}
               </select>
@@ -163,7 +166,10 @@ export default function PickupAnalyzer({
               </thead>
               <tbody>
                 <tr>
-                  <td className="name">+ {result.moves.add.name}</td>
+                  <td className="name">
+                    + {result.moves.add.name}
+                    <InjuryTag pid={result.moves.add.person_id} />
+                  </td>
                   {result.stat_swing.map((s) => (
                     <td key={s.category} className="num">{stat(s.category, s.add)}</td>
                   ))}
@@ -171,7 +177,10 @@ export default function PickupAnalyzer({
                 {result.moves.drop && (
                   <>
                     <tr>
-                      <td className="name">− {result.moves.drop.name}</td>
+                      <td className="name">
+                        − {result.moves.drop.name}
+                        <InjuryTag pid={result.moves.drop.person_id} />
+                      </td>
                       {result.stat_swing.map((s) => (
                         <td key={s.category} className="num dim">{stat(s.category, s.drop)}</td>
                       ))}

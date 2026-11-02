@@ -31,6 +31,7 @@ workspace.activate(workspace.SEASON)
 
 from .. import handoff  # noqa: E402
 from ..espn import config as espn_config  # noqa: E402
+from ..espn.injuries import injuries_payload  # noqa: E402
 from ..espn.sync import adopt_league, run_sync  # noqa: E402
 from ..league.events import get_draft_log  # noqa: E402
 from ..model.imputation import project_rosters  # noqa: E402
@@ -433,6 +434,14 @@ def adopt_espn_league() -> dict:
         return {"notes": notes, "status": status_payload()}
 
     return guard(go)
+
+
+@app.get("/api/injuries")
+def read_injuries() -> dict:
+    """ESPN's OUT / DAY_TO_DAY / ... designation for every player that has one, by person
+    id, for the tags beside player names. Its own call, cached for a few minutes, and an
+    ESPN failure comes back as `error` with the last answer kept (`espn/injuries.py`)."""
+    return guard(lambda: injuries_payload(_pool()))
 
 
 # The ESPN link keys on our team names too, so it moves with a rename.

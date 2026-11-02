@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 import { heat, pct } from './format'
+import { InjuryTag } from '../shared/injuries'
 
 // The H2H Matchup Simulator tab. Pick two teams and a week, switch games on and off,
 // and play the week out as box scores -- once, or ten thousand times.
@@ -287,6 +288,7 @@ function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
               <tr key={p.person_id}>
                 <td className="name">
                   {p.name}
+                  <InjuryTag pid={p.person_id} />
                   <span className="nba-team">{p.nba_team}</span>
                   {p.imputed && (
                     <span
@@ -646,6 +648,7 @@ function BoxScores({ name, side, team, days, setupDays, stale, categories }) {
                 <td className="name">
                   {row.games.length > 0 && <span className="caret">{expanded ? '▾' : '▸'}</span>}
                   {label}
+                  <InjuryTag pid={row.person_id} />
                   {player?.imputed && <span className="standin-tag">stand-in</span>}
                 </td>
                 <td className="num">{row.games.length}</td>

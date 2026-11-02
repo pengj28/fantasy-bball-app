@@ -3,6 +3,7 @@ import * as api from './api'
 import { signedStat, stat, tone } from './format'
 import ImpactTable from './Impact'
 import { LeagueBoardView } from './LeagueBoard'
+import { InjuryTag } from '../shared/injuries'
 
 // The Trade Analyzer tab. Pick two teams, tick who moves, read what it does to the
 // whole league -- not just to the two teams in the room.
@@ -195,7 +196,7 @@ function Side({ label, teams, selected, onSelect, roster, checked, onToggle }) {
                 checked={checked.includes(player.person_id)}
                 onChange={() => onToggle(player.person_id)}
               />
-              <span className="grow">{player.name}</span>
+              <span className="grow">{player.name}<InjuryTag pid={player.person_id} /></span>
               {player.ir && <span className="ir-tag" title="On injured reserve. The
 injury travels with him: he arrives on the other team's IR.">IR</span>}
               <span className="dim">{player.positions.join('/')}</span>
@@ -288,6 +289,7 @@ function TradeStatLines({ lines }) {
               <tr key={`${row.kind}-${row.gets}-${row.person_id}`}>
                 <td className="name">
                   {row.gets ? '+' : '−'} {row.name}
+                  <InjuryTag pid={row.person_id} />
                   {tag && <span className="standin-tag" title={tag[1]}>{tag[0]}</span>}
                   {row.ir && (
                     <span className="standin-tag" title="On injured reserve: listed, but

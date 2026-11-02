@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 import { matches } from '../shared/fold'
+import { InjuryTag } from '../shared/injuries'
 
 // The Player Stats tab: every projected player's per-game line as the model sees it NOW.
 //
@@ -174,6 +175,7 @@ export default function PlayerStats({ version, refreshKey, teams = [] }) {
                   </td>
                   <td className="name">
                     {row.name}
+                    <InjuryTag pid={row.person_id} />
                     <span className="chips">
                       {row.positions.map((p) => <span key={p} className="mini">{p}</span>)}
                     </span>

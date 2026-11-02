@@ -13,6 +13,8 @@
   --bad: #e5736b;
   --money: #e8c46a;
   --star: #ffd166;
+  --out: #e5534b;
+  --dtd: #f0954a;
 }
 
 * { box-sizing: border-box; }
@@ -1001,3 +1003,17 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
 
 /* Full-strength League Board: who came back from IR and who sits. */
 .standings-table td.changes { font-size: 0.72rem; white-space: nowrap; }
+
+/* ESPN's injury designation beside a name (shared/injuries.jsx). OUT is solid, so it
+   reads apart from day-to-day's outline at a glance, and both differ from IR's yellow. */
+.inj-tag {
+  display: inline-block;
+  margin-left: 5px; padding: 0 4px;
+  font-size: 0.62rem; font-weight: 600; line-height: 1.35;
+  letter-spacing: 0.04em; border-radius: 3px;
+  vertical-align: 1px; white-space: nowrap; flex: none;
+}
+.waiver-table td.name .inj-tag { margin-left: 0; }
+.inj-tag.out { color: #fff; background: var(--out); border: 1px solid var(--out); }
+.inj-tag.dtd { color: var(--dtd); border: 1px solid var(--dtd); }
+.inj-tag.susp, .inj-tag.other { color: var(--dim); border: 1px solid var(--dim); }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 import { heat, pct, signedPct, tone } from './format'
+import { InjuryTag, useInjuryText } from '../shared/injuries'
 
 // The Waiver Wire, scored on ONE MATCHUP (backend/fbb/api/waivers_week.py): this week's,
 // or a later one's when `week` names it.
@@ -91,6 +92,7 @@ export default function WaiversWeek({ version, week, team, me, picker, mode, loc
 function WeekView({ payload, picker, mode, mine, locked, busy, onSign, onSlot }) {
   const { rows, categories, base, team, opponent, replaces } = payload
   const [sort, setSort] = useState('week')
+  const injuryText = useInjuryText()
   const [showAll, setShowAll] = useState(false)
   const [query, setQuery] = useState('')
   const [armed, setArmed] = useState(null)
@@ -156,6 +158,7 @@ function WeekView({ payload, picker, mode, mine, locked, busy, onSign, onSlot })
             {payload.options.map((o) => (
               <option key={o.person_id ?? 'open'} value={o.person_id ?? ''}>
                 {slotLabel(o)}
+                {o.kind === 'drop' ? injuryText(o.person_id) : ''}
                 {o.suggested ? ' (season pick)' : ''}
                 {' — best '}{signedPct(o.best_win, 1)}
                 {o.best_add ? ` with ${o.best_add}` : ''}
@@ -231,6 +234,7 @@ function WeekView({ payload, picker, mode, mine, locked, busy, onSign, onSlot })
                 <td className="num dim">{row.rank}</td>
                 <td className="name">
                   <span className="player-name" title={row.name}>{row.name}</span>
+                  <InjuryTag pid={row.person_id} />
                   <span className="dim pos">{row.positions.join('/')}</span>
                   {row.team && <span className="nba-team">{row.team}</span>}
                   {row.value_note === 'already_there' && (

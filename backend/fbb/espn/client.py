@@ -192,16 +192,20 @@ def league_url(league_id: int, season: int, scoring_period: int | None = None,
 
 def fetch_raw(league_id: int, season: int, credentials: Mapping[str, str] | None = None,
               *, scoring_period: int | None = None, views: Sequence[str] = VIEWS,
-              timeout: float = 20.0) -> dict:
+              headers: Mapping[str, str] | None = None, timeout: float = 20.0) -> dict:
     """GET the league. Every failure becomes an `EspnError` with a sentence for the screen.
 
     ESPN answers a private league without cookies with 401, and an unknown league or a
     season the league did not exist in with 404. Those are told apart here because the
     fixes are different: one is "paste fresh cookies", the other "check the id and season".
+
+    `headers` is for ESPN's `x-fantasy-filter`, which the player-pool view needs
+    (`injuries.py`).
     """
     request = urllib.request.Request(league_url(league_id, season, scoring_period, views), headers={
         "Accept": "application/json",
         "User-Agent": "fantasy-bball-app (read-only roster sync)",
+        **(headers or {}),
     })
     creds = {k: v for k, v in (credentials or {}).items() if v}
     if creds:

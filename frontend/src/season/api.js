@@ -75,3 +75,6 @@ export const espnSync = (apply = null) => post('/espn/sync', { apply })
 export const espnResolve = (espn_player_id, person_id) =>
   post('/espn/resolve', { espn_player_id, person_id })
 export const espnAdopt = () => post('/espn/adopt')
+// ESPN's OUT / DAY_TO_DAY / ... designations, { players: { person_id: status }, fetched,
+// error }, for the tags beside names. Cached a few minutes by the backend.
+export const getInjuries = () => call('/injuries')

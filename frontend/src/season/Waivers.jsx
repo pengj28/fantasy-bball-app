@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 import { heat, pct, signedPct, tone } from './format'
+import { InjuryTag, useInjuryText } from '../shared/injuries'
 import PickupAnalyzer from './PickupAnalyzer'
 import WaiversWeek from './WaiversWeek'
 
@@ -218,6 +219,7 @@ export function WaiverView({
   const drop = payload.drop ?? null
   const drops = payload.drops ?? []
   const [sort, setSort] = useState('win')
+  const injuryText = useInjuryText()
   const [showAll, setShowAll] = useState(false)
   const [query, setQuery] = useState('')
   const [armed, setArmed] = useState(null)       // person_id awaiting a confirming click
@@ -299,7 +301,8 @@ export function WaiverView({
           >
             {drops.map((d) => (
               <option key={d.person_id} value={d.person_id}>
-                {d.name}{d.person_id === payload.suggested_drop ? ' (suggested)' : ''}
+                {d.name}{injuryText(d.person_id)}
+                {d.person_id === payload.suggested_drop ? ' (suggested)' : ''}
                 {' — best swap '}{signedPct(d.best_objective, 1)} obj
                 {d.best_add ? ` with ${d.best_add}` : ''}
               </option>
@@ -398,6 +401,7 @@ quantity the engine actually maximises. Trust this one when the two disagree.">O
                 <td className="num dim">{row.rank}</td>
                 <td className="name">
                   <span className="player-name" title={row.name}>{row.name}</span>
+                  <InjuryTag pid={row.person_id} />
                   <span className="dim pos">{row.positions.join('/')}</span>
                   {row.team && <span className="nba-team">{row.team}</span>}
                   {row.value_note === 'already_there' && (

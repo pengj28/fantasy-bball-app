@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
 import Rosters from '../shared/Rosters'
 import Settings from '../shared/Settings'
+import { InjuryContext } from '../shared/injuries'
 import EspnSync from './EspnSync'
 import ImportDraft from './ImportDraft'
 import LeagueBoard from './LeagueBoard'
@@ -29,6 +30,8 @@ const ESPN_SYNC_EVERY_MS = 5 * 60 * 1000
 // The backend refreshes the season's game logs itself, game by game while games are on;
 // this only re-reads its status, and a change refetches the Player stats tab.
 const PROJECTIONS_POLL_MS = 5 * 60 * 1000
+// ESPN's injury tags. Designations move a few times a day, most of it before tip-off.
+const INJURIES_POLL_MS = 5 * 60 * 1000
 
 const TABS = [
   ['rosters', 'Rosters'],
@@ -123,6 +126,17 @@ export default function SeasonApp() {
   }, [])
 
   const espnLinked = Boolean(espn?.configured)
+
+  // INJURY TAGS. Their own poll and their own failure: a miss keeps the last tags.
+  const [injuries, setInjuries] = useState(null)
+  useEffect(() => {
+    if (!espnLinked) return undefined
+    const load = () => api.getInjuries().then(setInjuries).catch(() => {})
+    load()
+    const timer = setInterval(load, INJURIES_POLL_MS)
+    return () => clearInterval(timer)
+  }, [espnLinked, espn?.league_id, espn?.effective_season])
+
   useEffect(() => {
     if (!espnLinked) return undefined
     syncEspn()
@@ -142,162 +156,164 @@ export default function SeasonApp() {
   const empty = draft.picks_made === 0
 
   return (
-    <div className="app">
-      <header>
-        <div className="brand">
-          <span className="app-kind season">Season helper</span>
-          <strong>{me.name}</strong>
-          <span className="dim">
-            {league.teams}-team · {league.roster_spots} + {league.ir_slots} IR ·{' '}
-            {league.categories.length}-cat
-          </span>
-        </div>
-
-        <nav className="tabs">
-          {TABS.map(([key, label]) => (
-            <button
-              key={key}
-              className={`tab ${tab === key ? 'on' : ''}`}
-              onClick={() => setTab(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        <div className="header-actions">
-          {projections?.live && (
-            <span
-              className={`proj-indicator ${projections.error ? 'error' : ''}`}
-              title={projectionsTitle(projections)}
-            >
-              {projections.games_through
-                ? `Stats thru ${shortDate(projections.games_through)}`
-                : 'Stats: preseason'}
-              {projections.error ? ' !' : ''}
+    <InjuryContext.Provider value={injuries}>
+      <div className="app">
+        <header>
+          <div className="brand">
+            <span className="app-kind season">Season helper</span>
+            <strong>{me.name}</strong>
+            <span className="dim">
+              {league.teams}-team · {league.roster_spots} + {league.ir_slots} IR ·{' '}
+              {league.categories.length}-cat
             </span>
-          )}
-          {espn?.configured && espn.last && (
-            <button
-              className={`ghost espn-indicator ${espn.last.status}`}
-              title={espn.last.status === 'error' ? espn.last.message
-                : 'ESPN roster sync — open the Rosters tab for details'}
-              onClick={() => setTab('rosters')}
-            >
-              ESPN {espnSyncing ? '…'
-                : { applied: '✓', clean: '✓', pending: '•', blocked: '!', error: '!' }[
-                  espn.last.status] ?? ''}
+          </div>
+
+          <nav className="tabs">
+            {TABS.map(([key, label]) => (
+              <button
+                key={key}
+                className={`tab ${tab === key ? 'on' : ''}`}
+                onClick={() => setTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="header-actions">
+            {projections?.live && (
+              <span
+                className={`proj-indicator ${projections.error ? 'error' : ''}`}
+                title={projectionsTitle(projections)}
+              >
+                {projections.games_through
+                  ? `Stats thru ${shortDate(projections.games_through)}`
+                  : 'Stats: preseason'}
+                {projections.error ? ' !' : ''}
+              </span>
+            )}
+            {espn?.configured && espn.last && (
+              <button
+                className={`ghost espn-indicator ${espn.last.status}`}
+                title={espn.last.status === 'error' ? espn.last.message
+                  : 'ESPN roster sync — open the Rosters tab for details'}
+                onClick={() => setTab('rosters')}
+              >
+                ESPN {espnSyncing ? '…'
+                  : { applied: '✓', clean: '✓', pending: '•', blocked: '!', error: '!' }[
+                    espn.last.status] ?? ''}
+              </button>
+            )}
+            <button className="ghost" disabled={busy} onClick={() => setShowImport(true)}
+              title="Start this league from the draft helper's export file">
+              Import draft
             </button>
-          )}
-          <button className="ghost" disabled={busy} onClick={() => setShowImport(true)}
-            title="Start this league from the draft helper's export file">
-            Import draft
-          </button>
-          <button className="ghost" onClick={() => setShowSettings(true)}>Settings</button>
-        </div>
-      </header>
+            <button className="ghost" onClick={() => setShowSettings(true)}>Settings</button>
+          </div>
+        </header>
 
-      {error && (
-        <div className="error-banner">
-          {error}
-          <button className="link" onClick={() => setError('')}>dismiss</button>
-        </div>
-      )}
+        {error && (
+          <div className="error-banner">
+            {error}
+            <button className="link" onClick={() => setError('')}>dismiss</button>
+          </div>
+        )}
 
-      {tab === 'rosters' && (
-        <Rosters
-          snap={snap}
-          busy={busy}
-          season
-          prices={prices}
-          onEdit={(body) => run(() => api.editPick(body))}
-          onDelete={(id) => run(() => api.deletePick(id))}
-          onRename={(team, name) => run(() => api.renameTeam(team, name))}
-          onUndo={() => run(api.undo)}
-        >
-          {empty && (
-            <div className="start-league">
-              <h2>Start this league</h2>
-              <p>
-                <button onClick={() => setShowImport(true)}>Import draft</button>{' '}
-                from the draft helper’s export file, or link an ESPN league below and
-                set it up from there.
-              </p>
-            </div>
-          )}
-          {espn && (
-            <EspnSync
-              status={espn}
-              syncing={espnSyncing}
-              league={league}
-              picksMade={draft.picks_made}
-              onSync={syncEspn}
-              onStatus={setEspn}
-              onAdopted={refresh}
-            />
-          )}
-        </Rosters>
-      )}
+        {tab === 'rosters' && (
+          <Rosters
+            snap={snap}
+            busy={busy}
+            season
+            prices={prices}
+            onEdit={(body) => run(() => api.editPick(body))}
+            onDelete={(id) => run(() => api.deletePick(id))}
+            onRename={(team, name) => run(() => api.renameTeam(team, name))}
+            onUndo={() => run(api.undo)}
+          >
+            {empty && (
+              <div className="start-league">
+                <h2>Start this league</h2>
+                <p>
+                  <button onClick={() => setShowImport(true)}>Import draft</button>{' '}
+                  from the draft helper’s export file, or link an ESPN league below and
+                  set it up from there.
+                </p>
+              </div>
+            )}
+            {espn && (
+              <EspnSync
+                status={espn}
+                syncing={espnSyncing}
+                league={league}
+                picksMade={draft.picks_made}
+                onSync={syncEspn}
+                onStatus={setEspn}
+                onAdopted={refresh}
+              />
+            )}
+          </Rosters>
+        )}
 
-      {tab === 'waivers' && (
-        <Waivers
-          version={draft.version}
-          team={waiverTeam ?? me.name}
-          me={me.name}
-          teams={league.team_names}
-          onTeam={setWaiverTeam}
-          locked={league.draft_locked}
-          busy={busy}
-          roster={(name) => snap.teams.find((t) => t.name === name)?.roster || []}
-          onSign={(person_id, team) => run(() => api.purchase(person_id, team, 0))}
-          onSwap={(body) => run(() => api.editPick(body))}
-        />
-      )}
-      {tab === 'board' && <LeagueBoard version={draft.version} />}
-      {tab === 'trade' && (
-        <TradeAnalyzer
-          snap={snap}
-          busy={busy}
-          onExecute={(trade) => run(() => api.executeTrade(trade))}
-          onRestore={(edits) => run(() => api.editMany(edits))}
-        />
-      )}
-      {tab === 'sim' && <Simulator version={draft.version} me={me.name} />}
-      {tab === 'players' && (
-        <PlayerStats
-          version={draft.version}
-          teams={league.team_names}
-          refreshKey={`${projections?.games_through}|${projections?.logs_fetched}`}
-        />
-      )}
+        {tab === 'waivers' && (
+          <Waivers
+            version={draft.version}
+            team={waiverTeam ?? me.name}
+            me={me.name}
+            teams={league.team_names}
+            onTeam={setWaiverTeam}
+            locked={league.draft_locked}
+            busy={busy}
+            roster={(name) => snap.teams.find((t) => t.name === name)?.roster || []}
+            onSign={(person_id, team) => run(() => api.purchase(person_id, team, 0))}
+            onSwap={(body) => run(() => api.editPick(body))}
+          />
+        )}
+        {tab === 'board' && <LeagueBoard version={draft.version} />}
+        {tab === 'trade' && (
+          <TradeAnalyzer
+            snap={snap}
+            busy={busy}
+            onExecute={(trade) => run(() => api.executeTrade(trade))}
+            onRestore={(edits) => run(() => api.editMany(edits))}
+          />
+        )}
+        {tab === 'sim' && <Simulator version={draft.version} me={me.name} />}
+        {tab === 'players' && (
+          <PlayerStats
+            version={draft.version}
+            teams={league.team_names}
+            refreshKey={`${projections?.games_through}|${projections?.logs_fetched}`}
+          />
+        )}
 
-      {showImport && (
-        <ImportDraft
-          picksMade={draft.picks_made}
-          onClose={() => setShowImport(false)}
-          onImported={(out) => {
-            setSnap(out.league)
-            setError('')
-            setWaiverTeam(null)
-            setPredraftKey((k) => k + 1)
-            setShowImport(false)
-            setTab('rosters')
-          }}
-        />
-      )}
+        {showImport && (
+          <ImportDraft
+            picksMade={draft.picks_made}
+            onClose={() => setShowImport(false)}
+            onImported={(out) => {
+              setSnap(out.league)
+              setError('')
+              setWaiverTeam(null)
+              setPredraftKey((k) => k + 1)
+              setShowImport(false)
+              setTab('rosters')
+            }}
+          />
+        )}
 
-      {showSettings && (
-        <Settings
-          league={league}
-          busy={busy}
-          error={error}
-          season
-          onClose={() => setShowSettings(false)}
-          onSave={(changes) => run(() => api.saveSettings(changes))
-            .then((ok) => { if (ok) setShowSettings(false) })}
-        />
-      )}
-    </div>
+        {showSettings && (
+          <Settings
+            league={league}
+            busy={busy}
+            error={error}
+            season
+            onClose={() => setShowSettings(false)}
+            onSave={(changes) => run(() => api.saveSettings(changes))
+              .then((ok) => { if (ok) setShowSettings(false) })}
+          />
+        )}
+      </div>
+    </InjuryContext.Provider>
   )
 }
 

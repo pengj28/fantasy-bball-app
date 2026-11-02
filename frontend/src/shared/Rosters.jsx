@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { InjuryTag } from './injuries'
 
 // THE WHOLE LEAGUE, EDITABLE. Section 9.5 keeps the draft screen to one roster on
 // purpose -- yours -- because mid-auction you cannot afford to go looking. This page is
@@ -136,6 +137,8 @@ export default function Rosters({
             </span>
           )}
         </span>
+        {/* Outside the name, which truncates on a narrow card: the tag must survive it. */}
+        <InjuryTag pid={pick.person_id} />
         <span className="dim pos">{pick.positions.join('/')}</span>
         <button
           className="price-button"
