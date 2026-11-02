@@ -611,7 +611,11 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   font-size: 0.8rem;
   border-top: 1px solid var(--line);
 }
-.roster-picks .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A name that does not fit WRAPS rather than truncating: a roster is read for who is on
+   it, and "Ty…" answers nothing. With the team list collapsed to a button this only
+   happens to a long name on an IR row (its tag and "activate" are the widest controls),
+   and it costs that one card a line. */
+.roster-picks .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
 .roster-picks .pos { font-size: 0.68rem; }
 /* The price IS the button. A separate "edit" link per row would put sixteen times
    nine of them on one screen; the number you want to change is the thing you click. */
@@ -625,6 +629,17 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   cursor: pointer;
 }
 .price-button:hover { border-color: var(--money); }
+.move-button {
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 0 0.2rem;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--dim);
+  cursor: pointer;
+}
+.move-button:hover:not(:disabled) { color: var(--text); border-color: var(--line); }
 .roster-picks select.move {
   background: var(--bg);
   color: var(--dim);

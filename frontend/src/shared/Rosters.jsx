@@ -42,11 +42,20 @@ function Money({ value }) {
   return <span className="money">${value}</span>
 }
 
+// Opens the team list the moment the move button turns into it, so a move is one click
+// on the button and one on the team, as before. Declared out here so it stays the same
+// function: an inline ref runs again on every render and would keep reopening the list.
+// `showPicker` on a <select> is missing from older Safari; there it just takes focus.
+function openPicker(select) {
+  try { select?.showPicker?.() } catch { /* not allowed or unsupported: focus is enough */ }
+}
+
 export default function Rosters({
   snap, busy, onEdit, onDelete, onRename, onUndo, prices = null, season = false, children,
 }) {
   const { teams, league, draft } = snap
   const [editing, setEditing] = useState(null)      // event_id being price-edited
+  const [moving, setMoving] = useState(null)        // event_id whose team list is open
   const [price, setPrice] = useState('')
   const [renaming, setRenaming] = useState(null)    // team name being renamed
   const [name, setName] = useState('')
@@ -137,7 +146,7 @@ export default function Rosters({
             </span>
           )}
         </span>
-        {/* Outside the name, which truncates on a narrow card: the tag must survive it. */}
+        {/* Outside the name, so a name that wraps never pushes the tag onto its second line. */}
         <InjuryTag pid={pick.person_id} />
         <span className="dim pos">{pick.positions.join('/')}</span>
         <button
@@ -150,20 +159,40 @@ export default function Rosters({
         </button>
         {/* Moving a pick is the same `edit` the price uses, with `team`
             instead of `price` -- the backend re-checks both rosters'
-            budgets on the replay, so an unaffordable move is refused. */}
-        <select
-          className="move"
-          value={team.name}
-          disabled={busy}
-          title="Move this pick to another team"
-          onChange={(e) => onEdit({
-            event_id: pick.event_id, team: e.target.value,
-          })}
-        >
-          {league.team_names.map((n) => (
-            <option key={n} value={n}>{n}</option>
-          ))}
-        </select>
+            budgets on the replay, so an unaffordable move is refused.
+            A BUTTON UNTIL USED. The team list was an 88px dropdown on every row, the
+            widest thing on it, and it squeezed names to a few letters on a four-column
+            page. It is the rarest edit here (in season the ESPN sync makes the moves),
+            so it costs one icon until clicked. */}
+        {moving === pick.event_id ? (
+          <select
+            className="move"
+            value={team.name}
+            disabled={busy}
+            autoFocus
+            ref={openPicker}
+            title="Move this pick to another team"
+            onBlur={() => setMoving(null)}
+            onKeyDown={(e) => { if (e.key === 'Escape') setMoving(null) }}
+            onChange={(e) => {
+              setMoving(null)
+              onEdit({ event_id: pick.event_id, team: e.target.value })
+            }}
+          >
+            {league.team_names.map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+        ) : (
+          <button
+            className="move-button"
+            disabled={busy}
+            title="Move this pick to another team"
+            onClick={() => setMoving(pick.event_id)}
+          >
+            ⇄
+          </button>
+        )}
         {/* The IR toggle, and the same `edit` again. Disabled when the IR slots are full
             rather than letting the backend refuse it: unlike a budget, "you have two IR
             slots and both are used" is a fact already on screen beside the button, so a
