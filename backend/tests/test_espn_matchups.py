@@ -237,6 +237,22 @@ def test_a_big_enough_lead_already_banked_wins_the_points(league):
     assert out["samples"][0]["a"]["totals"][RAW_STATS.index("pts")] == sampled + 5000
 
 
+def test_the_first_nights_finals_are_a_score_before_any_day_finishes(league):
+    # 2026-11-02, the first night of matchup 3: no day finished until 8 AM, so the score
+    # was hidden though 116 of the night's box scores were already counted.
+    board, state = league
+    a, _ = get_settings().team_names[:2]
+    live = _live(state, banked_pts=0, finished_days=0)
+    assert simulate_week_payload(board, state, live, runs=10)["matchups"][0]["so_far"] is None
+
+    line = [0] * len(RAW_STATS)
+    line[RAW_STATS.index("pts")] = 30
+    pid = state.team(a).purchases[0].person_id
+    tonight = replace(live, lines={a: ((live.days[0].isoformat(), pid, "X", tuple(line)),)})
+    won, lost, tied = simulate_week_payload(board, state, tonight, runs=10)["matchups"][0]["so_far"]
+    assert won >= 1 and won + lost + tied == len(get_settings().categories)
+
+
 # -- a trade landing mid-week ------------------------------------------------------------
 
 def _swap(state, live, effective: date):

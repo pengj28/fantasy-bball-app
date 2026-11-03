@@ -187,7 +187,7 @@ export default function Simulator({ version, me }) {
                 {' · '}
                 {matchup.finished_days > 0
                   ? `${matchup.finished_days} ${matchup.finished_days === 1 ? 'day' : 'days'} played — simulating from the real score`
-                  : 'nothing played yet'}
+                  : matchup.final_today > 0 ? 'first day in progress' : 'nothing played yet'}
                 {matchup.final_today > 0
                   && ` · ${matchup.final_today} ${matchup.final_today === 1 ? 'box score' : 'box scores'} from today’s finals counted`}
                 <span title="A game counts the moment it is final and in the NBA's logs (checked every 5 minutes while games are on). At 8 AM the day hands over to ESPN's own box scores.">
@@ -216,7 +216,9 @@ export default function Simulator({ version, me }) {
           </div>
         )}
         {slate && <Slate slate={slate} onPick={pick} me={me} />}
-        {matchup?.finished_days > 0 && sideA && sideB && (
+        {/* Shown once anything real is counted -- a finished day or one of today's
+            finals -- not only after a full day, or a matchup's first night has no score. */}
+        {(matchup?.finished_days > 0 || matchup?.final_today > 0) && sideA && sideB && (
           <SoFar a={sideA} b={sideB} categories={setup.categories} />
         )}
         {!setup.schedule_available && (
@@ -362,7 +364,8 @@ function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
   )
 }
 
-// The real score so far: each category from finished days alone, as ESPN has it.
+// The real score so far: each category from finished days, as ESPN has them, plus
+// today's games that are final and in the NBA's logs.
 function SoFar({ a, b, categories }) {
   const ta = a.actual.totals
   const tb = b.actual.totals
@@ -409,7 +412,7 @@ function Slate({ slate, onPick, me }) {
           <th className="num">tie</th>
           <th className="num">win</th>
           <th />
-          <th className="num" title="Category score from finished days">so far</th>
+          <th className="num" title="Category score from finished days and today's final games">so far</th>
           <th className="num" title="Games each side has left">games left</th>
         </tr>
       </thead>

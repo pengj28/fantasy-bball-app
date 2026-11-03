@@ -590,6 +590,10 @@ def simulate_week_payload(board, state: DraftState, live: LiveWeek, runs: int) -
     week = week_lineups(board, state, live.days, live, projection=projection)
     categories = _categories()
     rng = np.random.default_rng(secrets.randbits(32))
+    # Anything real counted yet: a finished day, or a final game on today's open one. Not
+    # `live.finished` alone, which kept the score hidden all through a matchup's first
+    # night, when tonight's finals are the whole score.
+    counted = bool(live.finished or live.played())
     rows = []
     for team_a, team_b in live.pairs:
         if team_a not in projection.teams or team_b not in projection.teams:
@@ -611,9 +615,10 @@ def simulate_week_payload(board, state: DraftState, live: LiveWeek, runs: int) -
             "tie": float((won_a == won_b).mean()),
             "b": float((won_a < won_b).mean()),
             "closed_form_a": closed_form(board, lineups, played, categories, base)["matchup"],
-            # Category score from finished days alone, e.g. 5-3-1, when any have finished.
+            # Category score from what is counted so far, e.g. 5-3-1: finished days plus
+            # today's finals. None before any game of the matchup is final.
             "so_far": ([int((so_far > 0).sum()), int((so_far < 0).sum()),
-                        int((so_far == 0).sum())] if live.finished else None),
+                        int((so_far == 0).sum())] if counted else None),
             "games_left": [int(played["a"].sum()), int(played["b"].sum())],
         })
     return {"period": live.number, "runs": runs, "margin": _margin(runs), "matchups": rows}

@@ -281,9 +281,10 @@ def week_waiver_payload(
         "locked": settings.draft_locked,
         "open_slots": season["open_slots"],
         "available": len(candidates),
-        # Category score from finished days alone, [won, lost, tied], once any have.
+        # Category score so far, [won, lost, tied]: finished days plus today's finals,
+        # once any game of the matchup is final.
         "so_far": ([int((so_far > 0).sum()), int((so_far < 0).sum()),
-                    int((so_far == 0).sum())] if live.finished else None),
+                    int((so_far == 0).sum())] if live.finished or live.played() else None),
         "base": {
             "win": float(scored["base_win"]),
             "categories": [float(p) for p in scored["base_categories"]],
