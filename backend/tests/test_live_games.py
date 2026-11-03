@@ -91,6 +91,36 @@ def test_a_final_game_counts_once_its_box_scores_are_in_the_logs(files):
     assert live.edge_day_lines(DURING) == {1: (4, 9, 0, 0, 0, 31, 0, 0, 0, 0, 0, 0)}
 
 
+def test_an_empty_scoreboard_never_wipes_the_games_already_known(files):
+    # 2026-11-02: one empty answer mid-evening replaced the 15 known games, and with no
+    # games left to tip the poll never looked again that night.
+    _write_logs([(1, DEN, GAME, DAY_INT, 31.0)])
+    scoreboard, _ = _board(status_final=2)
+    live.poll_games(DURING, scoreboard=scoreboard, fetch_logs=lambda: None)
+    live.poll_games(DURING, scoreboard=lambda day: [], fetch_logs=lambda: None)
+    assert {g["id"] for g in live.read_finals()["games"]} == {GAME, LIVE_GAME}
+
+    final, _ = _board()
+    assert live.poll_games(DURING, scoreboard=final, fetch_logs=lambda: None) == [GAME]
+
+
+def test_an_empty_scoreboard_is_asked_again_after_a_while(files):
+    _write_logs([(1, DEN, GAME, DAY_INT, 31.0)])
+    calls = []
+
+    def empty(day):
+        calls.append(day)
+        return []
+    live.poll_games(DURING, scoreboard=empty, fetch_logs=lambda: None)
+    live.poll_games(DURING.replace(minute=10), scoreboard=empty, fetch_logs=lambda: None)
+    assert len(calls) == 1                  # an off day is not asked every five minutes
+
+    # ...but it is not believed for the rest of the day either.
+    later = DURING + live.EMPTY_SCOREBOARD_RETRY
+    scoreboard, _ = _board()
+    assert live.poll_games(later, scoreboard=scoreboard, fetch_logs=lambda: None) == [GAME]
+
+
 def test_the_next_day_starts_a_fresh_record(files):
     _write_logs([(1, DEN, GAME, DAY_INT, 31.0)])
     scoreboard, _ = _board()

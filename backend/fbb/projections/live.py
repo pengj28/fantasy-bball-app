@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import replace
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Sequence
 
@@ -495,14 +495,25 @@ def fetch_scoreboard(day: date) -> list[dict]:
     ]
 
 
+#: How long an EMPTY scoreboard is believed before it is asked again. An empty answer is
+#: either a day with no games or a bad response, and the two look the same. Before this,
+#: one empty answer was final: it was written over the games already known, and with no
+#: games there is never a pending tip to trigger the next look, so the poll went quiet
+#: for the rest of the day. That happened on 2026-11-02 at 9:47 PM, amid a network
+#: blip, with 15 games on, and no final was logged until the 8 AM refresh. Half an hour
+#: bounds that loss; on a real off day it costs 0.2 s every 30 minutes.
+EMPTY_SCOREBOARD_RETRY = timedelta(minutes=30)
+
+
 def poll_games(now: datetime | None = None, *, scoreboard=None, fetch_logs=None) -> list[int]:
     """One look at the cutoff day's games. Returns the game ids newly logged as final.
 
     Cheap when nothing can have changed: no request at all once every game is logged, or
     before the next tip-off. Otherwise one scoreboard request, and a logs refetch only if
     a game has gone Final since the last look. A Final game whose box scores are not in
-    the logs yet stays unlogged and is retried next time. `scoreboard` and `fetch_logs`
-    stand in for the network in tests.
+    the logs yet stays unlogged and is retried next time. An empty scoreboard never
+    replaces games already known, and is asked again after `EMPTY_SCOREBOARD_RETRY`.
+    `scoreboard` and `fetch_logs` stand in for the network in tests.
     """
     from datetime import timezone
 
@@ -524,11 +535,19 @@ def poll_games(now: datetime | None = None, *, scoreboard=None, fetch_logs=None)
         return bool(tip) and datetime.fromisoformat(tip.replace("Z", "+00:00")) <= utc_now
 
     pending = [g for g in state["games"] if g["id"] not in logged]
-    if state["fetched"] and not any(started(g) for g in pending):
+    if state["fetched"] and state["games"] and not any(started(g) for g in pending):
+        return []
+    asked = state.get("asked")
+    if state["fetched"] and not state["games"] and asked and \
+            utc_now - datetime.fromisoformat(asked) < EMPTY_SCOREBOARD_RETRY:
         return []
 
-    state["games"] = scoreboard(edge)
+    games = scoreboard(edge)
+    # The day's games do not disappear: an empty answer after a full one is a bad one.
+    if games or not state["games"]:
+        state["games"] = games
     state["fetched"] = True
+    state["asked"] = utc_now.isoformat(timespec="seconds")
     final = {g["id"] for g in state["games"] if g["status"] == 3} - logged
     newly: list[int] = []
     if final:
