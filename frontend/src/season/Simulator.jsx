@@ -425,7 +425,7 @@ function Slate({ slate, onPick, me }) {
               <td className="name">{a} <span className="dim">vs</span> {b}</td>
               <td className="num heat" style={{ background: heat(m.a + m.tie / 2) }}>{pct(m.a, 0)}</td>
               <td className="num dim">{pct(m.tie, 0)}</td>
-              <td className="num">{pct(m.b, 0)}</td>
+              <td className="num heat" style={{ background: heat(m.b + m.tie / 2) }}>{pct(m.b, 0)}</td>
               <td />
               <td className="num dim">{m.so_far ? `${m.so_far[0]}–${m.so_far[1]}${m.so_far[2] ? `–${m.so_far[2]}` : ''}` : '—'}</td>
               <td className="num dim">{m.games_left[0]}–{m.games_left[1]}</td>
@@ -504,7 +504,7 @@ function Results({ result, stale, teams, days, setupDays }) {
               <td className="num">{fmtCat(c, c.mean_b)}</td>
               <td className="num heat" style={{ background: heat(c.a + c.tie / 2) }}>{pct(c.a, 1)}</td>
               <td className="num dim">{pct(c.tie, 1)}</td>
-              <td className="num">{pct(c.b, 1)}</td>
+              <td className="num heat" style={{ background: heat(c.b + c.tie / 2) }}>{pct(c.b, 1)}</td>
               <td className="num dim">{pct(c.closed_form_a, 1)}</td>
             </tr>
           ))}
