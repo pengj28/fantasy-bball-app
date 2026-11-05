@@ -218,3 +218,20 @@ def test_a_synthetic_id_rookie_finds_his_games_by_name():
     aligned = live.align_ids(rows, [rookie, veteran])
     assert aligned.person_id.tolist() == [rookie.person_id, veteran.person_id]
     assert live.apply_live([rookie, veteran], rows)[0].live_games == 1
+
+
+def test_the_refresh_wait_ends_on_waking_not_five_minutes_later():
+    from backend.fbb.api import live_projections
+
+    now = [0.0]
+    naps = []
+
+    def sleep(seconds):
+        naps.append(seconds)
+        now[0] += seconds
+        if len(naps) == 2:
+            now[0] += 3600          # the lid closes mid-wait for an hour
+
+    live_projections._wait(live_projections.CHECK_SECONDS, clock=lambda: now[0], sleep=sleep)
+    # Two steps and the wake: the wall clock says the wait is long over, so it ends there.
+    assert naps == [live_projections.STEP_SECONDS] * 2

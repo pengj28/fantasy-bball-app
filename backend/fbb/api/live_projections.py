@@ -40,6 +40,18 @@ from ..projections import live
 #: has gone Final. It bounds how long after the final buzzer a game takes to count.
 CHECK_SECONDS = 300
 
+#: After a FAILED look, the next one comes this soon instead. The usual failure is the
+#: Mac waking from sleep with the network not back yet (2026-11-02: a DNS failure;
+#: 2026-11-05: a read timeout, with four finals waiting), and the network is back within
+#: a minute, not five.
+RETRY_SECONDS = 60
+
+#: The wait is slept in steps this long, measured against the wall clock. On macOS a
+#: relative sleep does not count the time the machine spends asleep, so one long sleep
+#: interrupted by a closed lid resumes its remainder after waking. Stepping means the
+#: first look after a wake comes within a step of it.
+STEP_SECONDS = 15
+
 _status: dict = {"last_check": None, "last_fetch": None, "error": None}
 _lock = threading.Lock()
 _started = False
@@ -60,7 +72,14 @@ def start() -> None:
 def _run() -> None:
     while True:
         refresh_now()
-        time.sleep(CHECK_SECONDS)
+        _wait(RETRY_SECONDS if _status["error"] else CHECK_SECONDS)
+
+
+def _wait(seconds: float, *, clock=time.time, sleep=time.sleep) -> None:
+    """Until `seconds` of WALL-clock time have passed (see `STEP_SECONDS`)."""
+    end = clock() + seconds
+    while (left := end - clock()) > 0:
+        sleep(min(STEP_SECONDS, left))
 
 
 def refresh_now() -> bool:
