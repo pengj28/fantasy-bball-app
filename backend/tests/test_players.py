@@ -51,31 +51,24 @@ def test_nothing_played_is_empty():
     assert actual_lines(None) == {}
 
 
-def test_actual_value_uses_the_board_formula_with_games_missed_as_availability():
-    # Two players with identical nights on one team that has played four games: one
-    # played all four, the other two. Plus a spread of others, so the categories vary.
+def test_actual_value_is_per_game_and_ignores_games_played():
+    # Two players with identical nights: one played four games, the other two. Plus a
+    # spread of others, so the categories vary.
     good = _line(fgm=9, fga=17, ftm=5, fta=6, fg3m=3, pts=26, reb=8, ast=6, stl=1.5,
                  blk=1, tov=2, pf=2)
     players = [make_player(person_id=pid) for pid in range(1, 13)]
-    games, ids, teams = [], [], []
-    for g in range(4):
-        games.append((1, good, 34.0)); ids.append(g); teams.append(10)
-    for g in range(2):
-        games.append((2, good, 34.0)); ids.append(g); teams.append(10)
+    games = [(1, good, 34.0)] * 4 + [(2, good, 34.0)] * 2
     for pid in range(3, 13):
-        for g in range(4):
-            line = _line(fgm=2 + pid % 5, fga=6 + pid % 7, ftm=pid % 4, fta=1 + pid % 4,
-                         fg3m=pid % 3, pts=6 + pid, reb=2 + pid % 6, ast=1 + pid % 5,
-                         stl=0.5, blk=pid % 3 * 0.5, tov=1 + pid % 3, pf=2)
-            games.append((pid, line, 25.0)); ids.append(100 * pid + g); teams.append(pid)
-    rows = _rows(games, game_ids=ids, teams=teams)
-    values = actual_values(rows, players, actual_lines(rows, players))
+        line = _line(fgm=2 + pid % 5, fga=6 + pid % 7, ftm=pid % 4, fta=1 + pid % 4,
+                     fg3m=pid % 3, pts=6 + pid, reb=2 + pid % 6, ast=1 + pid % 5,
+                     stl=0.5, blk=pid % 3 * 0.5, tov=1 + pid % 3, pf=2)
+        games += [(pid, line, 25.0)] * 4
+    values = actual_values(players, actual_lines(_rows(games), players))
 
     assert sorted(rank for rank, _ in values.values()) == list(range(1, 13))
-    # Same nights, half the games: valued lower, as a projection missing half the season is.
-    assert values[1][1] > values[2][1]
-    assert values[1][0] < values[2][0]
+    assert values[1][1] == pytest.approx(values[2][1])
+    assert values[1][0] <= 2 and values[2][0] <= 2
 
 
 def test_no_games_no_values():
-    assert actual_values(None, [make_player(person_id=1)], {}) == {}
+    assert actual_values([make_player(person_id=1)], {}) == {}

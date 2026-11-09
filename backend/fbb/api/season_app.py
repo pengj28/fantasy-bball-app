@@ -261,7 +261,7 @@ def read_players() -> dict:
         board = static_board()
         rows = live.load_rows()
         actual = actual_lines(rows, board.pool.players)
-        for pid, (rank, value) in actual_values(rows, board.pool.players, actual).items():
+        for pid, (rank, value) in actual_values(board.pool.players, actual).items():
             actual[pid].update(rank=rank, value=value)
         return players_payload(
             board, static_board(live=False), draft().state(),

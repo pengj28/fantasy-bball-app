@@ -21,9 +21,9 @@ import { ACTUAL, PROJECTION, compareTones, lineFor } from './compare'
 // TWO VIEWS, a dropdown in the filter bar. PROJECTION is the live blend above, the line
 // every other tab runs on. ACTUAL is what each player has really averaged this season,
 // raw, no prior (backend `actual_lines`): a hot fortnight as it happened rather than
-// shrunk toward his preseason line. It has its OWN value and rank, from the same G-score
-// formula as the projection with the real season in place of the projected one
-// (backend `actual_values`; games missed so far count as the availability), and is
+// shrunk toward his preseason line. It has its OWN value and rank, PER GAME: the board's
+// G-score of his real averages with games played left out (backend `actual_values`), so
+// it is pure production -- ten games or two, the same nights are the same value. It is
 // ordered by that rank. It drops the two columns that only describe the projection
 // (projected GP and the week's rank move), and every tooltip -- rank and value included
 // -- gives the projection's number beside it. A player who has not played reads "—" and
@@ -233,7 +233,7 @@ export default function PlayerStats({
                 ))}
                 <SortHeader sortKey="value" label="Value"
                   title={actual
-                    ? `The same value formula on the actual ${season} season: aggregate G-score x games played so far`
+                    ? `Per-game value of the actual ${season} averages: the board's aggregate G-score, games played left out`
                     : "The model's value: aggregate G-score x availability"} />
               </tr>
             </thead>
@@ -261,11 +261,10 @@ export default function PlayerStats({
       <footer className="caveat">
         {actual ? (
           <><strong>Actual {season} stats.</strong> What each player has averaged in this
-          season's finished games, with no projection blended in, ranked by the same value
-          formula as the projection: G-scores of these real averages, with the share of his
-          team's games he has missed counted the way the projection counts missed games.
-          Percentages are season totals, made over attempted. Hover any number for the
-          projection's.</>
+          season's finished games, with no projection blended in, ranked per game: the
+          board's G-score of these real averages, with games played left out, so a small
+          sample counts at face value (read it against G). Percentages are season totals,
+          made over attempted. Hover any number for the projection's.</>
         ) : (
           <><strong>Live projections.</strong> Each line is the saved preseason projection
           updated with every game played so far, weighted by how much a few games actually
