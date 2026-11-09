@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 import { matches } from '../shared/fold'
 import { InjuryTag } from '../shared/injuries'
-import { compareTones } from './compare'
+import { ACTUAL, PROJECTION, compareTones, lineFor } from './compare'
 
 // The Player Stats tab: every projected player's per-game line as the model sees it NOW.
 //
@@ -17,6 +17,14 @@ import { compareTones } from './compare'
 // the live board rebuilt from only the games before then -- so it shows who is moving
 // now rather than the whole season's drift. Its tooltip also gives the preseason rank,
 // and every stat cell's tooltip gives its preseason number.
+//
+// TWO VIEWS, a dropdown in the filter bar. PROJECTION is the live blend above, the line
+// every other tab runs on. ACTUAL is what each player has really averaged this season,
+// raw, no prior (backend `actual_lines`): a hot fortnight as it happened rather than
+// shrunk toward his preseason line. Actual drops the columns that only mean something
+// for the model (projected GP, the week's rank move, value), keeps the model's rank as
+// the default order so the list does not reshuffle under you, and each stat's tooltip
+// gives the projection beside it. A player who has not played reads "—" and sorts last.
 //
 // COMPARE. Tick players (the checkbox, or anywhere on the row) and they stack in a panel
 // above the list with the same columns, so each stat reads straight down across them.
@@ -44,6 +52,7 @@ export default function PlayerStats({
   const [positions, setPositions] = useState([])
   const [ownership, setOwnership] = useState('all')
   const [sort, setSort] = useState(null)
+  const [view, setView] = useState(PROJECTION)
 
   useEffect(() => {
     let live = true
@@ -65,23 +74,30 @@ export default function PlayerStats({
       return true
     })
     if (!sort) return filtered
-    const key = sortValue(sort.key)
-    return [...filtered].sort((a, b) => sort.direction * (key(a) - key(b)))
-  }, [data, query, positions, ownership, team, sort])
+    const key = sortValue(sort.key, view)
+    return [...filtered].sort((a, b) => {
+      const [x, y] = [key(a), key(b)]
+      // Nobody's number beats a missing one, whichever way the column is sorted.
+      if (x == null || y == null) return (x == null) - (y == null)
+      return sort.direction * (x - y)
+    })
+  }, [data, query, positions, ownership, team, sort, view])
 
   const picked = useMemo(
     () => (data ? data.rows.filter((row) => compare.includes(row.person_id)) : []),
     [data, compare],
   )
   const tones = useMemo(
-    () => (data ? compareTones(picked, data.categories) : {}),
-    [data, picked],
+    () => (data ? compareTones(picked, data.categories, view) : {}),
+    [data, picked, view],
   )
 
   if (error) return <div className="tab-body"><div className="error">{error}</div></div>
   if (!data) return <div className="tab-body dim">Loading player stats…</div>
 
   const categories = data.categories
+  const actual = view === ACTUAL
+  const season = data.season ?? 'this season'
 
   // First click sorts best first: high for most stats, low for turnovers and rank.
   function toggleSort(key, ascendingFirst = false) {
@@ -163,11 +179,22 @@ export default function PlayerStats({
               </option>
             ))}
           </select>
+          <span className="filter-gap" />
+          <select
+            className={`chip team-chip ${actual ? 'on' : ''}`}
+            value={view}
+            onChange={(e) => setView(e.target.value)}
+            title="Projection: the preseason line with this season's games blended in, as every other tab uses it. Actual: what players have really averaged so far."
+          >
+            <option value={PROJECTION}>Stats: projection</option>
+            <option value={ACTUAL}>Stats: actual {season}</option>
+          </select>
           <span className="count">{shown.length} of {data.rows.length} players · per game</span>
         </div>
         {picked.length > 0 && (
           <ComparePanel
             rows={picked}
+            view={view}
             categories={categories}
             tones={tones}
             onRemove={togglePick}
@@ -181,14 +208,15 @@ export default function PlayerStats({
                 <th className="pick-col" title="Tick players to compare them side by side" />
                 <SortHeader sortKey="rank" label="#" ascendingFirst
                   title="Rank by the model's value" />
-                <SortHeader sortKey="move" label="±"
-                  title={`Rank change in the last week, since the morning of ${data.week_ago ?? 'a week ago'}`} />
+                {!actual && <SortHeader sortKey="move" label="±"
+                  title={`Rank change in the last week, since the morning of ${data.week_ago ?? 'a week ago'}`} />}
                 <th>Player</th>
                 <th>NBA</th>
                 <th>Owner</th>
-                <SortHeader sortKey="gp" label="GP" title="Projected games, full season" />
+                {!actual && <SortHeader sortKey="gp" label="GP" title="Projected games, full season" />}
                 <SortHeader sortKey="live_games" label="G"
-                  title="Games played this season, already folded into the line" />
+                  title={actual ? `Games played in ${season}`
+                    : 'Games played this season, already folded into the line'} />
                 <SortHeader sortKey="mpg" label="MPG" />
                 {categories.map((c) => (
                   <SortHeader
@@ -198,8 +226,8 @@ export default function PlayerStats({
                     ascendingFirst={c.lower_is_better}
                   />
                 ))}
-                <SortHeader sortKey="value" label="Value"
-                  title="The model's value: aggregate G-score x availability" />
+                {!actual && <SortHeader sortKey="value" label="Value"
+                  title="The model's value: aggregate G-score x availability" />}
               </tr>
             </thead>
             <tbody>
@@ -215,7 +243,7 @@ export default function PlayerStats({
                       {/* The row's click does the toggling; the box only shows it. */}
                       <input type="checkbox" checked={on} readOnly tabIndex={-1} />
                     </td>
-                    <RowCells row={row} categories={categories} />
+                    <RowCells row={row} view={view} categories={categories} />
                   </tr>
                 )
               })}
@@ -224,10 +252,16 @@ export default function PlayerStats({
         </div>
       </section>
       <footer className="caveat">
-        <strong>Live projections.</strong> Each line is the saved preseason projection updated
-        with every game played so far, weighted by how much a few games actually say (a hot
-        week moves a player less than his raw average). Hover a number for its preseason
-        value. Percentages show attempts per game in the tooltip.
+        {actual ? (
+          <><strong>Actual {season} stats.</strong> What each player has averaged in this
+          season's finished games, with no projection blended in. Percentages are season
+          totals, made over attempted. Hover a number for the projection beside it.</>
+        ) : (
+          <><strong>Live projections.</strong> Each line is the saved preseason projection
+          updated with every game played so far, weighted by how much a few games actually
+          say (a hot week moves a player less than his raw average). Hover a number for its
+          preseason value. Percentages show attempts per game in the tooltip.</>
+        )}
       </footer>
     </div>
   )
@@ -235,13 +269,17 @@ export default function PlayerStats({
 
 // Everything from rank to value, shared by the list and the compare panel so the two can
 // never disagree on a column. `tone(key)` is the compare panel's best/worst class.
-function RowCells({ row, categories, tone = () => '' }) {
+function RowCells({ row, view, categories, tone = () => '' }) {
+  const actual = view === ACTUAL
+  const line = lineFor(row, view)
   return (
     <>
       <td className={`num dim ${tone('rank')}`}>{row.rank}</td>
-      <td className={`num ${moveTone(row)}`} title={moveTitle(row)}>
-        {moveLabel(row)}
-      </td>
+      {!actual && (
+        <td className={`num ${moveTone(row)}`} title={moveTitle(row)}>
+          {moveLabel(row)}
+        </td>
+      )}
       <td className="name">
         {row.name}
         <InjuryTag pid={row.person_id} />
@@ -253,23 +291,29 @@ function RowCells({ row, categories, tone = () => '' }) {
       <td className={row.owner ? '' : 'dim'}>
         {row.owner ?? 'FA'}{row.ir ? <span className="mini">IR</span> : null}
       </td>
-      <td className={`num ${tone('gp')}`}>{row.gp}</td>
-      <td className="num dim">{row.live_games || ''}</td>
-      <td className={`num ${tone('mpg')}`} title={was(row, 'mpg', row.preseason?.mpg, 1)}>
-        {row.mpg.toFixed(1)}
+      {!actual && <td className={`num ${tone('gp')}`}>{row.gp}</td>}
+      <td className={`num ${actual ? '' : 'dim'}`}>{line?.games || (actual ? '—' : '')}</td>
+      <td
+        className={`num ${tone('mpg')}`}
+        title={actual ? `Projection ${row.mpg.toFixed(1)}` : was(row, 'mpg', row.preseason?.mpg, 1)}
+      >
+        {line ? line.mpg.toFixed(1) : '—'}
       </td>
       {categories.map((c) => (
-        <StatCell key={c.key} row={row} category={c} tone={tone(`stat:${c.key}`)} />
+        <StatCell key={c.key} row={row} view={view} category={c} tone={tone(`stat:${c.key}`)} />
       ))}
-      <td className={`num ${tone('value')}`} title={was(row, 'value', row.preseason?.value, 2)}>
-        {row.value.toFixed(2)}
-      </td>
+      {!actual && (
+        <td className={`num ${tone('value')}`} title={was(row, 'value', row.preseason?.value, 2)}>
+          {row.value.toFixed(2)}
+        </td>
+      )}
     </>
   )
 }
 
-function ComparePanel({ rows, categories, tones, onRemove, onClear }) {
+function ComparePanel({ rows, view, categories, tones, onRemove, onClear }) {
   const comparing = rows.length > 1
+  const actual = view === ACTUAL
   return (
     <div className="compare">
       <div className="compare-head">
@@ -286,15 +330,15 @@ function ComparePanel({ rows, categories, tones, onRemove, onClear }) {
           <tr>
             <th className="pick-col" />
             <th className="num">#</th>
-            <th className="num">±</th>
+            {!actual && <th className="num">±</th>}
             <th>Player</th>
             <th>NBA</th>
             <th>Owner</th>
-            <th className="num">GP</th>
+            {!actual && <th className="num">GP</th>}
             <th className="num">G</th>
             <th className="num">MPG</th>
             {categories.map((c) => <th key={c.key} className="num statcol">{c.label}</th>)}
-            <th className="num">Value</th>
+            {!actual && <th className="num">Value</th>}
             {comparing && (
               <th className="num" title="Categories this player is best in among those compared, ties included">
                 Leads
@@ -312,7 +356,7 @@ function ComparePanel({ rows, categories, tones, onRemove, onClear }) {
                   <button className="link" title="Remove from the comparison"
                     onClick={() => onRemove(row.person_id)}>×</button>
                 </td>
-                <RowCells row={row} categories={categories} tone={tone} />
+                <RowCells row={row} view={view} categories={categories} tone={tone} />
                 {comparing && <td className="num">{leads}/{categories.length}</td>}
               </tr>
             )
@@ -323,35 +367,48 @@ function ComparePanel({ rows, categories, tones, onRemove, onClear }) {
   )
 }
 
-function StatCell({ row, category, tone = '' }) {
-  const value = row.stats[category.key]
-  const before = row.preseason?.stats?.[category.key]
+// One stat. Its tooltip gives the line it is read against: the preseason projection in
+// the Projection view, the projection itself in the Actual view.
+function StatCell({ row, view, category, tone = '' }) {
+  const actual = view === ACTUAL
+  const line = lineFor(row, view)
+  if (!line) return <td className="num statcol dim">—</td>
+  const value = line.stats[category.key]
+  const [label, against] = actual
+    ? ['Projection', lineFor(row, PROJECTION)]
+    : ['Preseason', row.preseason]
+  const before = against?.stats?.[category.key]
   if (category.kind === 'percentage') {
-    const [made, tried, triedBefore] = category.key === 'fg_pct'
-      ? [row.fgm, row.fga, row.preseason?.fga]
-      : [row.ftm, row.fta, row.preseason?.fta]
+    const fg = category.key === 'fg_pct'
+    const [made, tried] = fg ? [line.fgm, line.fga] : [line.ftm, line.fta]
+    const triedBefore = fg ? against?.fga : against?.fta
     const lines = [`${made.toFixed(1)} / ${tried.toFixed(1)} per game`]
-    if (before != null) {
-      lines.push(`Preseason ${(before * 100).toFixed(1)}% on ${triedBefore.toFixed(1)} attempts`)
+    if (before != null && triedBefore != null) {
+      lines.push(`${label} ${(before * 100).toFixed(1)}% on ${triedBefore.toFixed(1)} attempts`)
     }
     return (
       <td className={`num statcol ${tone}`} title={lines.join('\n')}>
-        {(value * 100).toFixed(1)}
+        {value == null ? '—' : (value * 100).toFixed(1)}
       </td>
     )
   }
   return (
-    <td className={`num statcol ${tone}`} title={before == null ? '' : `Preseason ${before.toFixed(1)}`}>
+    <td className={`num statcol ${tone}`} title={before == null ? '' : `${label} ${before.toFixed(1)}`}>
       {value.toFixed(1)}
     </td>
   )
 }
 
-function sortValue(key) {
+// What a sort key reads in `view`. Null for a number the view does not have (a player who
+// has not played, in Actual), which the sort puts last.
+function sortValue(key, view) {
+  const line = (row) => lineFor(row, view)
   if (key.startsWith('stat:')) {
     const stat = key.slice(5)
-    return (row) => row.stats[stat]
+    return (row) => line(row)?.stats[stat] ?? null
   }
+  if (key === 'mpg') return (row) => line(row)?.mpg ?? null
+  if (key === 'live_games') return (row) => line(row)?.games ?? null
   if (key === 'move') return (row) => weekMove(row) ?? 0
   return (row) => row[key]
 }

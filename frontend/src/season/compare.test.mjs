@@ -2,7 +2,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { compareTones } from './compare.js'
+import { ACTUAL, PROJECTION, compareTones, lineFor } from './compare.js'
 
 const CATEGORIES = [
   { key: 'pts', kind: 'counting', lower_is_better: false },
@@ -38,4 +38,26 @@ test('a tie as shown is a tie, and a column everyone shares has no marks', () =>
   assert.equal(tones['stat:pts'], undefined)        // both read 12.3
   assert.equal(tones['stat:tov'], undefined)
   assert.equal(tones['stat:fg_pct'], undefined)     // both read 45.6
+})
+
+test('the actual view compares real lines, skips players with none, and leaves the model columns alone', () => {
+  const played = (person_id, pts, tov, fg_pct) => ({
+    ...row(person_id, { rank: person_id, pts: 0, tov: 0, fg_pct: 0 }),
+    actual: { games: 5, mpg: 30, fgm: 5, fga: 10, ftm: 2, fta: 2, stats: { pts, tov, fg_pct } },
+  })
+  const tones = compareTones([
+    played(1, 30, 3, 0.5),
+    played(2, 20, 1, null),                      // no shots taken: no percentage
+    { ...row(3, { rank: 3, pts: 25, tov: 2, fg_pct: 0.5 }), actual: null },  // not played
+  ], CATEGORIES, ACTUAL)
+  assert.deepEqual(tones['stat:pts'], { 1: 'best', 2: 'worst', 3: '' })
+  assert.deepEqual(tones['stat:tov'], { 1: 'worst', 2: 'best', 3: '' })
+  assert.equal(tones['stat:fg_pct'], undefined)    // only one player has a number
+  assert.equal(tones.rank, undefined)
+})
+
+test('the projection line is the row itself', () => {
+  const r = row(1, { rank: 1, pts: 20, tov: 2, fg_pct: 0.5 })
+  assert.equal(lineFor(r, PROJECTION).stats, r.stats)
+  assert.equal(lineFor(r, ACTUAL), null)
 })

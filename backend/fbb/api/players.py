@@ -15,6 +15,9 @@ rather than by one stat. Each row also carries:
     a week before any game was played it is simply the preseason board.
   * its PRESEASON rank and line, from the board over the projections as saved, which the
     cell tooltips compare against.
+  * its ACTUAL line (`actual_lines`): what he has really averaged in this season's
+    finished games, with no prior at all. The tab's "Actual" view. The projection shrinks
+    a hot two weeks toward the preseason line; this is the two weeks as they happened.
 
 Who owns each player comes from the league log, so a pickup or a synced ESPN move shows
 here on the next fetch.
@@ -22,15 +25,23 @@ here on the next fetch.
 from __future__ import annotations
 
 from datetime import date
+from typing import Mapping, Sequence
+
+import numpy as np
 
 from ..league.state import DraftState
 from ..pricing.board import StaticBoard
-from ..settings import CATEGORY_LABELS, NEGATED_CATEGORIES, PERCENTAGE_CATEGORIES, get_settings
+from ..projections.schema import PlayerProjection
+from ..settings import (
+    CATEGORY_LABELS, COUNTING_CATEGORIES, NEGATED_CATEGORIES, PERCENTAGE_CATEGORIES,
+    get_settings,
+)
 
 
 def players_payload(
     board: StaticBoard, preseason: StaticBoard, state: DraftState,
     last_week: StaticBoard | None = None, *, week_ago: date | None = None,
+    actual: Mapping[int, dict] | None = None, season: str | None = None,
 ) -> dict:
     """Rows best first, the league's categories to render, the preseason baseline, and
     each player's rank on `last_week`'s board (as of the morning of `week_ago`)."""
@@ -38,6 +49,7 @@ def players_payload(
     week_rank = ({row["person_id"]: row["rank"] for row in last_week.rows()}
                  if last_week is not None else {})
     settings = get_settings()
+    actual = actual or {}
     rows = []
     for row in board.rows():
         owner = state.owners.get(row["person_id"])
@@ -57,6 +69,7 @@ def players_payload(
             "owner": owner.team if owner else None,
             "ir": bool(owner and owner.ir),
             "last_week_rank": week_rank.get(row["person_id"]),
+            "actual": actual.get(row["person_id"]),
             "preseason": None if then is None else {
                 "rank": then["rank"], "mpg": then["mpg"], "value": then["baseline_value"],
                 "fga": then["fga"], "fta": then["fta"], "stats": then["stats"],
@@ -66,6 +79,7 @@ def players_payload(
         "rows": rows,
         "my_team": settings.my_team,
         "week_ago": week_ago.isoformat() if week_ago else None,
+        "season": season,
         "categories": [
             {
                 "key": c,
@@ -76,3 +90,46 @@ def players_payload(
             for c in settings.categories
         ],
     }
+
+
+def actual_lines(rows, players: Sequence[PlayerProjection] = ()) -> dict[int, dict]:
+    """person_id -> his real per-game line from `rows` (the season's FINISHED games,
+    `live.load_rows`): games, MPG, makes and attempts, and every category.
+
+    No prior and no shrinkage -- the raw average. Percentages are season totals, made over
+    attempted, not an average of nightly percentages, which would let a 1-for-1 night
+    count as much as a 10-for-20 one; with no attempts at all the percentage is None, not
+    0. Passing the pool's `players` moves a synthetic-id rookie's games onto his id
+    (`live.align_ids`). Empty before any game has been played.
+    """
+    from ..model.variance import RAW_STATS
+    from ..projections import live
+
+    rows = live.align_ids(rows, players)
+    if rows is None or not len(rows.person_id):
+        return {}
+    col = {stat: i for i, stat in enumerate(RAW_STATS)}
+    # One pass for every player: `inverse` maps each game row to its player's slot.
+    ids, inverse = np.unique(rows.person_id, return_inverse=True)
+    games = np.bincount(inverse)
+    totals = np.zeros((len(ids), len(RAW_STATS)))
+    np.add.at(totals, inverse, rows.stats)
+    minutes = np.bincount(inverse, weights=rows.minutes)
+
+    out = {}
+    for k, pid in enumerate(ids.tolist()):
+        n, t = int(games[k]), totals[k]
+        fgm, fga, ftm, fta = (float(t[col[s]]) for s in ("fgm", "fga", "ftm", "fta"))
+        per_game = {c: float(t[col[c]]) / n for c in COUNTING_CATEGORIES if c in col}
+        per_game["fgmi"] = (fga - fgm) / n
+        out[pid] = {
+            "games": n,
+            "mpg": float(minutes[k]) / n,
+            "fgm": fgm / n, "fga": fga / n, "ftm": ftm / n, "fta": fta / n,
+            "stats": {
+                "fg_pct": fgm / fga if fga else None,
+                "ft_pct": ftm / fta if fta else None,
+                **per_game,
+            },
+        }
+    return out
