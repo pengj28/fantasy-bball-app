@@ -53,7 +53,17 @@ test('the actual view compares real lines, skips players with none, and leaves t
   assert.deepEqual(tones['stat:pts'], { 1: 'best', 2: 'worst', 3: '' })
   assert.deepEqual(tones['stat:tov'], { 1: 'worst', 2: 'best', 3: '' })
   assert.equal(tones['stat:fg_pct'], undefined)    // only one player has a number
-  assert.equal(tones.rank, undefined)
+  assert.equal(tones.gp, undefined)                // projected games: not in this view
+})
+
+test("the actual view marks the actual season's own rank and value", () => {
+  const withActual = (person_id, rank, value) => ({
+    ...row(person_id, { rank: 100 + person_id, pts: 0, tov: 0, fg_pct: 0, value: 9 }),
+    actual: { rank, value, games: 5, mpg: 30, stats: { pts: 10, tov: 1, fg_pct: 0.5 } },
+  })
+  const tones = compareTones([withActual(1, 40, 0.5), withActual(2, 3, 4.2)], CATEGORIES, ACTUAL)
+  assert.deepEqual(tones.rank, { 1: 'worst', 2: 'best' })
+  assert.deepEqual(tones.value, { 1: 'worst', 2: 'best' })
 })
 
 test('the projection line is the row itself', () => {

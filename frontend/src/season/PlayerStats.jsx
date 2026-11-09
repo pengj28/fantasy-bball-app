@@ -21,10 +21,13 @@ import { ACTUAL, PROJECTION, compareTones, lineFor } from './compare'
 // TWO VIEWS, a dropdown in the filter bar. PROJECTION is the live blend above, the line
 // every other tab runs on. ACTUAL is what each player has really averaged this season,
 // raw, no prior (backend `actual_lines`): a hot fortnight as it happened rather than
-// shrunk toward his preseason line. Actual drops the columns that only mean something
-// for the model (projected GP, the week's rank move, value), keeps the model's rank as
-// the default order so the list does not reshuffle under you, and each stat's tooltip
-// gives the projection beside it. A player who has not played reads "—" and sorts last.
+// shrunk toward his preseason line. It has its OWN value and rank, from the same G-score
+// formula as the projection with the real season in place of the projected one
+// (backend `actual_values`; games missed so far count as the availability), and is
+// ordered by that rank. It drops the two columns that only describe the projection
+// (projected GP and the week's rank move), and every tooltip -- rank and value included
+// -- gives the projection's number beside it. A player who has not played reads "—" and
+// sorts last.
 //
 // COMPARE. Tick players (the checkbox, or anywhere on the row) and they stack in a panel
 // above the list with the same columns, so each stat reads straight down across them.
@@ -73,13 +76,15 @@ export default function PlayerStats({
       if (team && row.owner !== team) return false
       return true
     })
-    if (!sort) return filtered
-    const key = sortValue(sort.key, view)
+    // The Actual view's own order is its own rank; the projection's is the rows' order.
+    const order = sort ?? (view === ACTUAL ? { key: 'rank', direction: 1 } : null)
+    if (!order) return filtered
+    const key = sortValue(order.key, view)
     return [...filtered].sort((a, b) => {
       const [x, y] = [key(a), key(b)]
       // Nobody's number beats a missing one, whichever way the column is sorted.
       if (x == null || y == null) return (x == null) - (y == null)
-      return sort.direction * (x - y)
+      return order.direction * (x - y)
     })
   }, [data, query, positions, ownership, team, sort, view])
 
@@ -207,7 +212,7 @@ export default function PlayerStats({
               <tr>
                 <th className="pick-col" title="Tick players to compare them side by side" />
                 <SortHeader sortKey="rank" label="#" ascendingFirst
-                  title="Rank by the model's value" />
+                  title={actual ? `Rank by actual ${season} value` : "Rank by the model's value"} />
                 {!actual && <SortHeader sortKey="move" label="±"
                   title={`Rank change in the last week, since the morning of ${data.week_ago ?? 'a week ago'}`} />}
                 <th>Player</th>
@@ -226,8 +231,10 @@ export default function PlayerStats({
                     ascendingFirst={c.lower_is_better}
                   />
                 ))}
-                {!actual && <SortHeader sortKey="value" label="Value"
-                  title="The model's value: aggregate G-score x availability" />}
+                <SortHeader sortKey="value" label="Value"
+                  title={actual
+                    ? `The same value formula on the actual ${season} season: aggregate G-score x games played so far`
+                    : "The model's value: aggregate G-score x availability"} />
               </tr>
             </thead>
             <tbody>
@@ -254,8 +261,11 @@ export default function PlayerStats({
       <footer className="caveat">
         {actual ? (
           <><strong>Actual {season} stats.</strong> What each player has averaged in this
-          season's finished games, with no projection blended in. Percentages are season
-          totals, made over attempted. Hover a number for the projection beside it.</>
+          season's finished games, with no projection blended in, ranked by the same value
+          formula as the projection: G-scores of these real averages, with the share of his
+          team's games he has missed counted the way the projection counts missed games.
+          Percentages are season totals, made over attempted. Hover any number for the
+          projection's.</>
         ) : (
           <><strong>Live projections.</strong> Each line is the saved preseason projection
           updated with every game played so far, weighted by how much a few games actually
@@ -274,7 +284,9 @@ function RowCells({ row, view, categories, tone = () => '' }) {
   const line = lineFor(row, view)
   return (
     <>
-      <td className={`num dim ${tone('rank')}`}>{row.rank}</td>
+      <td className={`num dim ${tone('rank')}`} title={actual ? `Projection #${row.rank}` : undefined}>
+        {line?.rank ?? '—'}
+      </td>
       {!actual && (
         <td className={`num ${moveTone(row)}`} title={moveTitle(row)}>
           {moveLabel(row)}
@@ -302,11 +314,12 @@ function RowCells({ row, view, categories, tone = () => '' }) {
       {categories.map((c) => (
         <StatCell key={c.key} row={row} view={view} category={c} tone={tone(`stat:${c.key}`)} />
       ))}
-      {!actual && (
-        <td className={`num ${tone('value')}`} title={was(row, 'value', row.preseason?.value, 2)}>
-          {row.value.toFixed(2)}
-        </td>
-      )}
+      <td
+        className={`num ${tone('value')}`}
+        title={actual ? `Projection ${row.value.toFixed(2)}` : was(row, 'value', row.preseason?.value, 2)}
+      >
+        {line ? line.value?.toFixed(2) ?? '—' : '—'}
+      </td>
     </>
   )
 }
@@ -338,7 +351,7 @@ function ComparePanel({ rows, view, categories, tones, onRemove, onClear }) {
             <th className="num">G</th>
             <th className="num">MPG</th>
             {categories.map((c) => <th key={c.key} className="num statcol">{c.label}</th>)}
-            {!actual && <th className="num">Value</th>}
+            <th className="num">Value</th>
             {comparing && (
               <th className="num" title="Categories this player is best in among those compared, ties included">
                 Leads
@@ -409,6 +422,7 @@ function sortValue(key, view) {
   }
   if (key === 'mpg') return (row) => line(row)?.mpg ?? null
   if (key === 'live_games') return (row) => line(row)?.games ?? null
+  if (key === 'rank' || key === 'value') return (row) => line(row)?.[key] ?? null
   if (key === 'move') return (row) => weekMove(row) ?? 0
   return (row) => row[key]
 }

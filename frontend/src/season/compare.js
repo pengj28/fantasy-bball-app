@@ -7,12 +7,14 @@
 export const PROJECTION = 'projection'
 export const ACTUAL = 'actual'
 
-// The per-game line `view` shows for a row: { games, mpg, fgm, fga, ftm, fta, stats },
+// The line `view` shows for a row: { rank, value, games, mpg, fgm, fga, ftm, fta, stats },
 // or null in the Actual view for a player who has not played. An Actual percentage with
-// no attempts behind it is null too.
+// no attempts behind it is null too. In the Actual view rank and value are the actual
+// season's own, scored as the board scores a projection (backend `actual_values`).
 export function lineFor(row, view) {
   if (view === ACTUAL) return row.actual ?? null
   return {
+    rank: row.rank, value: row.value,
     games: row.live_games, mpg: row.mpg,
     fgm: row.fgm, fga: row.fga, ftm: row.ftm, fta: row.fta,
     stats: row.stats,
@@ -20,16 +22,14 @@ export function lineFor(row, view) {
 }
 
 // Which way each compared column is better, and how it is rounded on screen: a tie as
-// shown is a tie, so 12.31 and 12.34 (both "12.3") are not a best and a worst. Rank,
-// projected GP and value are the model's, so the Actual view does not mark them.
+// shown is a tie, so 12.31 and 12.34 (both "12.3") are not a best and a worst. Projected
+// GP exists only in the Projection view.
 function compareColumns(categories, view) {
   const projection = view !== ACTUAL
   const line = (row) => lineFor(row, view)
   return [
-    ...(projection ? [
-      { key: 'rank', get: (r) => r.rank, lower: true },
-      { key: 'gp', get: (r) => r.gp },
-    ] : []),
+    { key: 'rank', get: (r) => line(r)?.rank ?? null, lower: true },
+    ...(projection ? [{ key: 'gp', get: (r) => r.gp }] : []),
     { key: 'mpg', get: (r) => (line(r) ? round(line(r).mpg, 1) : null) },
     ...categories.map((c) => ({
       key: `stat:${c.key}`,
@@ -40,7 +40,7 @@ function compareColumns(categories, view) {
       },
       lower: c.lower_is_better,
     })),
-    ...(projection ? [{ key: 'value', get: (r) => round(r.value, 2) }] : []),
+    { key: 'value', get: (r) => (line(r) ? round(line(r).value, 2) : null) },
   ]
 }
 

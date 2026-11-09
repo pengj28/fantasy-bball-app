@@ -18,12 +18,15 @@ rather than by one stat. Each row also carries:
   * its ACTUAL line (`actual_lines`): what he has really averaged in this season's
     finished games, with no prior at all. The tab's "Actual" view. The projection shrinks
     a hot two weeks toward the preseason line; this is the two weeks as they happened.
+    It carries its own VALUE and RANK (`actual_values`), scored exactly as the board
+    scores the projections, so the Actual view is a real ranking of the season so far.
 
 Who owns each player comes from the league log, so a pickup or a synced ESPN move shows
 here on the next fetch.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from typing import Mapping, Sequence
 
@@ -133,3 +136,56 @@ def actual_lines(rows, players: Sequence[PlayerProjection] = ()) -> dict[int, di
             },
         }
     return out
+
+
+def actual_values(rows, players: Sequence[PlayerProjection],
+                  lines: Mapping[int, dict]) -> dict[int, tuple[int, float]]:
+    """person_id -> (rank, value) of his ACTUAL season, scored exactly as the board
+    scores a projection: `score_pool` over the pool's players who have played, each
+    with his actual per-game line in place of his projected one.
+
+    THE SAME FORMULA, ONE INPUT REINTERPRETED. `score_pool` reads a player's per-game
+    rates and `gp`, and `gp` is what sets availability (gp/82). For a projection it is
+    the games he is expected to play; here it is the games he HAS played as a share of
+    his team's, scaled to 82. So a player who has sat out half his team's games is
+    valued as one who misses half the season, missed games priced against the wire the
+    same way, and a hot one-game sample cannot top the list. His team is the one of his
+    latest game; after a trade that is a slightly different count, for a few days.
+
+    Everyone is scored against the others who have played, as the board scores against
+    the projected pool. Empty before any game.
+    """
+    from ..model.gscore import score_pool
+    from ..projections import live
+
+    rows = live.align_ids(rows, players)
+    if rows is None or not len(rows.person_id) or not lines:
+        return {}
+    team_games = {
+        int(team): len(np.unique(rows.game_id[rows.team_id == team]))
+        for team in np.unique(rows.team_id)
+    }
+    latest_team = {}
+    for k in np.argsort(rows.date, kind="stable"):
+        latest_team[int(rows.person_id[k])] = int(rows.team_id[k])
+
+    season = []
+    for p in players:
+        line = lines.get(p.person_id)
+        if line is None:
+            continue
+        games = line["games"]
+        share = min(1.0, games / max(team_games.get(latest_team.get(p.person_id), games), 1))
+        stats = line["stats"]
+        season.append(replace(
+            p, gp=round(82 * share), mpg=line["mpg"],
+            fgm=line["fgm"], fga=line["fga"], ftm=line["ftm"], fta=line["fta"],
+            **{c: stats[c] for c in ("fg3m", "pts", "reb", "ast", "stl", "blk", "tov", "pf")},
+            projection_error=None, live_games=games,
+        ))
+    if not season:
+        return {}
+    value = score_pool(season).baseline_value
+    order = np.argsort(-value, kind="stable")
+    return {season[i].person_id: (rank, float(value[i]))
+            for rank, i in enumerate(order.tolist(), start=1)}

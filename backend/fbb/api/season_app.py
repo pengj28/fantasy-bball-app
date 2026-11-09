@@ -38,7 +38,7 @@ from ..model.imputation import project_rosters  # noqa: E402
 from ..pricing.board import static_board  # noqa: E402
 from . import live_projections  # noqa: E402
 from .games_left import games_left_by_player  # noqa: E402
-from .players import actual_lines, players_payload  # noqa: E402
+from .players import actual_lines, actual_values, players_payload  # noqa: E402
 from . import snapshot as snapshot_module  # noqa: E402
 from .common import add_ledger_routes, draft, guard, mount_frontend, new_app  # noqa: E402
 from .espn import (  # noqa: E402
@@ -259,11 +259,14 @@ def read_players() -> dict:
         # A week before today's 8 AM day: the board as it stood that morning.
         week_ago = cutoff() - timedelta(days=7)
         board = static_board()
+        rows = live.load_rows()
+        actual = actual_lines(rows, board.pool.players)
+        for pid, (rank, value) in actual_values(rows, board.pool.players, actual).items():
+            actual[pid].update(rank=rank, value=value)
         return players_payload(
             board, static_board(live=False), draft().state(),
             static_board(before=week_ago), week_ago=week_ago,
-            actual=actual_lines(live.load_rows(), board.pool.players),
-            season=live.current_season(),
+            actual=actual, season=live.current_season(),
         )
 
     return guard(go)
