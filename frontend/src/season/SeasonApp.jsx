@@ -54,6 +54,9 @@ export default function SeasonApp() {
   // back-and-forth, and re-picking the team every time is how one lands on the wrong
   // roster. Null means "my team".
   const [waiverTeam, setWaiverTeam] = useState(null)
+  // The players ticked for comparison on the Player stats tab, by person id. Held here
+  // for the same reason: a comparison is built across searches and tab switches.
+  const [compare, setCompare] = useState([])
   // person_id -> frozen pre-draft market price, for "board $". Null until loaded or when
   // there is no frozen board; refetched after an import brings a new one.
   const [prices, setPrices] = useState(null)
@@ -283,6 +286,8 @@ export default function SeasonApp() {
             version={draft.version}
             teams={league.team_names}
             refreshKey={`${projections?.games_through}|${projections?.logs_fetched}`}
+            compare={compare}
+            onCompare={setCompare}
           />
         )}
 

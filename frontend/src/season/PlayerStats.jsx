@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 import { matches } from '../shared/fold'
 import { InjuryTag } from '../shared/injuries'
+import { compareTones } from './compare'
 
 // The Player Stats tab: every projected player's per-game line as the model sees it NOW.
 //
@@ -17,6 +18,14 @@ import { InjuryTag } from '../shared/injuries'
 // now rather than the whole season's drift. Its tooltip also gives the preseason rank,
 // and every stat cell's tooltip gives its preseason number.
 //
+// COMPARE. Tick players (the checkbox, or anywhere on the row) and they stack in a panel
+// above the list with the same columns, so each stat reads straight down across them.
+// The panel sits outside the list's scroll and ignores the filters: the way to build a
+// comparison is search one name, tick, search the next. In each column the best is green
+// and the worst red, judged on the numbers as shown, so two players reading 12.3 are a
+// tie. "Leads" counts the league's categories a player is best in, ties included. The
+// selection is held by SeasonApp, so it survives switching tabs.
+//
 // Fetches on its own, so a failure here cannot blank another tab. It refetches when the
 // league changes (`version`) and when the backend reports newer game logs (`refreshKey`).
 
@@ -26,7 +35,9 @@ const OWNERSHIP = [['all', 'All'], ['fa', 'Free agents']]
 // ANY ROSTER, NOT JUST YOURS. Beside All and Free agents, a dropdown of every team in the
 // league shows that team's whole roster, IR included. `ownership` is 'all', 'fa', or the
 // name of the team picked; a team that has since been renamed falls back to 'all'.
-export default function PlayerStats({ version, refreshKey, teams = [] }) {
+export default function PlayerStats({
+  version, refreshKey, teams = [], compare = [], onCompare = () => {},
+}) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
@@ -58,6 +69,15 @@ export default function PlayerStats({ version, refreshKey, teams = [] }) {
     return [...filtered].sort((a, b) => sort.direction * (key(a) - key(b)))
   }, [data, query, positions, ownership, team, sort])
 
+  const picked = useMemo(
+    () => (data ? data.rows.filter((row) => compare.includes(row.person_id)) : []),
+    [data, compare],
+  )
+  const tones = useMemo(
+    () => (data ? compareTones(picked, data.categories) : {}),
+    [data, picked],
+  )
+
   if (error) return <div className="tab-body"><div className="error">{error}</div></div>
   if (!data) return <div className="tab-body dim">Loading player stats…</div>
 
@@ -85,6 +105,12 @@ export default function PlayerStats({ version, refreshKey, teams = [] }) {
         <span className="sort-arrow">{active ? (sort.direction === -1 ? '▾' : '▴') : ''}</span>
       </th>
     )
+  }
+
+  function togglePick(personId) {
+    onCompare(compare.includes(personId)
+      ? compare.filter((id) => id !== personId)
+      : [...compare, personId])
   }
 
   function togglePosition(position) {
@@ -139,10 +165,20 @@ export default function PlayerStats({ version, refreshKey, teams = [] }) {
           </select>
           <span className="count">{shown.length} of {data.rows.length} players · per game</span>
         </div>
+        {picked.length > 0 && (
+          <ComparePanel
+            rows={picked}
+            categories={categories}
+            tones={tones}
+            onRemove={togglePick}
+            onClear={() => onCompare([])}
+          />
+        )}
         <div className="board-scroll">
           <table>
             <thead>
               <tr>
+                <th className="pick-col" title="Tick players to compare them side by side" />
                 <SortHeader sortKey="rank" label="#" ascendingFirst
                   title="Rank by the model's value" />
                 <SortHeader sortKey="move" label="±"
@@ -167,36 +203,22 @@ export default function PlayerStats({ version, refreshKey, teams = [] }) {
               </tr>
             </thead>
             <tbody>
-              {shown.map((row) => (
-                <tr key={row.person_id} className={row.owner === data.my_team ? 'mine' : ''}>
-                  <td className="num dim">{row.rank}</td>
-                  <td className={`num ${moveTone(row)}`} title={moveTitle(row)}>
-                    {moveLabel(row)}
-                  </td>
-                  <td className="name">
-                    {row.name}
-                    <InjuryTag pid={row.person_id} />
-                    <span className="chips">
-                      {row.positions.map((p) => <span key={p} className="mini">{p}</span>)}
-                    </span>
-                  </td>
-                  <td className="dim">{row.team ?? ''}</td>
-                  <td className={row.owner ? '' : 'dim'}>
-                    {row.owner ?? 'FA'}{row.ir ? <span className="mini">IR</span> : null}
-                  </td>
-                  <td className="num">{row.gp}</td>
-                  <td className="num dim">{row.live_games || ''}</td>
-                  <td className="num" title={was(row, 'mpg', row.preseason?.mpg, 1)}>
-                    {row.mpg.toFixed(1)}
-                  </td>
-                  {categories.map((c) => (
-                    <StatCell key={c.key} row={row} category={c} />
-                  ))}
-                  <td className="num" title={was(row, 'value', row.preseason?.value, 2)}>
-                    {row.value.toFixed(2)}
-                  </td>
-                </tr>
-              ))}
+              {shown.map((row) => {
+                const on = compare.includes(row.person_id)
+                return (
+                  <tr
+                    key={row.person_id}
+                    className={`${row.owner === data.my_team ? 'mine' : ''} ${on ? 'picked' : ''}`}
+                    onClick={() => togglePick(row.person_id)}
+                  >
+                    <td className="pick-col">
+                      {/* The row's click does the toggling; the box only shows it. */}
+                      <input type="checkbox" checked={on} readOnly tabIndex={-1} />
+                    </td>
+                    <RowCells row={row} categories={categories} />
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -211,7 +233,97 @@ export default function PlayerStats({ version, refreshKey, teams = [] }) {
   )
 }
 
-function StatCell({ row, category }) {
+// Everything from rank to value, shared by the list and the compare panel so the two can
+// never disagree on a column. `tone(key)` is the compare panel's best/worst class.
+function RowCells({ row, categories, tone = () => '' }) {
+  return (
+    <>
+      <td className={`num dim ${tone('rank')}`}>{row.rank}</td>
+      <td className={`num ${moveTone(row)}`} title={moveTitle(row)}>
+        {moveLabel(row)}
+      </td>
+      <td className="name">
+        {row.name}
+        <InjuryTag pid={row.person_id} />
+        <span className="chips">
+          {row.positions.map((p) => <span key={p} className="mini">{p}</span>)}
+        </span>
+      </td>
+      <td className="dim">{row.team ?? ''}</td>
+      <td className={row.owner ? '' : 'dim'}>
+        {row.owner ?? 'FA'}{row.ir ? <span className="mini">IR</span> : null}
+      </td>
+      <td className={`num ${tone('gp')}`}>{row.gp}</td>
+      <td className="num dim">{row.live_games || ''}</td>
+      <td className={`num ${tone('mpg')}`} title={was(row, 'mpg', row.preseason?.mpg, 1)}>
+        {row.mpg.toFixed(1)}
+      </td>
+      {categories.map((c) => (
+        <StatCell key={c.key} row={row} category={c} tone={tone(`stat:${c.key}`)} />
+      ))}
+      <td className={`num ${tone('value')}`} title={was(row, 'value', row.preseason?.value, 2)}>
+        {row.value.toFixed(2)}
+      </td>
+    </>
+  )
+}
+
+function ComparePanel({ rows, categories, tones, onRemove, onClear }) {
+  const comparing = rows.length > 1
+  return (
+    <div className="compare">
+      <div className="compare-head">
+        <strong>Comparing {rows.length}</strong>
+        <span className="dim">
+          {comparing
+            ? 'best in each column in green, worst in red'
+            : 'tick another player to compare'}
+        </span>
+        <button className="link" onClick={onClear}>clear</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th className="pick-col" />
+            <th className="num">#</th>
+            <th className="num">±</th>
+            <th>Player</th>
+            <th>NBA</th>
+            <th>Owner</th>
+            <th className="num">GP</th>
+            <th className="num">G</th>
+            <th className="num">MPG</th>
+            {categories.map((c) => <th key={c.key} className="num statcol">{c.label}</th>)}
+            <th className="num">Value</th>
+            {comparing && (
+              <th className="num" title="Categories this player is best in among those compared, ties included">
+                Leads
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const tone = (key) => (tones[key] ? `cmp-${tones[key][row.person_id] || 'mid'}` : '')
+            const leads = categories.filter((c) => tones[`stat:${c.key}`]?.[row.person_id] === 'best').length
+            return (
+              <tr key={row.person_id}>
+                <td className="pick-col">
+                  <button className="link" title="Remove from the comparison"
+                    onClick={() => onRemove(row.person_id)}>×</button>
+                </td>
+                <RowCells row={row} categories={categories} tone={tone} />
+                {comparing && <td className="num">{leads}/{categories.length}</td>}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function StatCell({ row, category, tone = '' }) {
   const value = row.stats[category.key]
   const before = row.preseason?.stats?.[category.key]
   if (category.kind === 'percentage') {
@@ -223,13 +335,13 @@ function StatCell({ row, category }) {
       lines.push(`Preseason ${(before * 100).toFixed(1)}% on ${triedBefore.toFixed(1)} attempts`)
     }
     return (
-      <td className="num statcol" title={lines.join('\n')}>
+      <td className={`num statcol ${tone}`} title={lines.join('\n')}>
         {(value * 100).toFixed(1)}
       </td>
     )
   }
   return (
-    <td className="num statcol" title={before == null ? '' : `Preseason ${before.toFixed(1)}`}>
+    <td className={`num statcol ${tone}`} title={before == null ? '' : `Preseason ${before.toFixed(1)}`}>
       {value.toFixed(1)}
     </td>
   )

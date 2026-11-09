@@ -1012,6 +1012,25 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
 .player-stats { padding: 12px 16px; }
 .player-stats tbody tr { cursor: default; }
 .player-stats tbody tr.mine { box-shadow: inset 2px 0 0 var(--accent); }
+/* Compare: the list's rows are the toggle, so they get a pointer and a tint when ticked. */
+.player-stats .board-scroll tbody tr { cursor: pointer; }
+.player-stats tbody tr.picked { background: rgba(110, 168, 254, .10); }
+.player-stats tbody tr.picked:hover { background: rgba(110, 168, 254, .16); }
+.player-stats .pick-col { width: 22px; padding-left: 8px; padding-right: 0; text-align: center; }
+.player-stats .pick-col input { margin: 0; pointer-events: none; }
+.compare { border-bottom: 2px solid var(--accent); background: #161922; }
+.compare-head {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 7px 10px 4px; font-size: 12px;
+}
+.compare-head .dim { font-size: 11px; }
+.compare-head .link { margin-left: auto; }
+/* Outside the list's scroll box, so a sticky header would pin to the window instead. */
+.compare thead th { position: static; }
+.compare tbody tr { cursor: default; }
+.compare .pick-col .link { font-size: 14px; line-height: 1; }
+.cmp-best { color: var(--good); font-weight: 600; }
+.cmp-worst { color: var(--bad); }
 .filter-gap { width: 10px; }
 .waiver-table td.games-left { font-weight: 600; }
 .played.final-today { outline: 1px dashed var(--good); outline-offset: 1px; }
