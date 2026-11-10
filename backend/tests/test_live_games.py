@@ -62,9 +62,9 @@ def _board(status_final: int = 3, status_live: int = 2):
 def test_no_requests_before_tip_and_none_once_everything_is_logged(files):
     _write_logs([(1, DEN, OLD_GAME, 20261101, 20.0)])
     scoreboard, calls = _board(status_final=1, status_live=1)
-    assert live.poll_games(BEFORE_TIP, scoreboard=scoreboard, fetch_logs=lambda: None) == []
+    assert live.poll_games(BEFORE_TIP, scoreboard=scoreboard, fetch_logs=lambda ids: None) == []
     assert len(calls) == 1                  # one look to learn the tip times
-    live.poll_games(BEFORE_TIP, scoreboard=scoreboard, fetch_logs=lambda: None)
+    live.poll_games(BEFORE_TIP, scoreboard=scoreboard, fetch_logs=lambda ids: None)
     assert len(calls) == 1                  # nothing has tipped: no request
 
 
@@ -72,10 +72,10 @@ def test_a_final_game_counts_once_its_box_scores_are_in_the_logs(files):
     _write_logs([(1, DEN, OLD_GAME, 20261101, 20.0)])
     scoreboard, _ = _board()
     # Final on the scoreboard, but the logs do not have it yet: not counted.
-    assert live.poll_games(DURING, scoreboard=scoreboard, fetch_logs=lambda: None) == []
+    assert live.poll_games(DURING, scoreboard=scoreboard, fetch_logs=lambda ids: None) == []
     assert live.logged_finals(DAY) == set()
 
-    def logs_arrive():
+    def logs_arrive(ids):
         _write_logs([
             (1, DEN, OLD_GAME, 20261101, 20.0),
             (1, DEN, GAME, DAY_INT, 31.0),           # final
@@ -96,12 +96,12 @@ def test_an_empty_scoreboard_never_wipes_the_games_already_known(files):
     # games left to tip the poll never looked again that night.
     _write_logs([(1, DEN, GAME, DAY_INT, 31.0)])
     scoreboard, _ = _board(status_final=2)
-    live.poll_games(DURING, scoreboard=scoreboard, fetch_logs=lambda: None)
-    live.poll_games(DURING, scoreboard=lambda day: [], fetch_logs=lambda: None)
+    live.poll_games(DURING, scoreboard=scoreboard, fetch_logs=lambda ids: None)
+    live.poll_games(DURING, scoreboard=lambda day: [], fetch_logs=lambda ids: None)
     assert {g["id"] for g in live.read_finals()["games"]} == {GAME, LIVE_GAME}
 
     final, _ = _board()
-    assert live.poll_games(DURING, scoreboard=final, fetch_logs=lambda: None) == [GAME]
+    assert live.poll_games(DURING, scoreboard=final, fetch_logs=lambda ids: None) == [GAME]
 
 
 def test_an_empty_scoreboard_is_asked_again_after_a_while(files):
@@ -111,20 +111,20 @@ def test_an_empty_scoreboard_is_asked_again_after_a_while(files):
     def empty(day):
         calls.append(day)
         return []
-    live.poll_games(DURING, scoreboard=empty, fetch_logs=lambda: None)
-    live.poll_games(DURING.replace(minute=10), scoreboard=empty, fetch_logs=lambda: None)
+    live.poll_games(DURING, scoreboard=empty, fetch_logs=lambda ids: None)
+    live.poll_games(DURING.replace(minute=10), scoreboard=empty, fetch_logs=lambda ids: None)
     assert len(calls) == 1                  # an off day is not asked every five minutes
 
     # ...but it is not believed for the rest of the day either.
     later = DURING + live.EMPTY_SCOREBOARD_RETRY
     scoreboard, _ = _board()
-    assert live.poll_games(later, scoreboard=scoreboard, fetch_logs=lambda: None) == [GAME]
+    assert live.poll_games(later, scoreboard=scoreboard, fetch_logs=lambda ids: None) == [GAME]
 
 
 def test_the_next_day_starts_a_fresh_record(files):
     _write_logs([(1, DEN, GAME, DAY_INT, 31.0)])
     scoreboard, _ = _board()
-    live.poll_games(DURING, scoreboard=scoreboard, fetch_logs=lambda: None)
+    live.poll_games(DURING, scoreboard=scoreboard, fetch_logs=lambda ids: None)
     assert live.logged_finals(DAY) == {GAME}
     # After the next 8 AM the day is simply finished: every row of it counts.
     tomorrow = datetime(2026, 11, 5, 9, 0)
@@ -137,7 +137,7 @@ def test_games_left_drops_a_game_the_moment_it_is_final(files):
     nuggets = replace(make_player("Den"), team="DEN")
     before, _ = games_left_by_player([nuggets], DURING)
     scoreboard, _ = _board()
-    live.poll_games(DURING, scoreboard=scoreboard, fetch_logs=lambda: None)
+    live.poll_games(DURING, scoreboard=scoreboard, fetch_logs=lambda ids: None)
     after, week = games_left_by_player([nuggets], DURING)
     assert after[nuggets.person_id] == before[nuggets.person_id] - 1
     assert week["final_today"] == 1
@@ -235,3 +235,69 @@ def test_the_refresh_wait_ends_on_waking_not_five_minutes_later():
     live_projections._wait(live_projections.CHECK_SECONDS, clock=lambda: now[0], sleep=sleep)
     # Two steps and the wake: the wall clock says the wait is long over, so it ends there.
     assert naps == [live_projections.STEP_SECONDS] * 2
+
+
+def test_the_poll_hands_every_final_of_the_day_to_the_fetch(files):
+    # The fetch replaces the whole cache, so a game filled from its box score earlier
+    # must be filled again while PlayerGameLogs still lacks it, or it drops out.
+    _write_logs([(1, DEN, GAME, DAY_INT, 31.0)])
+    scoreboard, _ = _board()
+    live.poll_games(DURING, scoreboard=scoreboard, fetch_logs=lambda ids: None)
+    seen = []
+    both_final, _ = _board(status_live=3)
+    live.poll_games(DURING, scoreboard=both_final, fetch_logs=seen.append)
+    assert seen == [{GAME, LIVE_GAME}]
+
+
+def _box(players):
+    """A BoxScoreTraditionalV3 answer: (team_id, person_id, first, last, minutes, pts)."""
+    def side(team_id):
+        return {"teamId": team_id, "players": [
+            {"personId": pid, "firstName": first, "familyName": last,
+             "statistics": {"minutes": mins, "fieldGoalsMade": 4, "fieldGoalsAttempted": 9,
+                            "freeThrowsMade": 0, "freeThrowsAttempted": 0,
+                            "threePointersMade": 0, "points": pts, "reboundsTotal": 5,
+                            "assists": 2, "steals": 1, "blocks": 0, "turnovers": 3,
+                            "foulsPersonal": 2}}
+            for tid, pid, first, last, mins, pts in players if tid == team_id]}
+    return {"boxScoreTraditional": {"homeTeam": side(DEN), "awayTeam": side(LAL)}}
+
+
+_PGL_HEADERS = ["PLAYER_ID", "PLAYER_NAME", "TEAM_ID", "GAME_ID", "GAME_DATE", "MIN",
+                "FGM", "FGA", "FG3M", "FTM", "FTA", "REB", "AST", "TOV", "STL", "BLK",
+                "PF", "PTS"]
+
+
+def test_a_final_missing_from_the_season_logs_is_filled_from_its_box_score(
+        files, monkeypatch):
+    from types import SimpleNamespace
+
+    from backend.fbb.sim import gamelogs
+    from nba_api.stats.endpoints import boxscoretraditionalv3, playergamelogs
+
+    old_row = [9, "Old Guy", DEN, f"{OLD_GAME:010d}", "2026-11-01T00:00:00", 30.0,
+               4, 9, 0, 0, 0, 5, 2, 3, 1, 0, 2, 8]
+    monkeypatch.setattr(playergamelogs, "PlayerGameLogs", lambda **kw: SimpleNamespace(
+        get_dict=lambda: {"resultSets": [{"headers": _PGL_HEADERS, "rowSet": [old_row]}]}))
+    asked = []
+
+    def box(game_id, timeout):
+        asked.append(game_id)
+        return SimpleNamespace(get_dict=lambda: _box([
+            (DEN, 1, "Nikola", "Jokic", "34:30", 31),
+            (DEN, 3, "Bench", "Guy", "", 0),             # DNP: no row, no game played
+            (LAL, 2, "LeBron", "James", "20:15", 12),
+        ]))
+    monkeypatch.setattr(boxscoretraditionalv3, "BoxScoreTraditionalV3", box)
+
+    gamelogs.fetch_game_logs("2026-27", path=live.logs_path(),
+                             fill={GAME: DAY, OLD_GAME: date(2026, 11, 1)})
+    assert asked == [f"{GAME:010d}"]                  # the logged game is not re-asked
+    rows = gamelogs.load_game_rows("2026-27", path=live.logs_path())
+    filled = rows.game_id == GAME
+    assert sorted(rows.person_id[filled].tolist()) == [1, 2]
+    assert set(rows.date[filled].tolist()) == {DAY_INT}
+    k = int(np.flatnonzero(rows.person_id == 1)[0])
+    assert rows.team_id[k] == DEN and rows.name[k] == "Nikola Jokic"
+    assert rows.minutes[k] == pytest.approx(34.5)
+    assert rows.stats[k].tolist() == [4, 9, 0, 0, 0, 31, 5, 2, 1, 0, 3, 2]

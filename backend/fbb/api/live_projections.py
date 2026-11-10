@@ -92,19 +92,26 @@ def refresh_now() -> bool:
         fetched = live.refresh()
         if fetched:
             _status["last_fetch"] = _now()
-            print(f"live projections: fetched {live.current_season()} game logs")
+            _log(f"fetched {live.current_season()} game logs")
         newly = live.poll_games()
         if newly:
             _status["last_fetch"] = _now()
-            print(f"live projections: {len(newly)} game(s) final and logged: {newly}")
+            _log(f"{len(newly)} game(s) final and logged: {newly}")
             fetched = True
         static_board()
         _status["error"] = None
         return fetched
     except Exception as exc:  # noqa: BLE001 -- any failure here must leave the app up
         _status["error"] = f"{type(exc).__name__}: {exc}"
-        print(f"live projections: refresh failed, keeping the last logs ({_status['error']})")
+        _log(f"refresh failed, keeping the last logs ({_status['error']})")
         return False
+
+
+def _log(message: str) -> None:
+    """A timestamped line in the server log, flushed at once. `./reload.sh` sends stdout
+    to a file, where Python buffers it: unflushed, these lines arrived late or not at all,
+    and without a time on them nobody could tell how long a final took to come in."""
+    print(f"{_now()} live projections: {message}", flush=True)
 
 
 def status_payload(board) -> dict:

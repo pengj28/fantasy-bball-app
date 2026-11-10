@@ -510,10 +510,14 @@ def poll_games(now: datetime | None = None, *, scoreboard=None, fetch_logs=None)
 
     Cheap when nothing can have changed: no request at all once every game is logged, or
     before the next tip-off. Otherwise one scoreboard request, and a logs refetch only if
-    a game has gone Final since the last look. A Final game whose box scores are not in
-    the logs yet stays unlogged and is retried next time. An empty scoreboard never
-    replaces games already known, and is asked again after `EMPTY_SCOREBOARD_RETRY`.
-    `scoreboard` and `fetch_logs` stand in for the network in tests.
+    a game has gone Final since the last look. PlayerGameLogs trails the scoreboard by up
+    to half an hour, so the refetch fills any of the day's finals it lacks from their box
+    scores (`gamelogs.box_score_rows`). ALL of them, logged ones too: the refetch replaces
+    the whole cache, and a game filled at 10:30 that PlayerGameLogs still lacks at 10:35
+    would otherwise drop out of it while staying logged. A Final game with no box score
+    yet stays unlogged and is retried next time. An empty scoreboard never replaces games
+    already known, and is asked again after `EMPTY_SCOREBOARD_RETRY`. `scoreboard` and
+    `fetch_logs(final_ids)` stand in for the network in tests.
     """
     from datetime import timezone
 
@@ -521,7 +525,8 @@ def poll_games(now: datetime | None = None, *, scoreboard=None, fetch_logs=None)
     from ..sim.gamelogs import fetch_game_logs, load_game_rows
 
     scoreboard = scoreboard or fetch_scoreboard
-    fetch_logs = fetch_logs or (lambda: fetch_game_logs(current_season(), path=logs_path()))
+    fetch_logs = fetch_logs or (lambda ids: fetch_game_logs(
+        current_season(), path=logs_path(), fill={g: edge for g in ids}))
     edge = cutoff(now)
     state = read_finals()
     if state.get("date") != edge.isoformat():
@@ -548,10 +553,11 @@ def poll_games(now: datetime | None = None, *, scoreboard=None, fetch_logs=None)
         state["games"] = games
     state["fetched"] = True
     state["asked"] = utc_now.isoformat(timespec="seconds")
-    final = {g["id"] for g in state["games"] if g["status"] == 3} - logged
+    all_final = {g["id"] for g in state["games"] if g["status"] == 3}
+    final = all_final - logged
     newly: list[int] = []
     if final:
-        fetch_logs()
+        fetch_logs(all_final)
         rows = load_game_rows(current_season(), path=logs_path())
         edge_int = edge.year * 10000 + edge.month * 100 + edge.day
         present = set(rows.game_id[rows.date == edge_int].tolist())

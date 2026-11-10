@@ -119,7 +119,8 @@ def cache_path(season: str = DEFAULT_SEASON) -> Path:
 
 
 def fetch_game_logs(season: str = DEFAULT_SEASON, *, timeout: int = 120,
-                    path: Path | None = None) -> Path:
+                    path: Path | None = None,
+                    fill: Mapping[int, date] | None = None) -> Path:
     """Download one season of game logs and write the weekly cache. NETWORK CALL.
 
     Kept out of `load_weekly_logs` on purpose: a scorer that silently reaches the
@@ -129,6 +130,10 @@ def fetch_game_logs(season: str = DEFAULT_SEASON, *, timeout: int = 120,
     WRITTEN ATOMICALLY: to a temporary file, then renamed over the cache. The season
     helper refetches the current season while it is serving from the old file, and a
     reader must see the old cache or the new one, never half of one.
+
+    `fill` maps game id -> date for games known to be FINAL. Any of them PlayerGameLogs
+    does not have yet is filled in from its box score (`box_score_rows`), one request a
+    game; a failed box score request raises like a failed season one.
     """
     from nba_api.stats.endpoints import playergamelogs
 
@@ -142,6 +147,11 @@ def fetch_game_logs(season: str = DEFAULT_SEASON, *, timeout: int = 120,
     rows = raw["rowSet"]
     if not rows:
         raise RuntimeError(f"no game logs returned for season {season!r}")
+    if fill:
+        have = {int(r[headers["GAME_ID"]]) for r in rows}
+        for game_id, day in sorted(fill.items()):
+            if int(game_id) not in have:
+                rows = rows + box_score_rows(int(game_id), day, headers, timeout=30)
 
     weeks, team_weeks = _aggregate(rows, headers)
     path = path or cache_path(season)
@@ -158,6 +168,57 @@ def fetch_game_logs(season: str = DEFAULT_SEASON, *, timeout: int = 120,
         )
     partial.replace(path)
     return path
+
+
+#: Box score key per entry of `_SOURCE_COLUMNS`, in BoxScoreTraditionalV3's names.
+_BOX_KEYS: tuple[str, ...] = (
+    "fieldGoalsMade", "fieldGoalsAttempted", "freeThrowsMade", "freeThrowsAttempted",
+    "threePointersMade", "points", "reboundsTotal", "assists", "steals", "blocks",
+    "turnovers", "foulsPersonal",
+)
+
+
+def box_score_rows(game_id: int, day: date, headers: Mapping[str, int], *,
+                   timeout: int = 30, raw: dict | None = None) -> list[list]:
+    """One FINAL game's player lines from its box score, shaped as PlayerGameLogs rows
+    (`headers`; columns nothing here reads are None). NETWORK CALL unless `raw` is given.
+
+    WHY: PlayerGameLogs is a derived table, and it trails the final buzzer. On 2026-11-09
+    GSW-NOP ended about 00:20 ET, the scoreboard said Final, and PlayerGameLogs did not
+    have the game until 00:51; every poll in between refetched the season for nothing.
+    BoxScoreTraditionalV3 (stats.nba.com, not the CDN that 403s) has the line at once.
+    Checked against PlayerGameLogs for all eight games that night: the same 185 rows,
+    the same names, teams, minutes and twelve stats. The 8 AM refresh refetches the
+    season without `fill`, so any later stat correction replaces these rows.
+
+    A player who did not play (DNP, DND, NWT) has an empty minutes string and no row,
+    as in PlayerGameLogs: a row would count as a game played.
+    """
+    if raw is None:
+        from nba_api.stats.endpoints import boxscoretraditionalv3
+
+        raw = boxscoretraditionalv3.BoxScoreTraditionalV3(
+            game_id=f"{game_id:010d}", timeout=timeout).get_dict()
+    box = raw["boxScoreTraditional"]
+    out = []
+    for side in ("homeTeam", "awayTeam"):
+        team = box[side]
+        for player in team["players"]:
+            stats = player["statistics"]
+            if not stats.get("minutes"):
+                continue
+            mins, secs = stats["minutes"].split(":")
+            row: list = [None] * len(headers)
+            row[headers["PLAYER_ID"]] = int(player["personId"])
+            row[headers["PLAYER_NAME"]] = f"{player['firstName']} {player['familyName']}".strip()
+            row[headers["TEAM_ID"]] = int(team["teamId"])
+            row[headers["GAME_ID"]] = f"{game_id:010d}"
+            row[headers["GAME_DATE"]] = f"{day.isoformat()}T00:00:00"
+            row[headers["MIN"]] = int(mins) + int(secs) / 60
+            for name, key in zip(_SOURCE_COLUMNS, _BOX_KEYS):
+                row[headers[name]] = stats[key]
+            out.append(row)
+    return out
 
 
 def load_game_rows(season: str = DEFAULT_SEASON, *, path: Path | None = None) -> GameRows:
