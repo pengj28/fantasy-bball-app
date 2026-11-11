@@ -344,3 +344,32 @@ def test_free_throw_percentage_moves_by_attempts_seen_not_by_volume():
     pct = [r[COL["ftm"]] / r[COL["fta"]] for r in (few, many)]
     assert 0.8 < pct[0] < 0.82
     assert pct[0] < pct[1] < 1.0
+
+
+def test_a_page_updated_mid_season_does_not_count_the_games_before_it_twice(live_logs):
+    """The hot game is on 2026-10-20. A page Hashtag updated that day has not seen it; one
+    updated the day after already has, and folding it in again would count it twice."""
+    from datetime import date
+
+    from backend.fbb.projections import pool as pool_module
+
+    workspace._active = workspace.SEASON
+    for updated, games in ((date(2026, 10, 20), 1), (date(2026, 10, 21), 0)):
+        pool_module._load_cached.cache_clear()
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(pool_module, "updated_on", lambda path, d=updated: d)
+            assert pool_module.load_pool().by_id()[live_logs.person_id].live_games == games
+    pool_module._load_cached.cache_clear()
+
+
+def test_the_update_date_is_read_from_the_pages_byline(tmp_path):
+    from datetime import date
+
+    from backend.fbb.projections.hashtag import updated_on
+
+    page = tmp_path / "page.html"
+    page.write_text("<p><strong>Updated:</strong> 30 September 2026 by Joseph Mamone</p>")
+    assert updated_on(page) == date(2026, 9, 30)
+    page.write_text("<p>no byline</p>")
+    assert updated_on(page) is None
+    assert updated_on(tmp_path / "missing.html") is None

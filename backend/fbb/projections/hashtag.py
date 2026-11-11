@@ -207,6 +207,29 @@ def _parse_makes_attempts(raw: str, *, field: str, player: str) -> tuple[float, 
     return float(makes), float(attempts)
 
 
+#: The projections page's byline, `Updated:</strong> 30 September 2026 by ...`.
+_UPDATED = re.compile(r"Updated:(?:\s|<[^>]*>)*(\d{1,2}\s+[A-Za-z]+\s+\d{4})")
+
+
+def updated_on(path: str | Path):
+    """The date Hashtag says these projections were last updated, or None if the page
+    does not say (or is not a Hashtag page). The live update folds in only games from
+    this day on (`pool._load_cached`): a page saved mid-season already reflects the
+    games before it."""
+    from datetime import datetime
+
+    try:
+        found = _UPDATED.search(Path(path).read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return None
+    if not found:
+        return None
+    try:
+        return datetime.strptime(" ".join(found.group(1).split()), "%d %B %Y").date()
+    except ValueError:
+        return None
+
+
 def parse_projections(
     path: str | Path, *, skipped: list[str] | None = None
 ) -> list[PlayerProjection]:

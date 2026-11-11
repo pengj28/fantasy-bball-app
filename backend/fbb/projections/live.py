@@ -338,7 +338,8 @@ def _team_now(projected: str | None, team_id: int) -> str | None:
     return now
 
 
-def load_rows(now: datetime | None = None, *, before: date | None = None):
+def load_rows(now: datetime | None = None, *, before: date | None = None,
+              since: date | None = None):
     """The current season's FINISHED game rows, or None if there is no cache yet.
 
     Every game before today's cutoff day (the 8 AM rule) is final. On the cutoff day
@@ -347,7 +348,8 @@ def load_rows(now: datetime | None = None, *, before: date | None = None):
     projection or fixed in the Matchup sim as if it were over.
 
     `before` keeps only games played before that day: the projections as they stood at
-    8 AM on it. The Player Stats tab's week-ago ranks.
+    8 AM on it. The Player Stats tab's week-ago ranks. `since` keeps only games played
+    on or after that day: the ones a projection updated that day cannot already know.
     """
     from ..espn.matchups import cutoff
     from ..sim.gamelogs import GameLogsUnavailable, load_game_rows
@@ -365,6 +367,8 @@ def load_rows(now: datetime | None = None, *, before: date | None = None):
     keep = (rows.date < edge_int) | ((rows.date == edge_int) & done)
     if before is not None:
         keep &= rows.date < before.year * 10000 + before.month * 100 + before.day
+    if since is not None:
+        keep &= rows.date >= since.year * 10000 + since.month * 100 + since.day
     if keep.all():
         return rows
     return replace(

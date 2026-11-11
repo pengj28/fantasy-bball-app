@@ -22,7 +22,7 @@ from pathlib import Path
 
 from ..settings import get_settings
 from . import live as live_module
-from .hashtag import parse_projections
+from .hashtag import parse_projections, updated_on
 from .identity import IdentityResolver
 from .overrides import OVERRIDES_PATH, apply_overrides
 from .pf import PF_RATES_PATH, PFRatesUnavailable, attach_pf
@@ -153,9 +153,17 @@ def _load_cached(
     #
     # The live update comes AFTER PF, so the modelled foul rate is the prior that real
     # fouls update, and BEFORE overrides, which stay the operator's final word.
+    #
+    # ONLY GAMES THE PROJECTIONS CANNOT ALREADY KNOW. A page saved mid-season (an injury
+    # re-save, say) has this season's games in it, and folding them in again would count
+    # each one twice: as the evidence behind Hashtag's new line and again as an update
+    # to it. So games before the page's own "Updated:" date are left out. A preseason
+    # page predates every game and loses none. Hashtag's in-season error is smaller than
+    # the preseason Omega, so after a re-save the update leans on new games a little more
+    # than it should -- far smaller than counting the season twice.
     if live_key is not None:
         before = date.fromisoformat(live_key[4]) if live_key[4] else None
-        rows = live_module.load_rows(before=before)
+        rows = live_module.load_rows(before=before, since=updated_on(path))
         if rows is not None:
             fouled = live_module.apply_live(fouled, rows)
     final = apply_overrides(fouled)
