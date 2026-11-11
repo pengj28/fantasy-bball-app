@@ -314,3 +314,99 @@ def test_a_trade_landing_before_the_days_left_is_simply_the_new_roster(league):
     rows = {t["name"]: {p["person_id"]: p for p in t["players"]} for t in setup["teams"]}
     assert x not in rows[a] and rows[b][x]["on_team"] is None
     assert y not in rows[b] and rows[a][y]["on_team"] is None
+
+
+# -- tonight's finals, before ESPN's own line ----------------------------------------------
+
+def _lineup_entry(espn: int, name: str, slot: int) -> dict:
+    return {"playerId": espn, "lineupSlotId": slot,
+            "playerPoolEntry": {"player": {"fullName": name}}}
+
+
+def test_only_lineup_slots_are_read_as_tonights_starters():
+    raw = {"teams": [{"id": 1, "roster": {"entries": [
+        _lineup_entry(10, "Starter", 0), _lineup_entry(11, "On IR", 13),
+        _lineup_entry(12, "Benched", 12),
+    ]}}]}
+    assert matchups.parse_lineups(raw) == {1: [(10, "Starter")]}
+
+
+def test_tonights_lineups_are_asked_at_most_every_few_minutes():
+    calls, now = [], [0.0]
+
+    def fetch(league_id, season, credentials, scoring_period=None, views=()):
+        calls.append(scoring_period)
+        return {"teams": []}
+    matchups._lineups.clear()
+    day = date(2026, 11, 4)
+    args = dict(opener=OPENER, day=day, fetch=fetch, clock=lambda: now[0])
+    matchups.load_lineups(777, 2027, {}, **args)
+    now[0] = matchups.LINEUP_SECONDS - 1
+    matchups.load_lineups(777, 2027, {}, **args)
+    assert calls == [(day - OPENER).days + 1]
+    now[0] = matchups.LINEUP_SECONDS + 1
+    matchups.load_lineups(777, 2027, {}, **args)
+    assert len(calls) == 2
+    matchups._lineups.clear()
+
+
+def test_a_benched_players_final_tonight_does_not_count(league, tmp_path, monkeypatch):
+    # 2026-11-10: Paul George's final counted for Albert, who had him on the bench, from
+    # the NBA logs until ESPN's own line replaced it at 8 AM.
+    from backend.fbb.api.espn import live_week
+    from backend.fbb.espn import config as espn_config
+    from backend.fbb.espn.config import EspnConfig
+    from backend.fbb.projections import live as live_module
+
+    board, state = league
+    a, b = get_settings().team_names[:2]
+    starter, benched = state.team(a).purchases[:2]
+    names = {p.person_id: p.name for p in board.pool.players}
+    monkeypatch.setenv("FBB_LIVE_LOGS_PATH", str(tmp_path / "logs.npz"))
+    monkeypatch.setenv("FBB_LIVE_FINALS_PATH", str(tmp_path / "finals.json"))
+    day, game = date(2026, 11, 4), 22600200
+    stats = np.zeros((2, len(RAW_STATS)))
+    stats[:, RAW_STATS.index("pts")] = (20, 30)
+    np.savez_compressed(
+        live_module.logs_path(), season=np.array("2026-27"),
+        game_person=np.array([starter.person_id, benched.person_id], dtype=np.int64),
+        game_team=np.array([1610612743, 1610612743], dtype=np.int64),
+        game_id=np.array([game, game], dtype=np.int64),
+        game_date=np.array([20261104, 20261104], dtype=np.int64),
+        game_stats=stats, game_minutes=np.full(2, 30.0),
+    )
+    evening = datetime(2026, 11, 4, 23, 0)
+    live_module.poll_games(evening, fetch_logs=lambda ids: None, scoreboard=lambda d: [
+        {"id": game, "home": "DEN", "away": "LAL", "status": 3, "tip": "2026-11-04T23:00:00Z"}])
+
+    class Espn(FakeEspn):
+        down_lineups = False
+
+        def __call__(self, league_id, season, credentials, scoring_period=None, views=()):
+            if scoring_period == (day - OPENER).days + 1:
+                if self.down_lineups:
+                    raise OSError("ESPN is down")
+                return {"teams": [{"id": 1, "roster": {"entries": [
+                    _lineup_entry(1, names[starter.person_id], 0),
+                    _lineup_entry(2, names[benched.person_id], BENCH := 12),
+                ]}}, {"id": 2, "roster": {"entries": []}}]}
+            return super().__call__(league_id, season, credentials, scoring_period, views)
+
+    espn_config.save_config(EspnConfig(league_id=777, season=2027, team_map={1: a, 2: b}))
+    matchups._lineups.clear()
+    try:
+        fake = Espn()
+        week, note = live_week(board, state=state, now=evening, fetch=fake)
+        assert note is None
+        tonight = {pid for _, pid, _, _ in week.lines.get(a, ()) if pid is not None}
+        assert tonight == {starter.person_id}
+
+        # ESPN unreachable: every rostered man counts, and the page says so.
+        matchups._lineups.clear()
+        fake.down_lineups = True
+        week, note = live_week(board, state=state, now=evening, fetch=fake)
+        assert "benched players too" in note
+        assert {pid for _, pid, _, _ in week.lines[a]} == {starter.person_id, benched.person_id}
+    finally:
+        matchups._lineups.clear()
+        espn_config.save_config(EspnConfig())

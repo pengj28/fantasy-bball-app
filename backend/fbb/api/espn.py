@@ -149,8 +149,9 @@ def live_week(board, day=None, *, state=None, now=None, fetch=None):
     """(LiveWeek or None, a sentence for the page or None).
 
     With `state` (the league log), games already FINAL on today's unfinished day join the
-    finished days' lines (`live.edge_day_lines`), credited to the team the player was on
-    today and only if he was active there: what ESPN will count for that day at 8 AM.
+    finished days' lines (`live.edge_day_lines`), credited to the team that has the player
+    in an active lineup slot today, by ESPN's own lineups (`started_by`): what ESPN will
+    count for that day at 8 AM. A benched player's final is not counted.
 
     None whenever there is no link, no NBA schedule cache to date the days with, or ESPN
     cannot be reached with nothing cached -- and then the simulator works exactly as it
@@ -211,19 +212,33 @@ def live_week(board, day=None, *, state=None, now=None, fetch=None):
             ))
         except (KeyError, TypeError, ValueError):
             continue          # a hand-edited or older file: the sim runs without that move
+    note = None
     if state is not None and edge in data.period.days and edge not in data.finished:
+        from ..espn.matchups import load_lineups
         from ..projections import live as live_module
         from .simulator import _placed
 
-        placed = _placed(state, moves, edge)
-        names_by_id = {p.person_id: p.name for p in board.pool.players}
-        for pid, line in live_module.edge_day_lines(now, board.pool.players).items():
-            owner = placed.owners.get(pid)
-            if owner is None or owner.ir:
-                continue
-            lines.setdefault(owner.team, []).append(
-                (edge.isoformat(), pid, names_by_id.get(pid, str(pid)), line)
-            )
+        edge_lines = live_module.edge_day_lines(now, board.pool.players)
+        if edge_lines:
+            try:
+                active = load_lineups(config.league_id, config.effective_season,
+                                      get_credentials(), opener=nba.dates[0], day=edge,
+                                      fetch=fetch)
+                starters = started_by(active, matcher, names)
+            except (EspnError, OSError, ValueError) as exc:
+                # Every rostered man off IR, benched or not: an overcount of the bench
+                # beats dropping every starter's final until 8 AM.
+                placed = _placed(state, moves, edge)
+                starters = {pid: o.team for pid, o in placed.owners.items() if not o.ir}
+                note = (f"ESPN's lineups for today could not be read ({exc}), so tonight's "
+                        f"finals count for benched players too until 8 AM.")
+            names_by_id = {p.person_id: p.name for p in board.pool.players}
+            for pid, line in edge_lines.items():
+                team = starters.get(pid)
+                if team is not None:
+                    lines.setdefault(team, []).append(
+                        (edge.isoformat(), pid, names_by_id.get(pid, str(pid)), line)
+                    )
     done_today: frozenset[str] = frozenset()
     if edge in data.period.days and edge not in data.finished:
         from ..projections import live as live_module
@@ -241,4 +256,21 @@ def live_week(board, day=None, *, state=None, now=None, fetch=None):
         cutoff=edge,
         moves=tuple(moves),
         done_today=done_today,
-    ), None
+    ), note
+
+
+def started_by(active: dict[int, list[tuple[int, str]]], matcher,
+               team_names: dict[int, str]) -> dict[int, str]:
+    """person_id -> the team that has him in an ACTIVE slot today, from ESPN's lineups
+    (`matchups.load_lineups`). A benched or IR man is not in it, so his final does not
+    count, as ESPN will not count it. Keyed on ESPN's slot rather than the league log's
+    owner, so it is also right for a player ESPN has moved today."""
+    out = {}
+    for team_id, players in active.items():
+        if team_id not in team_names:
+            continue
+        for espn_id, name in players:
+            pid = matcher.match(espn_id, name).person_id
+            if pid is not None:
+                out[pid] = team_names[team_id]
+    return out

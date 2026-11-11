@@ -211,9 +211,7 @@ def parse_day(raw: Mapping, scoring_period: int) -> dict[int, list[dict]]:
     out: dict[int, list[dict]] = {}
     for team in raw.get("teams") or []:
         rows = []
-        for entry in (team.get("roster") or {}).get("entries") or []:
-            if entry.get("lineupSlotId") in (IR_SLOT, BENCH_SLOT):
-                continue
+        for entry in _counted_entries(team):
             player = (entry.get("playerPoolEntry") or {}).get("player") or {}
             for split in player.get("stats") or []:
                 if (split.get("scoringPeriodId") == scoring_period
@@ -226,6 +224,63 @@ def parse_day(raw: Mapping, scoring_period: int) -> dict[int, list[dict]]:
                         "line": [int(round(stats.get(str(i), 0))) for i in RAW_STAT_IDS.values()],
                     })
         out[int(team["id"])] = rows
+    return out
+
+
+def _counted_entries(team: Mapping) -> list[Mapping]:
+    """A team's roster entries in an active lineup slot: not IR, not bench."""
+    return [e for e in (team.get("roster") or {}).get("entries") or []
+            if e.get("lineupSlotId") not in (IR_SLOT, BENCH_SLOT)]
+
+
+def parse_lineups(raw: Mapping) -> dict[int, list[tuple[int, str]]]:
+    """ESPN team id -> (espn id, name) of every player in an active slot that day."""
+    return {
+        int(team["id"]): [
+            (int(e["playerId"]), " ".join(str(
+                ((e.get("playerPoolEntry") or {}).get("player") or {}).get("fullName", "")
+            ).split()))
+            for e in _counted_entries(team)
+        ]
+        for team in raw.get("teams") or []
+    }
+
+
+#: How long one answer about the cutoff day's lineups is reused.
+LINEUP_SECONDS = 300
+
+_lineups: dict[tuple, tuple[float, dict]] = {}
+
+
+def load_lineups(league_id: int, season: int, credentials: Mapping[str, str], *,
+                 opener: date, day: date, fetch: Callable[..., dict] | None = None,
+                 clock: Callable[[], float] | None = None) -> dict[int, list[tuple[int, str]]]:
+    """Who is in an active lineup slot on `day`, an unfinished day (`parse_lineups`).
+    NETWORK CALL, at most once per `LINEUP_SECONDS`. Raises whatever `fetch` raises.
+
+    WHY: the cutoff day's finals reach the Matchup sim from the NBA's logs, hours before
+    ESPN's own line for the day (`api.espn.live_week`), and a log has no lineup slot in
+    it. Without this, a benched player's final counted for his manager until 8 AM:
+    2026-11-10, Paul George on Albert's bench.
+
+    THE CACHE CANNOT GO STALE FOR A FINAL. ESPN locks a player's slot when his game tips,
+    so an answer fetched after the tip is his slot for good; one fetched before it is
+    at most `LINEUP_SECONDS` old, far less than a game lasts. A game final now tipped
+    hours ago, so every answer that can be in the cache when it goes final has its slot.
+    """
+    import time as _time
+
+    fetch = fetch or fetch_raw
+    clock = clock or _time.monotonic
+    key = (league_id, season, day.isoformat())
+    hit = _lineups.get(key)
+    if hit is not None and clock() - hit[0] < LINEUP_SECONDS:
+        return hit[1]
+    raw = fetch(league_id, season, credentials, scoring_period=(day - opener).days + 1,
+                views=("mRoster",))
+    out = parse_lineups(raw)
+    _lineups.clear()                  # only the cutoff day is ever asked for
+    _lineups[key] = (clock(), out)
     return out
 
 
