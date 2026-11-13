@@ -52,6 +52,9 @@ export const executeTrade = (trade) => post('/trade/execute', trade)
 // The Player Stats tab: every player's live per-game line, ranked, with his owner and
 // his preseason rank. Reads only.
 export const getPlayers = () => call('/players')
+// Every projected player's name, NBA team and positions, best first, for the Trades
+// tab's search. No owner: the page reads that off the rosters it already has.
+export const getPool = () => call('/pool')
 // The frozen pre-draft board -- a file the draft handoff brought, never recomputed. No
 // tab shows it any more; the Rosters tab reads its prices as "board $".
 export const getPredraft = () => call('/predraft')

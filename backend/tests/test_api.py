@@ -492,3 +492,19 @@ def test_player_stats_rows_carry_owner_live_line_and_preseason_rank():
     assert data["week_ago"] is not None
     assert top["live_games"] == 0
     assert {"fga", "fta", "mpg", "owner", "value", "stats"} <= set(top)
+
+
+def test_the_trade_search_pool_is_every_projected_player_best_first():
+    """The Trades tab's player search: the whole board, in the board's own order, so a
+    search lists the players worth trading for first. No owner -- the page reads that off
+    its rosters."""
+    from backend.fbb.api.season_app import app as season_app
+
+    response = TestClient(season_app).get("/api/pool")
+    assert response.status_code == 200, response.json()
+    players = response.json()["players"]
+    board = static_board()
+    assert [p["person_id"] for p in players] == [
+        board.scored.players[i].person_id for i in board.order
+    ]
+    assert set(players[0]) == {"person_id", "name", "team", "positions"}

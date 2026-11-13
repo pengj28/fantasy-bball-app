@@ -455,6 +455,17 @@ td.clearing { color: var(--dim); }
   border-top: 1px solid var(--line);
 }
 .trade-summary { margin: 0 0 10px; }
+/* The player search above the two sides: an inline list, not a floating dropdown, so it
+   pushes the rosters down rather than covering the one you are about to tick. */
+.trade-search { margin-bottom: 12px; }
+.trade-search-results {
+  list-style: none; margin: 4px 0 0; padding: 0; max-width: 520px;
+}
+.trade-search-results li {
+  display: flex; align-items: center; gap: 7px;
+  padding: 3px 0; border-bottom: 1px solid #1f2430;
+}
+.trade-search-results .link { white-space: nowrap; }
 /* Outlined until armed, then solid: the second click is the one that writes. */
 .record-trade { background: transparent; border-color: var(--good); color: var(--good); }
 .record-trade.armed { background: var(--good); color: #0d1018; font-weight: 600; }

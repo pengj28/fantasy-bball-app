@@ -272,6 +272,27 @@ def read_players() -> dict:
     return guard(go)
 
 
+@app.get("/api/pool")
+def read_pool() -> dict:
+    """Every projected player's name, NBA team and positions, best first: the Trades tab's
+    player search. No owner -- that comes from the rosters the page already holds, which
+    every roster write refreshes, so a search can never show a stale owner. Cheap: the
+    board is cached, and none of `/api/players`' three boards and live lines are built."""
+    def go():
+        board = static_board()
+        return {"players": [
+            {
+                "person_id": player.person_id,
+                "name": player.name,
+                "team": player.team,
+                "positions": list(player.positions),
+            }
+            for player in (board.scored.players[i] for i in board.order)
+        ]}
+
+    return guard(go)
+
+
 @app.get("/api/projections")
 def read_projections() -> dict:
     """Whether the projections are live-updated, and through which day's games."""

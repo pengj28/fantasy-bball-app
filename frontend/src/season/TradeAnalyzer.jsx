@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
+import { matches, rank } from '../shared/fold'
 import { signedStat, stat, tone } from './format'
 import ImpactTable from './Impact'
 import { LeagueBoardView } from './LeagueBoard'
@@ -20,6 +21,12 @@ import { InjuryTag } from '../shared/injuries'
 // before recording, the touched roster entries are copied as they stand, and "reverse
 // it" puts every one of them back in one batch. One at a time would be refused halfway,
 // with a player on two rosters.
+//
+// FIND A PLAYER. The search above the two sides answers "who has him?" and, with one
+// click, sets the trade up for him: his owner becomes the other side and he is ticked.
+// The names are the whole projected pool (`/api/pool`), but the OWNER is read off
+// `snap.teams` -- the rosters every write already refreshes -- so the search can never
+// say a player is on a team he has just been traded away from.
 
 export default function TradeAnalyzer({ snap, busy: appBusy, onExecute, onRestore }) {
   const names = snap.league.team_names
@@ -39,6 +46,22 @@ export default function TradeAnalyzer({ snap, busy: appBusy, onExecute, onRestor
     () => Object.fromEntries(snap.teams.map((team) => [team.name, team.roster])),
     [snap.teams],
   )
+
+  // Bring a searched player into the trade. Unlike `pick` below, this keeps the ticks on
+  // a side whose team does not change: someone who ticked their own players and then
+  // searched for the one they want should not have to tick theirs again. Only the side
+  // that switches teams loses its ticks, for `pick`'s reason.
+  function bringIn(personId, owner) {
+    const add = (list) => (list.includes(personId) ? list : [...list, personId])
+    if (owner === teamA) setASends(add)
+    else if (owner === teamB) setBSends(add)
+    else {
+      setTeamB(owner)
+      setBSends([personId])
+    }
+    setResult(null)
+    setArmed(false)
+  }
 
   // Changing either side clears the tick boxes: the ids on them belong to the team
   // that was selected a moment ago, and a stale one would be refused by the backend
@@ -111,6 +134,7 @@ export default function TradeAnalyzer({ snap, busy: appBusy, onExecute, onRestor
     <div className="tab-body">
       <section className="panel">
         <h2>Propose a trade</h2>
+        <PlayerSearch teams={snap.teams} onPick={bringIn} />
         <div className="trade-sides">
           <Side
             label="sends"
@@ -175,6 +199,110 @@ export default function TradeAnalyzer({ snap, busy: appBusy, onExecute, onRestor
           showBoard={showBoard}
           onToggleBoard={() => setShowBoard((on) => !on)}
         />
+      )}
+    </div>
+  )
+}
+
+// How many matches to list. A search is for finding one player, and the pool is ordered
+// best first, so anyone worth trading for is near the top of his own name's matches.
+const SEARCH_LIMIT = 8
+
+function PlayerSearch({ teams, onPick }) {
+  const [pool, setPool] = useState(null)
+  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+
+  // Once per visit to the tab: the pool only changes when the projections are rebuilt,
+  // and ownership -- the part that changes with every write -- does not come from here.
+  useEffect(() => {
+    let live = true
+    api.getPool()
+      .then((next) => { if (live) setPool(next.players) })
+      .catch((e) => { if (live) setError(e.message) })
+    return () => { live = false }
+  }, [])
+
+  // Every rostered player, by id. Also the only source for a player the projections
+  // do not cover -- a midseason signing the ESPN sync brought in -- who is not in the
+  // pool but can still be traded, so he is appended to it here.
+  const owners = useMemo(() => {
+    const out = new Map()
+    for (const team of teams) {
+      for (const p of team.roster) out.set(p.person_id, { ...p, owner: team.name })
+    }
+    return out
+  }, [teams])
+
+  const candidates = useMemo(() => {
+    const listed = pool || []
+    const ids = new Set(listed.map((p) => p.person_id))
+    const offPool = [...owners.values()]
+      .filter((p) => !ids.has(p.person_id))
+      .map((p) => ({ person_id: p.person_id, name: p.name, team: null, positions: p.positions }))
+    return [...listed, ...offPool]
+  }, [pool, owners])
+
+  const shown = useMemo(() => {
+    if (!query.trim()) return []
+    // A stable sort, so within one match quality the pool's best-first order holds.
+    return candidates
+      .filter((p) => matches(p.name, query))
+      .sort((a, b) => rank(a.name, query) - rank(b.name, query))
+      .slice(0, SEARCH_LIMIT)
+  }, [candidates, query])
+
+  function choose(player, owner) {
+    onPick(player.person_id, owner)
+    setQuery('')
+  }
+
+  return (
+    <div className="trade-search">
+      <input
+        className="board-search"
+        placeholder="Find a player…"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') setQuery('')
+          // Enter takes the top match, if anyone owns him.
+          const top = shown[0] && owners.get(shown[0].person_id)
+          if (event.key === 'Enter' && top) choose(shown[0], top.owner)
+        }}
+      />
+      {/* Rostered players still search without the pool: they come from the rosters. */}
+      {error && <div className="error">Only rostered players are searchable: {error}</div>}
+      {query.trim() && (
+        <ul className="trade-search-results">
+          {shown.map((player) => {
+            const owned = owners.get(player.person_id)
+            const where = [player.positions.join('/'), player.team].filter(Boolean).join(' · ')
+            return (
+              <li key={player.person_id}>
+                <span className="grow">
+                  {player.name}<InjuryTag pid={player.person_id} />
+                  {owned?.ir && <span className="mini">IR</span>}
+                  {where && <span className="dim"> {where}</span>}
+                </span>
+                {owned
+                  ? (
+                    <button
+                      className="link"
+                      title={`Set up a trade with ${owned.owner} and tick ${player.name}`}
+                      onClick={() => choose(player, owned.owner)}
+                    >
+                      {owned.owner} →
+                    </button>
+                  )
+                  : <span className="dim">Waiver wire</span>}
+              </li>
+            )
+          })}
+          {shown.length === 0 && (
+            <li className="dim">{pool || error ? 'No player by that name' : 'Loading players…'}</li>
+          )}
+        </ul>
       )}
     </div>
   )
