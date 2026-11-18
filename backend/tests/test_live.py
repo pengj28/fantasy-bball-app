@@ -373,3 +373,97 @@ def test_the_update_date_is_read_from_the_pages_byline(tmp_path):
     page.write_text("<p>no byline</p>")
     assert updated_on(page) is None
     assert updated_on(tmp_path / "missing.html") is None
+
+
+# -- players the projections do not list ---------------------------------------------
+
+BAMBA = 1628964
+UTA = 1610612762
+
+
+def _named(rows: GameRows, names: dict[int, str]) -> GameRows:
+    return replace(rows, name=np.array([names[int(p)] for p in rows.person_id]))
+
+
+def test_a_player_the_page_does_not_list_is_projected_from_his_games():
+    """Mo Bamba: 20 minutes a game, and not on the saved page. He used to drop out of the
+    pool, so his roster slot was valued as a waiver stand-in. Now he is added, starting
+    from the fitted population prior and moved by his games."""
+    listed = _on("DEN", _player("Listed", positions=("C",)))
+    big = np.array([3.0, 5.0, 1.0, 1.5, 0.5, 7.5, 7.0, 1.0, 0.5, 2.0, 1.0, 2.5])
+    rows = _named(_rows([(BAMBA, UTA, big, 22.0)] * 8 + [(listed.person_id, DEN, _line(listed), 30.0)]),
+                  {BAMBA: "Mo Bamba", listed.person_id: "Listed"})
+    fit = load_covariance_fit()
+
+    added = live.unprojected_players([listed], rows, fit, listed={BAMBA: "C", listed.person_id: "C"})
+
+    assert [p.name for p in added] == ["Mo Bamba"]          # nobody listed is duplicated
+    bamba = added[0]
+    prior = fit.unprojected
+    assert bamba.person_id == BAMBA and bamba.team == "UTA"
+    assert bamba.positions == ("C",)                         # read through the page's own map
+    assert bamba.live_games == 8 and bamba.gp == prior.gp
+    assert bamba.pf_source == "unprojected"
+    assert bamba.projection_error is not None
+    blk, reb = RAW_STATS.index("blk"), RAW_STATS.index("reb")
+    # Between the population and his games, and most of the way to his games: the prior's
+    # error is the spread of a whole population, not of one man's projection.
+    assert prior.mean[blk] < bamba.blk < 2.0
+    assert bamba.blk - prior.mean[blk] > 0.5 * (2.0 - prior.mean[blk])
+    assert prior.mean[reb] < bamba.reb < 7.0
+    assert bamba.pts == pytest.approx(2 * bamba.fgm + bamba.fg3m + bamba.ftm)
+
+
+def test_unlisted_players_need_names_and_the_fit_section():
+    """Without the NBA's spelling there is nothing to call him, and without section 6
+    there is no prior: both leave the pool exactly as the page has it."""
+    rows = _rows([(BAMBA, UTA, np.ones(len(RAW_STATS)), 20.0)])
+    fit = load_covariance_fit()
+    assert live.unprojected_players([], rows, fit, listed={}) == []
+    named = _named(rows, {BAMBA: "Mo Bamba"})
+    assert live.unprojected_players([], named, replace(fit, unprojected=None), listed={}) == []
+    # And with neither problem, a player the NBA lists nowhere covers no slot at all.
+    assert live.unprojected_players([], named, fit, listed={})[0].positions == ()
+
+
+def test_a_synthetic_id_rookie_is_matched_by_name_not_added_twice():
+    """`align_ids` moves a synthetic-id rookie's games onto his projection; only what is
+    left over is unlisted."""
+    rookie = _player("Cooper Flagg", person_id=900_000_123)
+    rows = _named(_rows([(1642843, DEN, _line(rookie), 30.0)]), {1642843: "Cooper Flagg"})
+    assert live.unprojected_players([rookie], rows, listed={}) == []
+
+
+def test_the_position_map_is_learned_from_the_page():
+    players = [_player(positions=("PG", "SG")) for _ in range(3)] + [_player(positions=("SG",))]
+    listed = {p.person_id: "G" for p in players}
+    assert live.position_map(players, listed) == {"G": ("PG", "SG")}
+
+
+def test_the_season_helper_adds_an_unlisted_player_to_the_pool(tmp_path, monkeypatch):
+    """End to end: the saved page plus one stranger in the logs. Only the season helper
+    sees him; the draft helper and scripts see the page exactly."""
+    import json
+
+    from backend.fbb.projections.pool import load_pool
+
+    path = tmp_path / "game_logs_live.npz"
+    line = np.array([3.0, 5.0, 1.0, 1.5, 0.5, 7.5, 7.0, 1.0, 0.5, 2.0, 1.0, 2.5])
+    rows = _rows([(BAMBA, UTA, line, 22.0)] * 3)
+    np.savez_compressed(
+        path, season=np.array(rows.season), game_person=rows.person_id,
+        game_team=rows.team_id, game_id=rows.game_id, game_date=rows.date,
+        game_stats=rows.stats, game_minutes=rows.minutes,
+        game_name=np.array(["Mo Bamba"] * 3),
+    )
+    monkeypatch.setenv("FBB_LIVE_LOGS_PATH", str(path))
+    # The map is learned from the page, so the page's centres need their listing too.
+    centres = {str(p.person_id): "C" for p in load_pool().players if p.positions == ("C",)}
+    live.positions_path().write_text(json.dumps({**centres, str(BAMBA): "C"}))
+    monkeypatch.setattr(workspace, "_active", None)
+
+    workspace._active = workspace.DRAFT
+    assert BAMBA not in load_pool().by_id()
+    workspace._active = workspace.SEASON
+    bamba = load_pool().by_id()[BAMBA]
+    assert bamba.live_games == 3 and bamba.positions == ("C",) and bamba.team == "UTA"

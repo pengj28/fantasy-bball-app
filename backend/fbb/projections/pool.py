@@ -70,18 +70,21 @@ def load_pool(
     # on. That is the same class of bug the call-time settings rule exists to prevent --
     # here the cache, not an import, is what would freeze the stale answer.
     # The live layer is in the key as the game-log file, the record of today's logged
-    # finals, and the cutoff day that decides which of the logs' rows are finished -- or
-    # None when it is off: in the draft helper, in scripts, or before the first fetch.
+    # finals, the cutoff day that decides which of the logs' rows are finished, and the
+    # NBA's listed positions (which name the slots an unlisted player fills) -- or None
+    # when it is off: in the draft helper, in scripts, or before the first fetch.
     logs = live_module.logs_path() if live and live_module.live_enabled() else None
     live_key = None
     if logs and logs.exists():
         from ..espn.matchups import cutoff
 
         finals = live_module.finals_path()
+        positions = live_module.positions_path()
         live_key = (
             str(logs), logs.stat().st_mtime_ns,
             finals.stat().st_mtime_ns if finals.exists() else 0, cutoff().isoformat(),
             before.isoformat() if before else None,
+            positions.stat().st_mtime_ns if positions.exists() else 0,
         )
     return _load_cached(
         str(resolved), proj_mtime, ovr_mtime, pf_mtime, "pf" in get_settings().categories,
@@ -161,11 +164,17 @@ def _load_cached(
     # page predates every game and loses none. Hashtag's in-season error is smaller than
     # the preseason Omega, so after a re-save the update leans on new games a little more
     # than it should -- far smaller than counting the season twice.
+    #
+    # A PLAYER THE PAGE DOES NOT LIST IS ADDED from his games (`live.unprojected_players`),
+    # after the listed ones so their order is the page's. With EVERY game: the page cannot
+    # know anything about a man it does not list, so its date excludes nothing of his.
     if live_key is not None:
         before = date.fromisoformat(live_key[4]) if live_key[4] else None
         rows = live_module.load_rows(before=before, since=updated_on(path))
         if rows is not None:
             fouled = live_module.apply_live(fouled, rows)
+            every = live_module.load_rows(before=before)
+            fouled = [*fouled, *live_module.unprojected_players(fouled, every)]
     final = apply_overrides(fouled)
 
     return Pool(

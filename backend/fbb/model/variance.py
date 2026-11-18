@@ -32,7 +32,7 @@ cannot recur through the G-score layer, and the two have been allowed to diverge
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Sequence
@@ -358,11 +358,34 @@ class CovarianceFit:
     #: converts it to one here. None in a hand-built fit, which skips that conversion.
     reference_fta: float | None = None
 
+    #: The prior for a player the projections do not list (section 6), or None in a fit
+    #: without one -- the live layer then adds nobody. Read only by `projections/live.py`.
+    unprojected: Unprojected | None = None
+
     @property
     def projection_error(self) -> np.ndarray:
         """(12, 12) over RAW_STATS. The error covariance of the preseason projections.
         A live-updated player carries his own instead; read `projection_errors`."""
         return self.projection_skill * self.carry_forward_error
+
+
+@dataclass(frozen=True)
+class Unprojected:
+    """Section 6 of `build_covariance_fit.py`: what a player the projections do not list
+    is, before his games say otherwise -- the average line of players a projection knows
+    little about, and how far their true rates spread around it."""
+
+    mean: np.ndarray            # (12,) per-game, over RAW_STATS
+    error: np.ndarray           # (12, 12) over RAW_STATS, per-game units squared
+    mpg: float
+    gp: int
+    reference_fta: float
+
+    def fit(self, base: CovarianceFit) -> CovarianceFit:
+        """`base` with this prior's error in Omega's place, for `live.posterior`: its
+        error IS the prior's whole error, so the projection-skill share is 1."""
+        return replace(base, carry_forward_error=self.error, projection_skill=1.0,
+                       reference_fta=self.reference_fta)
 
 
 def load_covariance_fit(path: Path | None = None) -> CovarianceFit:
@@ -390,6 +413,19 @@ def _load_covariance_fit(path: str) -> CovarianceFit:
         projection_skill=float(raw["projection_skill"]),
         replaceable_share=float(raw["replaceable_absence_share"]),
         drift_error=np.array(raw["drift_error"], dtype=float),
+        reference_fta=float(raw["reference_fta"]),
+        unprojected=_unprojected(raw.get("unprojected")),
+    )
+
+
+def _unprojected(raw: dict | None) -> Unprojected | None:
+    if raw is None:
+        return None
+    return Unprojected(
+        mean=np.array(raw["mean"], dtype=float),
+        error=np.array(raw["error"], dtype=float),
+        mpg=float(raw["mpg"]),
+        gp=int(raw["gp"]),
         reference_fta=float(raw["reference_fta"]),
     )
 

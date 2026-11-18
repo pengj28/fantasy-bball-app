@@ -42,6 +42,10 @@ function pfHint(row) {
   }
   if (row.pf_source === 'override') return 'Your own override.'
   if (row.pf_source === 'bbref_sps') return 'Basketball-Reference SPS projection.'
+  if (row.pf_source === 'unprojected') {
+    return 'Not on the projections page: every stat, fouls included, is projected from '
+      + 'his games this season.'
+  }
   if (row.pf_source && row.pf_source.startsWith('logs_')) {
     return `Modelled from ${row.pf_source.slice(5)} per-minute foul rate x projected MPG.`
   }

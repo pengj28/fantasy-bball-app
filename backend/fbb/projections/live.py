@@ -53,6 +53,15 @@ WHAT IT ASSUMES, stated rather than buried:
   * Availability (gp) is NOT updated. Hashtag's GP is a durability forecast, and missed
     games come in spells, so a first-week absence says little about March. Injuries
     still reach the model through the IR flag and a Hashtag re-save.
+
+A PLAYER THE PAGE DOES NOT LIST IS ADDED, NOT DROPPED (`unprojected_players`). Hashtag's
+full list stops at ~430 players, so a man it gave no role -- a summer camp cut who signed
+in October, a two-way rookie -- has games in the logs and no projection to update, and
+used to fall out of the pool: on a roster he was valued as a waiver stand-in, and on the
+wire he did not exist. Mo Bamba, 20 mpg and 1.7 blocks through 11 games, was the case
+that showed it. Such a player now starts from a fitted POPULATION prior (section 6 of
+`build_covariance_fit.py`) and is updated by the same posterior as everyone else, with
+that population's own, much wider, error in Omega's place.
 """
 from __future__ import annotations
 
@@ -405,6 +414,107 @@ def align_ids(rows, players: Sequence[PlayerProjection]):
     return replace(rows, person_id=person_id)
 
 
+# -- players the projections do not list ----------------------------------------------
+
+def unprojected_players(
+    players: Sequence[PlayerProjection], rows, fit: CovarianceFit | None = None,
+    listed: dict[int, str] | None = None,
+) -> list[PlayerProjection]:
+    """Every player with games in `rows` whom `players` does not list, projected from his
+    games. Empty without game rows, without names in them, or without the fit's section 6.
+
+    His prior is the fitted population line (`variance.Unprojected`), not the bottom of
+    the page: backtested out of sample (`check_unprojected.py`, fit on 2024-25, scored on
+    2025-26 against the rest of the season), it cut the error of the average-so-far by
+    41% after two games and 15% after ten for a player getting 15+ minutes, and the
+    prior's own wide error is what lets the games take over that fast. The carry-forward
+    error in its place did WORSE than ignoring the prior by 15 games (1.047): it holds
+    blocks to 0.17 either side of the population's, because it measures a man against
+    himself.
+
+    GP is the population's median and, as for everyone, never updated. Positions are the
+    NBA's listing, read as the eligibility the page most often gives a player with that
+    listing (`position_map`); a player the NBA lists nowhere gets none, so he covers no
+    slot rather than a wrong one.
+    """
+    fit = fit or load_covariance_fit()
+    if fit.unprojected is None or rows is None or rows.name is None:
+        return []
+    rows = align_ids(rows, players)
+    known = {p.person_id for p in players}
+    names: dict[int, str] = {}
+    for pid, name in zip(rows.person_id.tolist(), rows.name.tolist()):
+        if pid not in known:
+            names.setdefault(pid, str(name))
+    if not names:
+        return []
+
+    listed = read_positions() if listed is None else listed
+    eligible = position_map(players, listed)
+    prior = fit.unprojected
+    priors = [
+        PlayerProjection(
+            person_id=pid, name=name,
+            positions=eligible.get(listed.get(pid), ()),
+            gp=prior.gp, mpg=prior.mpg, pf_source="unprojected",
+            **{stat: float(prior.mean[c]) for c, stat in enumerate(RAW_STATS)},
+        )
+        for pid, name in sorted(names.items())
+    ]
+    return apply_live(priors, rows, prior.fit(fit))
+
+
+def position_map(
+    players: Sequence[PlayerProjection], listed: dict[int, str],
+) -> dict[str, tuple[str, ...]]:
+    """NBA listing ("G", "F-C", ...) -> the eligibility the projections most often give a
+    player the NBA lists that way. Learned from the page itself, so it follows the source's
+    eligibility (ESPN's, for Hashtag) instead of a hand-written table. On the 2026-27 page:
+    C -> C, F -> SF/PF, F-C -> PF/C, G -> PG/SG, G-F -> SG/SF."""
+    from collections import Counter, defaultdict
+
+    seen: dict[str, Counter] = defaultdict(Counter)
+    for p in players:
+        nba = listed.get(p.person_id)
+        if nba and p.positions:
+            seen[nba][tuple(p.positions)] += 1
+    return {nba: counts.most_common(1)[0][0] for nba, counts in seen.items()}
+
+
+def positions_path() -> Path:
+    """The NBA's listed position per player this season, beside the logs, so the test
+    suite's redirect of the logs moves it too."""
+    return logs_path().with_name(f"nba_positions_{current_season()}.json")
+
+
+def read_positions() -> dict[int, str]:
+    import json
+
+    path = positions_path()
+    try:
+        raw = json.loads(path.read_text()) if path.exists() else {}
+    except (ValueError, OSError):
+        return {}
+    return {int(pid): pos for pid, pos in raw.items()}
+
+
+def fetch_positions() -> None:
+    """Every player's listed position from the NBA's player index. NETWORK CALL, one
+    request for the whole league."""
+    import json
+
+    from nba_api.stats.endpoints import playerindex
+
+    raw = playerindex.PlayerIndex(season=current_season(), league_id="00", timeout=60)
+    result = raw.get_dict()["resultSets"][0]
+    pid, pos = result["headers"].index("PERSON_ID"), result["headers"].index("POSITION")
+    listed = {str(row[pid]): row[pos] for row in result["rowSet"] if row[pos]}
+    path = positions_path()
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(json.dumps(listed, indent=0, sort_keys=True))
+    partial.replace(path)
+
+
 # -- game by game: today's finals -------------------------------------------------------
 #
 # The 8 AM refresh folds in a whole night at once. Between refreshes, `poll_games` (run
@@ -588,11 +698,18 @@ def refresh_boundary(now: datetime | None = None) -> datetime:
 def refresh(now: datetime | None = None) -> bool:
     """Fetch the season's game logs if the cache is missing or predates the latest 8 AM.
     NETWORK CALL. Returns whether it fetched. Raises on a failed fetch: the old cache stays
-    in place, so a failure costs freshness and nothing else, and the next check retries."""
+    in place, so a failure costs freshness and nothing else, and the next check retries.
+
+    The players' listed positions come along with the logs, once a day, and on their own
+    if the file is missing: they only name the slots a player the page does not list can
+    fill (`unprojected_players`), and they change when someone signs."""
     from ..sim.gamelogs import fetch_game_logs
 
     path = logs_path()
-    if path.exists() and datetime.fromtimestamp(path.stat().st_mtime) >= refresh_boundary(now):
-        return False
-    fetch_game_logs(current_season(), path=path)
-    return True
+    fresh = path.exists() and \
+        datetime.fromtimestamp(path.stat().st_mtime) >= refresh_boundary(now)
+    if not fresh:
+        fetch_game_logs(current_season(), path=path)
+    if not fresh or not positions_path().exists():
+        fetch_positions()
+    return not fresh

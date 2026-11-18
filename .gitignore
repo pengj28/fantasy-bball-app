@@ -21,6 +21,8 @@ backend/data/*.html
 # (projections/live.py), so committing it would churn daily and be stale on arrival.
 # When the season ends, fetch it once more and move this line to the next season.
 backend/data/game_logs_2026-27.npz
+# The NBA's listed positions, refetched with the logs above for the same reason.
+backend/data/nba_positions_*.json
 
 # NOT IGNORED, deliberately: backend/data/pf_rates.json
 #

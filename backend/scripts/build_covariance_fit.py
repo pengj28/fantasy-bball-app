@@ -54,6 +54,17 @@ FOUR THINGS ARE FITTED, and each is checked against something before it is writt
    covariance plus the rest-average's sampling noise). The gap is the error that does
    NOT shrink with games. It is stable across checkpoints (PTS 2.1-2.6 from 10 to 30
    games, 1.4 at 5), so one matrix, averaged over DRIFT_CHECKPOINTS, is the fit.
+
+6. UNPROJECTED PLAYERS, for the live projections' players the saved page does not list
+   (`live.unprojected_players`). Such a player has no projection to update, so his prior
+   is the POPULATION he comes from: players a projection knows little about -- no
+   regular role the season before (`unprojected_ids`) -- who then held a role for
+   `MIN_GAMES_REGULAR` games. The prior mean is their average per-game line; its error
+   is the spread of their true rates around it, measured like (3): residual covariance
+   less each season's sampling noise. NOT the carry-forward error: that is the error of
+   projecting a man from HIS OWN last season, and blocks are stable enough year to year
+   that it allows 0.17 a game, where an unknown centre and an unknown guard differ by
+   more than one. `check_unprojected.py` backtests it out of sample.
 """
 from __future__ import annotations
 
@@ -95,6 +106,12 @@ DRIFT_CHECKPOINTS = (5, 10, 15, 20, 30)
 #: A player needs this many games in the fit season to be replayed: the last checkpoint
 #: plus enough games left to average against.
 MIN_GAMES_DRIFT = 40
+
+#: Section 6: under this many minutes a game the season before, a player counts as one a
+#: projection knows little about. STRUCTURAL, from where the source runs out: the
+#: 2026-27 Hashtag page's rows 350-400 average 11.0 mpg and its last 50 average 6.4, so a
+#: man who played under 12 is one it lists at the very bottom or drops.
+UNPROJECTED_MAX_PRIOR_MPG = 12.0
 
 assert tuple(CATEGORY_COLUMNS) == RAW_STATS, "game-log columns must match RAW_STATS"
 COL = {stat: i for i, stat in enumerate(RAW_STATS)}
@@ -338,12 +355,84 @@ def fit_drift(prior: dict, rows: GameRows, coef, fit: CovarianceFit) -> tuple[np
     return (V * np.clip(w, 0.0, None)) @ V.T, len(ids)
 
 
+def unprojected_ids(prior: dict, fit: dict, min_games: int = MIN_GAMES_REGULAR) -> list[int]:
+    """Section 6's population: no regular role the season before -- absent, under
+    `MIN_GAMES_CARRY` games, or under `UNPROJECTED_MAX_PRIOR_MPG` -- and at least
+    `min_games` games in the fit season."""
+    def known(p):
+        return (p in prior and prior[p][0] >= MIN_GAMES_CARRY
+                and prior[p][3] >= UNPROJECTED_MAX_PRIOR_MPG)
+
+    return [p for p in fit if fit[p][0] >= min_games and not known(p)]
+
+
+def fit_unprojected(prior: dict, fit: dict) -> dict:
+    """Section 6: the prior for a player with no projection, and its error."""
+    ids = unprojected_ids(prior, fit)
+    means = np.array([fit[p][1] for p in ids])
+    center = means.mean(axis=0)
+    resid = means - center
+    error = resid.T @ resid / len(ids) - np.mean([fit[p][2] for p in ids], axis=0)
+    w, V = np.linalg.eigh((error + error.T) / 2)
+    error = (V * np.clip(w, 0.0, None)) @ V.T
+    fta = means[:, COL["fta"]]
+    return {
+        "mean": center,
+        "error": error,
+        "mpg": float(np.mean([fit[p][3] for p in ids])),
+        # Games played, as Hashtag's GP column is: a season total.
+        "gp": int(np.median([fit[p][0] for p in ids])),
+        # As `reference_fta`, for this population's volume.
+        "reference_fta": float(np.sqrt((fta ** 2).mean())),
+        "players": len(ids),
+    }
+
+
+def unprojected_payload(unprojected: dict) -> dict:
+    return {
+        "mean": [round(float(v), 4) for v in unprojected["mean"]],
+        "error": [[round(float(v), 5) for v in row] for row in unprojected["error"]],
+        "mpg": round(unprojected["mpg"], 2),
+        "gp": unprojected["gp"],
+        "reference_fta": round(unprojected["reference_fta"], 3),
+        "players": unprojected["players"],
+    }
+
+
+def write_unprojected_only(args) -> int:
+    """`--only unprojected`: fit section 6 and merge it into the existing file, leaving
+    every other number as it was. Section 4 reads whatever projections page is saved now,
+    so a full rebuild would also move `projection_skill` with the page (0.6785 -> 0.6784
+    on 2026-11-18) -- a refit nobody asked for, of a constant everything is priced off."""
+    path = Path(args.out)
+    out = json.loads(path.read_text(encoding="utf-8"))
+    if (out["fit_season"], out["prior_season"]) != (args.fit, args.prior):
+        print(f"   !! {path} was fitted on {out['fit_season']} / {out['prior_season']}; "
+              f"refusing to merge a section fitted on {args.fit} / {args.prior}")
+        return 1
+    prior = season_lines(load_game_rows(args.prior))
+    fit = season_lines(load_game_rows(args.fit))
+    print("6. unprojected players")
+    unprojected = fit_unprojected(prior, fit)
+    print(f"   {unprojected['players']} players, {unprojected['mpg']:.1f} mpg, "
+          f"median {unprojected['gp']} games")
+    out["unprojected"] = unprojected_payload(unprojected)
+    out["samples"]["unprojected_players"] = unprojected["players"]
+    path.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
+    print(f"merged into {path}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--fit", default="2025-26", help="season the fit is measured on")
     ap.add_argument("--prior", default="2024-25", help="season before it")
     ap.add_argument("--out", default=str(COVARIANCE_FIT_PATH))
+    ap.add_argument("--only", choices=("unprojected",),
+                    help="fit one section and merge it into the existing --out file")
     args = ap.parse_args()
+    if args.only == "unprojected":
+        return write_unprojected_only(args)
 
     fit_rows, prior_rows = load_game_rows(args.fit), load_game_rows(args.prior)
 
@@ -417,6 +506,15 @@ def main() -> int:
     print("   per-game sd: " + " ".join(
         f"{s} {np.sqrt(drift[j, j]):.2f}" for j, s in enumerate(RAW_STATS)))
 
+    print("6. unprojected players")
+    unprojected = fit_unprojected(prior_lines, fit_lines)
+    print(f"   {unprojected['players']} players, {unprojected['mpg']:.1f} mpg, "
+          f"median {unprojected['gp']} games")
+    print("   mean: " + " ".join(
+        f"{s} {unprojected['mean'][j]:.2f}" for j, s in enumerate(RAW_STATS)))
+    print("   sd:   " + " ".join(
+        f"{s} {np.sqrt(unprojected['error'][j, j]):.2f}" for j, s in enumerate(RAW_STATS)))
+
     out = {
         "generated": date.today().isoformat(),
         "fit_season": args.fit,
@@ -439,8 +537,10 @@ def main() -> int:
         "projection_skill": round(float(skill), 4),
         "reference_fta": round(reference_fta(prior_lines, fit_lines), 3),
         "drift_error": [[round(float(v), 5) for v in row] for row in drift],
+        "unprojected": unprojected_payload(unprojected),
         "samples": {"noise_players": n_noise, "carry_forward_players": n_carry,
-                    "skill_players": n_skill, "drift_players": n_drift},
+                    "skill_players": n_skill, "drift_players": n_drift,
+                    "unprojected_players": unprojected["players"]},
     }
     Path(args.out).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     print(f"wrote {args.out}")
