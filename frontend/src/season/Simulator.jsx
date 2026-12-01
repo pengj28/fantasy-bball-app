@@ -21,6 +21,11 @@ import { InjuryTag } from '../shared/injuries'
 // instead of a toggle. The simulation starts from those real totals and plays only the
 // days left. "Simulate every matchup" runs the whole week's slate on default lineups.
 //
+// A GAME UNDER WAY IS PART FACT, PART DRAW. A player ESPN started tonight shows his line
+// so far (dashed amber), which is in the score already; the sim draws only the minutes
+// he has left. While NBA games are on, the page refreshes itself once a minute and re-runs
+// whatever is on screen, keeping the days you switched off.
+//
 // A PLAYER'S GAME COUNTS FOR THE TEAM HE IS ON THAT DAY. An accepted trade moves nobody
 // until ESPN processes it, so a player traded mid-week has a row on both teams, each
 // playable only on its own days (`on_team`); the other days show ⇄. Toggles are keyed by
@@ -35,6 +40,10 @@ function dayLetter(iso) {
 }
 const RUN_LABELS = { 1: '1×', 10: '10×', 100: '100×', 1000: '1,000×', 10000: '10,000×' }
 
+// How often the page re-reads tonight's games while any are on. The server reads ESPN at
+// most this often anyway.
+const LIVE_REFRESH_MS = 60_000
+
 export default function Simulator({ version, me }) {
   const [setup, setSetup] = useState(null)
   const [week, setWeek] = useState(null)
@@ -46,6 +55,7 @@ export default function Simulator({ version, me }) {
   const [stale, setStale] = useState(false)
   const [busy, setBusy] = useState(false)
   const [slate, setSlate] = useState(null)        // every pairing of the week, simulated
+  const [tick, setTick] = useState(0)              // bumped by each live refresh
 
   useEffect(() => {
     let live = true
@@ -69,6 +79,29 @@ export default function Simulator({ version, me }) {
       .catch((e) => { if (live) setError(e.message) })
     return () => { live = false }
   }, [version, week, me])
+
+  // While games are on: re-read the week once a minute, keeping the days switched off
+  // by hand, then (below) re-run whatever is on screen.
+  const gamesOn = setup?.matchup?.games_on || 0
+  useEffect(() => {
+    if (!gamesOn) return undefined
+    const id = setInterval(() => {
+      api.getSimulator(week)
+        .then((next) => {
+          setSetup(next)
+          setDays((current) => mergeDays(current, next))
+          setTick((t) => t + 1)
+        })
+        .catch(() => {})                // a failed look keeps the last one on screen
+    }, LIVE_REFRESH_MS)
+    return () => clearInterval(id)
+  }, [gamesOn, week])
+
+  useEffect(() => {
+    if (!tick || busy) return
+    if (slate) runSlate()
+    if (result && !stale) run(result.runs)
+  }, [tick])                            // eslint-disable-line react-hooks/exhaustive-deps
 
   const teams = useMemo(
     () => Object.fromEntries((setup?.teams || []).map((t) => [t.name, t])),
@@ -187,9 +220,14 @@ export default function Simulator({ version, me }) {
                 {' · '}
                 {matchup.finished_days > 0
                   ? `${matchup.finished_days} ${matchup.finished_days === 1 ? 'day' : 'days'} played — simulating from the real score`
-                  : matchup.final_today > 0 ? 'first day in progress' : 'nothing played yet'}
+                  : matchup.final_today > 0 || matchup.live_today > 0 ? 'first day in progress' : 'nothing played yet'}
                 {matchup.final_today > 0
                   && ` · ${matchup.final_today} ${matchup.final_today === 1 ? 'box score' : 'box scores'} from today’s finals counted`}
+                {matchup.live_today > 0 && (
+                  <span title="A started player's line so far is in the score; the sim draws his projected minutes less what he has played, never more than the game has left. Refreshed every minute while games are on.">
+                    {` · ${matchup.live_today} ${matchup.live_today === 1 ? 'player' : 'players'} mid-game, the rest of each game simulated`}
+                  </span>
+                )}
                 <span title="A game counts the moment it is final and in the NBA's logs (checked every 5 minutes while games are on). At 8 AM the day hands over to ESPN's own box scores.">
                   {' · games count as they go final'}
                 </span>
@@ -216,9 +254,11 @@ export default function Simulator({ version, me }) {
           </div>
         )}
         {slate && <Slate slate={slate} onPick={pick} me={me} />}
-        {/* Shown once anything real is counted -- a finished day or one of today's
-            finals -- not only after a full day, or a matchup's first night has no score. */}
-        {(matchup?.finished_days > 0 || matchup?.final_today > 0) && sideA && sideB && (
+        {/* Shown once anything real is counted -- a finished day, one of today's finals
+            or a line so far -- not only after a full day, or a matchup's first night has
+            no score. */}
+        {(matchup?.finished_days > 0 || matchup?.final_today > 0 || matchup?.live_today > 0)
+          && sideA && sideB && (
           <SoFar a={sideA} b={sideB} categories={setup.categories} />
         )}
         {!setup.schedule_available && (
@@ -302,6 +342,22 @@ function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
                   )}
                 </td>
                 {setupDays.map((d, i) => {
+                  // His game under way tonight: the line so far is banked, the rest drawn.
+                  if (p.live && p.live.day === i) {
+                    const g = p.live
+                    return (
+                      <td key={d} className="day">
+                        <span
+                          className="played live-today"
+                          title={`${dayLabel(d)}, ${g.status}: ${g.minutes} min played, `
+                            + `${g.minutes_left} more expected (drawn as ${Math.round(g.rest * 100)}% of a game). `
+                            + `So far: ${statLine(g.line)}`}
+                        >
+                          {g.line[STAT.pts]}
+                        </span>
+                      </td>
+                    )
+                  }
                   // A finished day, or a game already final on today's unfinished one:
                   // played, its box score is in the starting total, never simulated.
                   if (finished?.[i] || p.actual?.[i] || p.over?.[i]) {
@@ -316,7 +372,7 @@ function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
                           >
                             {line[STAT.pts]}
                           </span>
-                        ) : <span className="no-game" title={`${dayLabel(d)}: ${final ? 'his team’s game is final and he has no box score (did not play)' : 'did not count'}`}>–</span>}
+                        ) : <span className="no-game" title={`${dayLabel(d)}: ${final ? 'his team’s game has started or ended and he is not counting for this team (benched, or did not play)' : 'did not count'}`}>–</span>}
                       </td>
                     )
                   }
@@ -342,7 +398,9 @@ function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
                     </td>
                   )
                 })}
-                <td className="num">{countOn(on)}</td>
+                <td className="num" title={p.live?.rest > 0 ? 'Whole games, plus the rest of tonight’s' : undefined}>
+                  {countOn(on)}{p.live?.rest > 0 ? '+' : ''}
+                </td>
                 <td className="num dim">{p.per_game.pts.toFixed(1)}</td>
                 <td className="num dim">{p.per_game.reb.toFixed(1)}</td>
                 <td className="num dim">{p.per_game.ast.toFixed(1)}</td>
@@ -357,7 +415,7 @@ function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
       {team.actual?.others?.length > 0 && (
         <p className="note">
           Also counted, no longer in this lineup:{' '}
-          {team.actual.others.map((o) => `${o.name} ${o.line[STAT.pts]} pts (${dayLabel(o.day)})`).join(', ')}
+          {team.actual.others.map((o) => `${o.name} ${o.line[STAT.pts]} pts (${dayLabel(o.day)}${o.status ? `, ${o.status}` : ''})`).join(', ')}
         </p>
       )}
     </div>
@@ -365,7 +423,8 @@ function Lineup({ team, setupDays, finished, days, onToggle, onReset }) {
 }
 
 // The real score so far: each category from finished days, as ESPN has them, plus
-// today's games that are final and in the NBA's logs.
+// today's games that are final and in the NBA's logs, plus the lines so far of games
+// under way.
 function SoFar({ a, b, categories }) {
   const ta = a.actual.totals
   const tb = b.actual.totals
@@ -413,7 +472,7 @@ function Slate({ slate, onPick, me }) {
           <th className="num">win</th>
           <th />
           <th className="num" title="Category score from finished days and today's final games">so far</th>
-          <th className="num" title="Games each side has left">games left</th>
+          <th className="num" title="Whole games each side has left, and players mid-game tonight">games left</th>
         </tr>
       </thead>
       <tbody>
@@ -428,7 +487,10 @@ function Slate({ slate, onPick, me }) {
               <td className="num heat" style={{ background: heat(m.b + m.tie / 2) }}>{pct(m.b, 0)}</td>
               <td />
               <td className="num dim">{m.so_far ? `${m.so_far[0]}–${m.so_far[1]}${m.so_far[2] ? `–${m.so_far[2]}` : ''}` : '—'}</td>
-              <td className="num dim">{m.games_left[0]}–{m.games_left[1]}</td>
+              <td className="num dim">
+                {m.games_left[0]}–{m.games_left[1]}
+                {m.live?.some(Boolean) && ` · ${m.live[0]}–${m.live[1]} live`}
+              </td>
             </tr>
           )
         })}
@@ -640,6 +702,12 @@ function BoxScores({ name, side, team, days, setupDays, stale, categories }) {
             // The k-th game was played on the k-th day switched on -- unless the lineup
             // has been edited since this run, in which case the days are not known.
             const onDays = stale ? [] : setupDays.filter((_, i) => days[dayKey(name, row.person_id)]?.[i])
+            // The rest of tonight's game under way, when there is one, comes first.
+            const gameLabel = (k) => {
+              if (row.rest_of_today && k === 0) return 'Tonight, the rest'
+              const j = row.rest_of_today ? k - 1 : k
+              return onDays[j] ? dayLabel(onDays[j]) : `Game ${k + 1}`
+            }
             const expanded = open[row.person_id]
             const lines = [
               <tr
@@ -661,7 +729,7 @@ function BoxScores({ name, side, team, days, setupDays, stale, categories }) {
             if (expanded) {
               row.games.forEach((g, k) => lines.push(
                 <tr key={`${row.person_id}-${k}`} className="box-game">
-                  <td className="name dim">{onDays[k] ? dayLabel(onDays[k]) : `Game ${k + 1}`}</td>
+                  <td className="name dim">{gameLabel(k)}</td>
                   <td />
                   <StatCells line={g} showPf={showPf} />
                 </tr>,
@@ -700,21 +768,43 @@ function dayKey(team, personId) {
   return `${team}|${personId}`
 }
 
-// Days switched ON to simulate. A finished day is never on: it has been played, and its
-// box score is already in the starting total. Nor is a game already final today. Nor is a day he is on another roster.
+// Whether a day can be switched on at all. A finished day cannot: it has been played,
+// and its box score is already in the starting total. Nor a day his team's game has
+// started (final, or under way: its rest is drawn server-side). Nor a day he is on
+// another roster.
+function dayOpen(setup, p, i) {
+  return !(setup.finished || [])[i] && !p.actual?.[i] && !p.over?.[i]
+    && (!p.on_team || p.on_team[i])
+}
+
+// Days switched ON to simulate: every open day his team plays.
 function initialDays(setup) {
   const out = {}
-  const done = setup.finished || []
   for (const team of setup.teams) {
     for (const p of team.players) {
-      out[dayKey(team.name, p.person_id)] = setup.days.map((d, i) => !done[i]
-        && !p.actual?.[i] && !p.over?.[i]
-        && (!p.on_team || p.on_team[i]) && (p.scheduled
-        ? p.scheduled[i]
-        : setup.fallback_days.includes((new Date(`${d}T00:00:00`).getDay() + 6) % 7)))
+      out[dayKey(team.name, p.person_id)] = setup.days.map((d, i) => dayOpen(setup, p, i)
+        && (p.scheduled
+          ? p.scheduled[i]
+          : setup.fallback_days.includes((new Date(`${d}T00:00:00`).getDay() + 6) % 7)))
     }
   }
   return out
+}
+
+// A live refresh of the same week: keep each player's toggles, but switch off any day
+// that has since closed -- a game tipped, or went final. A row that is new gets defaults.
+function mergeDays(current, setup) {
+  const fresh = initialDays(setup)
+  for (const team of setup.teams) {
+    for (const p of team.players) {
+      const key = dayKey(team.name, p.person_id)
+      const prev = current[key]
+      if (prev && prev.length === fresh[key].length) {
+        fresh[key] = prev.map((on, i) => on && dayOpen(setup, p, i))
+      }
+    }
+  }
+  return fresh
 }
 
 function statLine(line) {

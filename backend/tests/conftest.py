@@ -40,6 +40,19 @@ os.environ.pop("ESPN_SWID", None)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
+@pytest.fixture(autouse=True)
+def _no_espn_scoreboard(monkeypatch):
+    """ESPN's public scoreboard (`espn.live_games`) is read with no cookies, so nothing
+    else stops a test reaching it. Every test sees an empty slate unless it passes its
+    own `scoreboard`."""
+    from backend.fbb.espn import live_games
+
+    live_games._clocks.clear()
+    monkeypatch.setattr(live_games, "fetch_scoreboard", lambda day, **kw: {"events": []})
+    yield
+    live_games._clocks.clear()
+
+
 HEADERS = ["R#", "PLAYER", "ADP", "POS", "TEAM", "GP", "MPG", "FG%", "FT%",
            "3PM", "PTS", "TREB", "AST", "STL", "BLK", "TO", "TOTAL"]
 

@@ -410,3 +410,86 @@ def test_a_benched_players_final_tonight_does_not_count(league, tmp_path, monkey
     finally:
         matchups._lineups.clear()
         espn_config.save_config(EspnConfig())
+
+
+def test_a_game_under_way_banks_its_line_and_draws_only_the_rest(league):
+    """A starter 20 minutes into tonight's game: his line so far is in his team's score,
+    tonight is not a whole game to draw, and the sim draws his expected minutes left.
+    A benched player whose game has tipped gets nothing tonight."""
+    from backend.fbb.api.espn import live_week
+    from backend.fbb.espn import config as espn_config
+    from backend.fbb.espn.config import EspnConfig
+
+    board, state = league
+    a, b = get_settings().team_names[:2]
+    starter, benched = state.team(a).purchases[:2]
+    pool = {p.person_id: p for p in board.pool.players}
+    star, bench = pool[starter.person_id], pool[benched.person_id]
+    day = date(2026, 11, 4)
+    period = (day - OPENER).days + 1
+    evening = datetime(2026, 11, 4, 21, 0)
+
+    def entry(espn_id, player, slot, event=None, minutes=0, pts=0):
+        stats = [] if event is None else [{
+            "id": f"05{event}", "scoringPeriodId": period, "statSourceId": 0,
+            "statSplitTypeId": 5,
+            "stats": {"40": minutes, "0": pts, "13": 6, "14": 12, "6": 3, "3": 2}}]
+        return {"playerId": espn_id, "lineupSlotId": slot, "playerPoolEntry": {"player": {
+            "fullName": player.name, "proTeamId": 99, "injuryStatus": "ACTIVE",
+            "stats": stats}}}
+
+    class Espn(FakeEspn):
+        def __call__(self, league_id, season, credentials, scoring_period=None, views=()):
+            if scoring_period == period:
+                return {"teams": [{"id": 1, "roster": {"entries": [
+                    entry(1, star, 0, event=501, minutes=20, pts=17),
+                    entry(2, bench, 12, event=502, minutes=10, pts=6),
+                ]}}, {"id": 2, "roster": {"entries": []}}]}
+            return super().__call__(league_id, season, credentials, scoring_period, views)
+
+    def game(event, abbrev):
+        return {"id": str(event), "competitions": [{
+            "status": {"clock": 360.0, "period": 3,
+                       "type": {"state": "in", "shortDetail": "6:00 - 3rd"}},
+            "competitors": [{"team": {"id": "99", "abbreviation": abbrev}},
+                            {"team": {"id": "98", "abbreviation": "ZZZ"}}]}]}
+
+    scoreboard = lambda d: {"events": [game(501, star.team), game(502, bench.team)]}
+    espn_config.save_config(EspnConfig(league_id=777, season=2027, team_map={1: a, 2: b}))
+    matchups._lineups.clear()
+    try:
+        week, note = live_week(board, state=state, now=evening, fetch=Espn(),
+                               scoreboard=scoreboard)
+    finally:
+        matchups._lineups.clear()
+        espn_config.save_config(EspnConfig())
+    assert note is None and week.games_on == 2
+
+    # Only the started player is a game under way, for the team that started him.
+    assert [(g.person_id, g.team) for g in week.live_games] == [(starter.person_id, a)]
+    left = min(max(star.mpg - 20, 0.0), 18.0)
+    assert week.rest(a, starter.person_id) == pytest.approx(left / star.mpg)
+    assert week.rest(a, benched.person_id) == 0.0
+    # His line so far is banked; the benched man's is not.
+    assert week.base(a)[RAW_STATS.index("pts")] == 17
+
+    # Tonight is not a whole game for either: one draws the rest, the other nothing.
+    lineup = week_lineups(board, state, week.days, week)[a]
+    tonight = week.days.index(day)
+    on_lineup = {board.pool.players[i].person_id for i, _, _ in lineup}
+    assert starter.person_id in on_lineup
+    setup = simulator_setup(board, state, live=week)
+    rows = {p["person_id"]: p for p in next(t for t in setup["teams"] if t["name"] == a)["players"]}
+    assert rows[starter.person_id]["live"]["day"] == tonight
+    assert rows[starter.person_id]["over"][tonight] is True
+    assert setup["matchup"]["live_today"] == 1
+
+    games = {pid: 0 for pid in rows} | {
+        p["person_id"]: 0 for t in setup["teams"] if t["name"] == b for p in t["players"]}
+    out = simulate_payload(board, state, SimRequest(a, b, games, runs=10, seed=2), week)
+    sampled = {r["person_id"]: r for r in out["samples"][0]["a"]["players"]}
+    assert sampled[starter.person_id]["rest_of_today"] is True
+    assert len(sampled[starter.person_id]["games"]) == 1
+    if benched.person_id in sampled:
+        assert sampled[benched.person_id]["games"] == []
+    assert out["actual"]["a"][RAW_STATS.index("pts")] == 17

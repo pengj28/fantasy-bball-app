@@ -192,7 +192,10 @@ def week_waiver_payload(
     def team_total(name: str) -> tuple[dict[int, int], np.ndarray]:
         lineup = [i for i, _, _ in week[name]]
         games = default_games(board, week[name], live)
-        total = _contrib(players, lineup, [games[players[i].person_id] for i in lineup], fit)
+        # Whole games, plus the rest of any game under way tonight (`LiveWeek.rest`).
+        total = _contrib(players, lineup, [
+            games[players[i].person_id] + live.rest(name, players[i].person_id)
+            for i in lineup], fit)
         base = np.zeros(total.shape[1])
         base[:len(RAW_STATS)] = live.base(name)
         return games, base + total.sum(axis=0)
@@ -219,7 +222,8 @@ def week_waiver_payload(
         if slot.out is not None:
             # The player out keeps the games he plays before the move lands.
             pid = players[slot.out].person_id
-            full = games.get(pid, 0)
+            # Tonight's remainder stays his: a pickup lands tomorrow at the earliest.
+            full = games.get(pid, 0) + live.rest(me, pid)
             kept = full - after.get(pid, 0)
             totals = totals - (_contrib(players, [slot.out], [full], fit)
                                - _contrib(players, [slot.out], [kept], fit))

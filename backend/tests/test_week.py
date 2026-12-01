@@ -106,3 +106,63 @@ def test_one_seed_is_one_week():
     a = sample_weeks(rates, GAMES, 50, np.random.default_rng(5)).games
     b = sample_weeks(rates, GAMES, 50, np.random.default_rng(5)).games
     assert np.array_equal(a, b)
+
+
+# -- a game under way ----------------------------------------------------------------------
+
+def test_the_rest_of_a_game_is_a_shorter_game_not_a_scaled_one():
+    """Tonight's remainder at f = 0.4 of a game: mean f r and spread sqrt(f S + f^2 Omega),
+    production as a process in minutes. A whole game scaled by f has the right mean and
+    the spread f sqrt(S + Omega), too narrow by about 1/sqrt(f) -- the shortcut this
+    replaces."""
+    f = 0.4
+    fit = load_covariance_fit()
+    rates = raw_rates([GUARD])
+    s = sample_weeks(rates, np.array([0]), 40000, np.random.default_rng(3),
+                     partial=np.array([f]))
+    assert s.games.shape[2] == 1
+    week = s.week[:, 0].astype(float)
+    noise, omega = per_game_covariance(rates, fit)[0], fit.projection_error
+    cov = f * noise + f**2 * omega
+    for stat in ("fga", "fgm", "fta", "ftm", "fg3m", "pts", "reb", "ast", "stl", "tov"):
+        assert week[:, C[stat]].mean() == pytest.approx(f * rates[0, C[stat]], rel=0.03)
+        assert week[:, C[stat]].std() == pytest.approx(
+            np.sqrt(cov[C[stat], C[stat]]), rel=0.10), stat
+    scaled = f * np.sqrt(noise[C["pts"], C["pts"]] + omega[C["pts"], C["pts"]])
+    assert week[:, C["pts"]].std() > 1.3 * scaled
+
+    g = s.games
+    assert (g[..., C["fgm"]] <= g[..., C["fga"]]).all()
+    assert (g[..., C["fg3m"]] <= g[..., C["fgm"]]).all()
+    assert (g[..., C["pts"]] == 2 * g[..., C["fgm"]] + g[..., C["fg3m"]] + g[..., C["ftm"]]).all()
+
+
+def test_tonights_rest_comes_first_and_the_whole_games_after():
+    rates = raw_rates(PLAYERS)
+    s = sample_weeks(rates, GAMES, 20000, np.random.default_rng(4),
+                     partial=np.array([0.5, 0.0, 0.0]))
+    assert s.games.shape[2] == GAMES.max() + 1
+    fga = s.games[:, 0, :, C["fga"]].astype(float).mean(axis=0)
+    r = rates[0, C["fga"]]
+    assert fga[0] == pytest.approx(0.5 * r, rel=0.05)       # slot 0: tonight's rest
+    assert fga[1:5] == pytest.approx([r] * 4, rel=0.05)      # then his four whole games
+    # The others have no game under way: their slots are as before.
+    assert not s.games[:, 2, 2:].any()
+
+
+def test_rest_and_whole_games_share_one_weeks_rate():
+    """G whole games plus a remainder f are G + f games of one true rate: the closed
+    form's (G + f) r and (G + f) S + (G + f)^2 Omega, the projection error counted
+    once across all of them."""
+    f, games = 0.5, 2
+    fit = load_covariance_fit()
+    rates = raw_rates([GUARD])
+    s = sample_weeks(rates, np.array([games]), 40000, np.random.default_rng(5),
+                     partial=np.array([f]))
+    g = games + f
+    cov = g * per_game_covariance(rates, fit)[0] + g**2 * fit.projection_error
+    week = s.week[:, 0].astype(float)
+    for stat in ("fga", "pts", "reb", "ast"):
+        assert week[:, C[stat]].mean() == pytest.approx(g * rates[0, C[stat]], rel=0.02)
+        assert week[:, C[stat]].std() == pytest.approx(
+            np.sqrt(cov[C[stat], C[stat]]), rel=0.10), stat

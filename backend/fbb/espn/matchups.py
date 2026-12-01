@@ -246,17 +246,40 @@ def parse_lineups(raw: Mapping) -> dict[int, list[tuple[int, str]]]:
     }
 
 
-#: How long one answer about the cutoff day's lineups is reused.
-LINEUP_SECONDS = 300
+#: How long one answer about the cutoff day's roster is reused. It carries the live lines
+#: of games under way (`live_games`), so it is short: a page polling every minute sees
+#: tonight's score at most a minute old.
+LINEUP_SECONDS = 60
 
 _lineups: dict[tuple, tuple[float, dict]] = {}
+
+
+def load_day_roster(league_id: int, season: int, credentials: Mapping[str, str], *,
+                    opener: date, day: date, fetch: Callable[..., dict] | None = None,
+                    clock: Callable[[], float] | None = None) -> dict:
+    """ESPN's raw roster read for `day`, an unfinished day: every team's lineup slots,
+    and each player's line so far. NETWORK CALL, at most once per `LINEUP_SECONDS`.
+    Raises whatever `fetch` raises."""
+    import time as _time
+
+    fetch = fetch or fetch_raw
+    clock = clock or _time.monotonic
+    key = (league_id, season, day.isoformat())
+    hit = _lineups.get(key)
+    if hit is not None and clock() - hit[0] < LINEUP_SECONDS:
+        return hit[1]
+    raw = fetch(league_id, season, credentials, scoring_period=(day - opener).days + 1,
+                views=("mRoster",))
+    _lineups.clear()                  # only the cutoff day is ever asked for
+    _lineups[key] = (clock(), raw)
+    return raw
 
 
 def load_lineups(league_id: int, season: int, credentials: Mapping[str, str], *,
                  opener: date, day: date, fetch: Callable[..., dict] | None = None,
                  clock: Callable[[], float] | None = None) -> dict[int, list[tuple[int, str]]]:
-    """Who is in an active lineup slot on `day`, an unfinished day (`parse_lineups`).
-    NETWORK CALL, at most once per `LINEUP_SECONDS`. Raises whatever `fetch` raises.
+    """Who is in an active lineup slot on `day`, an unfinished day (`parse_lineups`), from
+    `load_day_roster`.
 
     WHY: the cutoff day's finals reach the Matchup sim from the NBA's logs, hours before
     ESPN's own line for the day (`api.espn.live_week`), and a log has no lineup slot in
@@ -268,20 +291,8 @@ def load_lineups(league_id: int, season: int, credentials: Mapping[str, str], *,
     at most `LINEUP_SECONDS` old, far less than a game lasts. A game final now tipped
     hours ago, so every answer that can be in the cache when it goes final has its slot.
     """
-    import time as _time
-
-    fetch = fetch or fetch_raw
-    clock = clock or _time.monotonic
-    key = (league_id, season, day.isoformat())
-    hit = _lineups.get(key)
-    if hit is not None and clock() - hit[0] < LINEUP_SECONDS:
-        return hit[1]
-    raw = fetch(league_id, season, credentials, scoring_period=(day - opener).days + 1,
-                views=("mRoster",))
-    out = parse_lineups(raw)
-    _lineups.clear()                  # only the cutoff day is ever asked for
-    _lineups[key] = (clock(), out)
-    return out
+    return parse_lineups(load_day_roster(league_id, season, credentials, opener=opener,
+                                         day=day, fetch=fetch, clock=clock))
 
 
 # -- the cache, and the 8 AM rule --------------------------------------------------------

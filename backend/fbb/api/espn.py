@@ -145,13 +145,18 @@ def _mismatches(league: EspnLeague) -> list[str]:
 
 # -- the Matchup sim's live week ---------------------------------------------------------
 
-def live_week(board, day=None, *, state=None, now=None, fetch=None):
+def live_week(board, day=None, *, state=None, now=None, fetch=None, scoreboard=None):
     """(LiveWeek or None, a sentence for the page or None).
 
     With `state` (the league log), games already FINAL on today's unfinished day join the
     finished days' lines (`live.edge_day_lines`), credited to the team that has the player
     in an active lineup slot today, by ESPN's own lineups (`started_by`): what ESPN will
     count for that day at 8 AM. A benched player's final is not counted.
+
+    Games UNDER WAY become `LiveGame`s (`_live_games`), from the same roster read and
+    ESPN's public scoreboard (`scoreboard` stands in for it in tests). If either read
+    fails, nothing is marked tipped, and tonight is drawn as whole games, as it was before
+    live games were read.
 
     None whenever there is no link, no NBA schedule cache to date the days with, or ESPN
     cannot be reached with nothing cached -- and then the simulator works exactly as it
@@ -213,18 +218,32 @@ def live_week(board, day=None, *, state=None, now=None, fetch=None):
         except (KeyError, TypeError, ValueError):
             continue          # a hand-edited or older file: the sim runs without that move
     note = None
+    live_games: tuple = ()
+    tipped: frozenset[str] = frozenset()
+    games_on = 0
     if state is not None and edge in data.period.days and edge not in data.finished:
-        from ..espn.matchups import load_lineups
+        from ..espn.live_games import load_clocks
+        from ..espn.matchups import load_day_roster, parse_lineups
         from ..projections import live as live_module
+        from ..sim.schedule import TRICODE_ALIASES
         from .simulator import _placed
 
         edge_lines = live_module.edge_day_lines(now, board.pool.players)
-        if edge_lines:
+        clocks = {}
+        try:
+            clocks = load_clocks(edge, fetch=scoreboard)
+        except (OSError, ValueError) as exc:
+            note = (f"ESPN's scoreboard could not be read ({exc}), so tonight's games "
+                    f"under way are drawn as whole games.")
+        started_clocks = [c for c in clocks.values() if c.started]
+        games_on = sum(c.state == "in" for c in clocks.values())
+        raw = None
+        if edge_lines or started_clocks:
             try:
-                active = load_lineups(config.league_id, config.effective_season,
+                raw = load_day_roster(config.league_id, config.effective_season,
                                       get_credentials(), opener=nba.dates[0], day=edge,
                                       fetch=fetch)
-                starters = started_by(active, matcher, names)
+                starters = started_by(parse_lineups(raw), matcher, names)
             except (EspnError, OSError, ValueError) as exc:
                 # Every rostered man off IR, benched or not: an overcount of the bench
                 # beats dropping every starter's final until 8 AM.
@@ -239,6 +258,11 @@ def live_week(board, day=None, *, state=None, now=None, fetch=None):
                     lines.setdefault(team, []).append(
                         (edge.isoformat(), pid, names_by_id.get(pid, str(pid)), line)
                     )
+        if raw is not None and started_clocks:
+            tipped = frozenset(TRICODE_ALIASES.get(a, a) for c in started_clocks
+                               for a in c.abbrevs)
+            live_games = _live_games(board, raw, (edge - nba.dates[0]).days + 1, clocks,
+                                     matcher, names, logged=set(edge_lines))
     done_today: frozenset[str] = frozenset()
     if edge in data.period.days and edge not in data.finished:
         from ..projections import live as live_module
@@ -256,7 +280,47 @@ def live_week(board, day=None, *, state=None, now=None, fetch=None):
         cutoff=edge,
         moves=tuple(moves),
         done_today=done_today,
+        tipped_today=tipped,
+        live_games=live_games,
+        games_on=games_on,
     ), note
+
+
+def _live_games(board, raw, scoring_period: int, clocks, matcher,
+                team_names: dict[int, str], *, logged: set[int]) -> tuple:
+    """One `LiveGame` per player in an active ESPN slot tonight whose game has started
+    and is not yet in the NBA's logs (`logged` holds those: their finals are already
+    lines). A game ESPN calls over but the NBA has not logged is banked with nothing
+    left to draw."""
+    from ..espn.live_games import clock_for, minutes_left, parse_live_lines
+    from ..espn.matchups import parse_lineups
+    from .simulator import LiveGame
+
+    lines = parse_live_lines(raw, scoring_period)
+    pool = {p.person_id: p for p in board.pool.players}
+    out = []
+    for team_id, players in parse_lineups(raw).items():
+        if team_id not in team_names:
+            continue
+        for espn_id, name in players:
+            line = lines.get(espn_id)
+            clock = clock_for(line, clocks) if line is not None else None
+            if clock is None or not clock.started:
+                continue
+            pid = matcher.match(espn_id, name).person_id
+            if pid in logged:
+                continue
+            player = pool.get(pid)
+            mpg = player.mpg if player is not None else 0.0
+            left = 0.0 if line.out_tonight else minutes_left(mpg, line.minutes, clock)
+            status = "Final" if clock.state == "post" else clock.detail
+            out.append(LiveGame(
+                person_id=pid, name=name, team=team_names[team_id], line=line.line,
+                minutes=line.minutes, minutes_left=left,
+                rest=left / mpg if mpg > 0 else 0.0,
+                status=f"{status} · out" if line.out_tonight else status,
+            ))
+    return tuple(out)
 
 
 def started_by(active: dict[int, list[tuple[int, str]]], matcher,

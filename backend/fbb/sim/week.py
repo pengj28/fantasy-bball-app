@@ -32,6 +32,20 @@ WHAT A SAMPLED STAT LINE MUST BE, and why it is not a Normal draw rounded off.
          projection that is off is off for all G games -- that is the G^2.
      `tests/test_week.py` pins the sampled moments against the closed form.
 
+A GAME UNDER WAY IS A SHORTER GAME, NOT A SCALED ONE (`partial`). A player 22 minutes
+into a game he is projected to play 32 of has about 10 minutes left, so the rest of his
+night is drawn as a game of length f = 10 / 32: every count's mean is f r, and its
+variance phi f r. Production is treated as a process in MINUTES, so the
+variance-to-mean ratio of a ten-minute stretch is the same as a whole game's. The
+fragment goes through the same copula, so its stats still move together. Makes are
+binomial given attempts, and threes a share of makes, so the percentages are those of a
+real game. Scaling a full-game draw by f would get the mean right and nothing else: its
+variance would be f^2 phi r rather than f phi r, which is too narrow by 1/f, and its
+lines would be fractions. The week's true rate, the Omega draw, is shared with the
+fragment like any other game, so projection error enters as (G + f)^2 Omega. The closed
+form needs no change beyond G -> G + f: the noise is linear in game length and the
+projection error quadratic, as for whole games.
+
 WHAT IS NOT MODELLED: injuries mid-week (the caller sets each player's games, which is
 the point of a live-week tool) and the long-absence wire mixture, for the same reason.
 """
@@ -67,12 +81,14 @@ _PCT_BAND = (1e-6, 1.0 - 1e-6)
 class SampledWeeks:
     """`n` simulated weeks for `p` players.
 
-    `games` is `(n, p, max_games, 12)` integer box scores over RAW_STATS; a player's
-    games past their own count are all zeros. `week` is the per-week total.
+    `games` is `(n, p, slots, 12)` integer box scores over RAW_STATS; a player's
+    games past their own count are all zeros. A player with a game under way has its
+    remainder in slot 0 and his whole games after it. `week` is the per-week total.
     """
 
     games: np.ndarray
-    played: np.ndarray            # (p,) games each player plays
+    played: np.ndarray            # (p,) whole games each player plays
+    partial: np.ndarray           # (p,) the share of a game still to play tonight, or 0
 
     @property
     def week(self) -> np.ndarray:
@@ -88,18 +104,25 @@ def sample_weeks(
     *,
     fit: CovarianceFit | None = None,
     omega: np.ndarray | None = None,
+    partial: np.ndarray | None = None,
 ) -> SampledWeeks:
     """Draw `n` weeks for players with per-game `rates` `(p, 12)` playing `played` games.
 
     `rates` are projections over RAW_STATS (see `variance.raw_rates`). `omega` is each
     player's projection error `(p, 12, 12)` (`variance.projection_errors`); None is the
-    preseason Omega for all of them.
+    preseason Omega for all of them. `partial` is `(p,)`: for a player whose game is
+    under way, the share of a projected game he has left (see the module docstring),
+    drawn as one shorter game before his whole ones. None is no game under way.
     """
     fit = fit or load_covariance_fit()
     rates = np.asarray(rates, dtype=float)
     played = np.asarray(played, dtype=int)
     p = rates.shape[0]
-    max_games = int(played.max()) if p else 0
+    partial = (np.zeros(p) if partial is None
+               else np.clip(np.asarray(partial, dtype=float), 0.0, None))
+    tonight = partial > 0
+    slots = played + tonight
+    max_games = int(slots.max()) if p else 0
 
     if omega is None:
         omega = np.broadcast_to(fit.projection_error, (p, len(RAW_STATS), len(RAW_STATS)))
@@ -107,7 +130,12 @@ def sample_weeks(
     shape = (n, p, max_games)
     games = np.zeros(shape + (len(RAW_STATS),), dtype=np.int32)
     if max_games == 0:
-        return SampledWeeks(games=games, played=played)
+        return SampledWeeks(games=games, played=played, partial=partial)
+
+    # Each slot's length in games: 1 for a whole game, f for tonight's remainder (slot
+    # 0), 0 past a player's own count. A slot of length 0 has mean 0 and draws nothing.
+    length = (np.arange(max_games)[None, :] < slots[:, None]).astype(float)   # (p, slots)
+    length[tonight, 0] = partial[tonight]
 
     # One correlated normal vector per game, in the coordinates the correlation was
     # fitted in, then to uniforms. Everything below is a marginal inverse CDF of these.
@@ -115,18 +143,27 @@ def sample_weeks(
     z = rng.standard_normal(shape + (len(NOISE_COORDS),)) @ root.T
     u = np.minimum(ndtr(z), _U_MAX)
 
-    # Every game of a week is played at that week's true rate.
-    r = np.broadcast_to(true_rates[:, :, None, :], shape + (len(RAW_STATS),))
+    # Every game of a week is played at that week's true rate, for its own length. Per
+    # stat, not as one (n, p, slots, 12) array: at 10,000 runs that is 175 MB.
+    def mean(stat: str) -> np.ndarray:
+        return true_rates[:, :, None, _COL[stat]] * length[None]
+
+    # A percentage or a share is a ratio of two rates, the same for any game length.
+    def ratio(top: str, bottom: str) -> np.ndarray:
+        t, b = true_rates[..., _COL[top]], true_rates[..., _COL[bottom]]
+        return np.broadcast_to(
+            np.divide(t, b, out=np.zeros_like(t), where=b > 0)[:, :, None], shape)
+
     phi = dict(zip(NOISE_COORDS, fit.dispersion))
 
     for stat in _COUNTS:
         games[..., _COL[stat]] = _count_ppf(
-            u[..., _NOISE[stat]], r[..., _COL[stat]], float(phi[stat])
+            u[..., _NOISE[stat]], mean(stat), float(phi[stat])
         )
 
     fga, fta = games[..., _COL["fga"]], games[..., _COL["fta"]]
-    fg_pct = _rate(r[..., _COL["fgm"]], r[..., _COL["fga"]])
-    ft_pct = _rate(r[..., _COL["ftm"]], r[..., _COL["fta"]])
+    fg_pct = np.clip(ratio("fgm", "fga"), *_PCT_BAND)
+    ft_pct = np.clip(ratio("ftm", "fta"), *_PCT_BAND)
     games[..., _COL["fgm"]] = _binomial_ppf(u[..., _NOISE["fgm_luck"]], fga, fg_pct)
     games[..., _COL["ftm"]] = _binomial_ppf(u[..., _NOISE["ftm_luck"]], fta, ft_pct)
 
@@ -141,11 +178,7 @@ def sample_weeks(
     # thinning already delivers it through FGM, the binomial's trial count. Reusing the
     # copula column counted it twice -- measured: 3PM mean +10%, sd +25% on Curry.
     fgm = games[..., _COL["fgm"]]
-    three_share = np.clip(
-        np.divide(r[..., _COL["fg3m"]], r[..., _COL["fgm"]],
-                  out=np.zeros(shape), where=r[..., _COL["fgm"]] > 0),
-        0.0, 1.0,
-    )
+    three_share = np.clip(ratio("fg3m", "fgm"), 0.0, 1.0)
     games[..., _COL["fg3m"]] = _binomial_ppf(
         np.minimum(rng.random(shape), _U_MAX), fgm, three_share
     )
@@ -154,9 +187,8 @@ def sample_weeks(
     )
 
     # Games past a player's own count never happened.
-    absent = np.arange(max_games)[None, None, :] >= played[None, :, None]
-    games[np.broadcast_to(absent, shape)] = 0
-    return SampledWeeks(games=games, played=played)
+    games[np.broadcast_to(length[None] == 0, shape)] = 0
+    return SampledWeeks(games=games, played=played, partial=partial)
 
 
 def _week_rates(
@@ -213,11 +245,6 @@ def _psd_root(matrix: np.ndarray) -> np.ndarray:
     Works on one matrix or a stack of them."""
     values, vectors = np.linalg.eigh(matrix)
     return vectors * np.sqrt(np.clip(values, 0.0, None))[..., None, :]
-
-
-def _rate(makes: np.ndarray, attempts: np.ndarray) -> np.ndarray:
-    pct = np.divide(makes, attempts, out=np.zeros_like(makes), where=attempts > 0)
-    return np.clip(pct, *_PCT_BAND)
 
 
 def _count_ppf(u: np.ndarray, mean: np.ndarray, phi: float) -> np.ndarray:

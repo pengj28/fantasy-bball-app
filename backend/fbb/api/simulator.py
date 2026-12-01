@@ -29,6 +29,13 @@ simulated total, and to the closed form's mean, so a week three days old is play
 from its real score with only the days left drawn at random. Without a link, nothing here
 changes: Monday-Sunday weeks, every day simulated.
 
+A GAME UNDER WAY IS PART FACT, PART DRAW (`LiveGame`). A started player's line so far is
+banked in his team's `base` like a final's, and the rest of his game is simulated as a
+shorter game: his expected minutes left over his projected minutes (`espn.live_games`,
+`sim.week`). His team's whole game that day is no longer drawn. A player whose game has
+tipped while he sits on the bench, or in no ESPN slot at all, gets nothing that day:
+ESPN locked his slot at the tip.
+
 A PLAYER'S GAMES COUNT FOR THE TEAM HE IS ON THAT DAY. An accepted trade does not move
 anyone until ESPN processes it a day later, and a move made after today's lock counts
 from tomorrow. `LiveWeek.moves` dates each such switch, and `week_lineups` builds each
@@ -93,6 +100,25 @@ class Move:
 
 
 @dataclass(frozen=True)
+class LiveGame:
+    """One player's game under way on the cutoff day, for the team that has him in an
+    active ESPN slot. Built by `api/espn.live_week` from `espn.live_games`."""
+
+    person_id: int | None
+    name: str
+    team: str
+    #: His line so far, 12 stats over RAW_STATS. Banked in `LiveWeek.base`.
+    line: tuple[int, ...]
+    minutes: float
+    #: Expected minutes he still plays (`live_games.minutes_left`).
+    minutes_left: float
+    #: Those minutes as a share of his projected game: the length the sim draws.
+    rest: float
+    #: ESPN's clock, e.g. "6:00 - 3rd".
+    status: str
+
+
+@dataclass(frozen=True)
 class LiveWeek:
     """One ESPN matchup period: its days, pairings, and what has already been played.
 
@@ -115,6 +141,13 @@ class LiveWeek:
     #: NBA tricodes whose game on the cutoff day is already final and logged. A player of
     #: theirs with no line that day did not play: his day is over, not simulated.
     done_today: frozenset[str] = frozenset()
+    #: NBA tricodes whose game on the cutoff day has tipped, by ESPN's clock. A player of
+    #: theirs is not drawn a whole game that day: he is a `LiveGame`, or nothing.
+    tipped_today: frozenset[str] = frozenset()
+    #: Games under way on the cutoff day, one per started player.
+    live_games: tuple[LiveGame, ...] = ()
+    #: How many NBA games are in progress right now, for the page's refresh.
+    games_on: int = 0
 
     def over(self, team: str | None, day: date) -> bool:
         """Whether `team`'s game on `day` is over though the day has not finished."""
@@ -122,6 +155,25 @@ class LiveWeek:
 
         return (day == self.cutoff and day not in self.finished and team is not None
                 and TRICODE_ALIASES.get(team, team) in self.done_today)
+
+    def started(self, team: str | None, day: date) -> bool:
+        """Whether `team`'s game on `day` has tipped though the day has not finished:
+        over, or under way. That day is never a whole game to draw."""
+        from ..sim.schedule import TRICODE_ALIASES
+
+        if self.over(team, day):
+            return True
+        return (day == self.cutoff and day not in self.finished and team is not None
+                and TRICODE_ALIASES.get(team, team) in self.tipped_today)
+
+    def rest(self, team: str, person_id: int) -> float:
+        """The share of a game `person_id` still plays tonight for `team`, or 0."""
+        return sum(g.rest for g in self.live_games
+                   if g.team == team and g.person_id == person_id)
+
+    def live_game(self, team: str, person_id: int) -> LiveGame | None:
+        return next((g for g in self.live_games
+                     if g.team == team and g.person_id == person_id), None)
 
     def played(self) -> frozenset[tuple[int, str]]:
         """(person_id, iso day) for every game already in `lines`: a finished day's, or a
@@ -132,11 +184,14 @@ class LiveWeek:
         )
 
     def base(self, team: str) -> np.ndarray:
-        """(12,) the team's fixed totals over RAW_STATS: finished days, plus today's
-        final games."""
+        """(12,) the team's fixed totals over RAW_STATS: finished days, today's final
+        games, and the lines so far of today's games under way."""
         out = np.zeros(len(RAW_STATS), dtype=np.int64)
         for _, _, _, line in self.lines.get(team, ()):
             out += np.asarray(line, dtype=np.int64)
+        for game in self.live_games:
+            if game.team == team:
+                out += np.asarray(game.line, dtype=np.int64)
         return out
 
     def opponent(self, team: str) -> str | None:
@@ -211,10 +266,14 @@ def simulator_setup(
                 "per_game": _per_game(player),
                 # Day index -> his real box score, for finished days he played.
                 "actual": actual,
-                # Null, or True on today's unfinished day once his team's game is final:
-                # played or not, that day is over for him and is never simulated.
-                "over": ([live.over(player.team, d) for d in days]
-                         if live and any(live.over(player.team, d) for d in days) else None),
+                # Null, or True on today's unfinished day once his team's game has tipped:
+                # final, or under way. Either way that day is never a whole game to draw.
+                "over": ([live.started(player.team, d) for d in days]
+                         if live and any(live.started(player.team, d) for d in days)
+                         else None),
+                # His game under way tonight for THIS team, or null: the line so far and
+                # how much is left to draw. Null with `over` set is a benched player.
+                "live": _live_row(live, name, player.person_id, index_of),
             })
         teams.append({
             "name": name, "is_me": name == settings.my_team, "players": rows,
@@ -225,6 +284,13 @@ def simulator_setup(
                 "others": [
                     {"day": iso, "name": n, "line": list(line)}
                     for iso, pid, n, line in lines if pid not in lineup_ids
+                ] + [
+                    # A started player the pool has no projection for: his line so far
+                    # counts, and the rest of his game cannot be drawn.
+                    {"day": live.cutoff.isoformat(), "name": g.name, "line": list(g.line),
+                     "status": g.status}
+                    for g in (live.live_games if live else ())
+                    if g.team == name and g.person_id not in lineup_ids
                 ],
             },
             "moves": _move_notes(live, name, days, finished),
@@ -242,6 +308,10 @@ def simulator_setup(
             # Games final today, before 8 AM hands the day to ESPN's own lines.
             "final_today": sum(1 for _, iso in played
                                if iso in index_of and not finished[index_of[iso]]),
+            # Started players whose games are under way, and NBA games in progress: the
+            # page refreshes itself while there are any.
+            "live_today": len(live.live_games),
+            "games_on": live.games_on,
         }
 
     return {
@@ -260,6 +330,21 @@ def simulator_setup(
         "categories": _category_meta(),
         "run_sizes": list(RUN_SIZES),
         "stats": list(RAW_STATS),
+    }
+
+
+def _live_row(live: LiveWeek | None, team: str, person_id: int,
+              index_of: Mapping[str, int]) -> dict | None:
+    game = live.live_game(team, person_id) if live else None
+    if game is None:
+        return None
+    return {
+        "day": index_of.get(live.cutoff.isoformat()),
+        "line": list(game.line),
+        "minutes": game.minutes,
+        "minutes_left": round(game.minutes_left, 1),
+        "rest": round(game.rest, 3),
+        "status": game.status,
     }
 
 
@@ -307,6 +392,17 @@ def week_lineups(board, state: DraftState, days: Sequence[date], live: LiveWeek 
             (i, [d in on[i] if d in per_day else True for d in days], i in standin)
             for i in order
         ]
+        # ESPN's slots tonight, not the projection's lineup: a player started tonight
+        # whose game is under way counts for this team even if the projection would sit
+        # him. He is on the lineup for tonight only.
+        if live is not None:
+            index_of = {p.person_id: i for i, p in enumerate(board.pool.players)}
+            rows = {i for i, _, _ in out[name]}
+            for game in live.live_games:
+                i = index_of.get(game.person_id)
+                if game.team == name and i is not None and i not in rows:
+                    rows.add(i)
+                    out[name].append((i, [d == live.cutoff for d in days], False))
     return out
 
 
@@ -484,10 +580,12 @@ def simulate_payload(board, state: DraftState, request: SimRequest,
         side: live.base(name) if live else np.zeros(len(RAW_STATS), dtype=np.int64)
         for side, name in (("a", request.team_a), ("b", request.team_b))
     }
+    rest = {side: _rest(board, lineups[side], live, name)
+            for side, name in (("a", request.team_a), ("b", request.team_b))}
 
     seed = request.seed if request.seed is not None else secrets.randbits(32)
     rng = np.random.default_rng(seed)
-    played_out = _play(board, lineups, played, base, request.runs, rng)
+    played_out = _play(board, lineups, played, base, request.runs, rng, rest)
     sampled, totals_a, totals_b = played_out["sampled"], played_out["a"], played_out["b"]
     split = len(lineups["a"])
 
@@ -496,7 +594,7 @@ def simulate_payload(board, state: DraftState, request: SimRequest,
     won_a = (outcome > 0).sum(axis=1)
     won_b = (outcome < 0).sum(axis=1)
 
-    closed = closed_form(board, lineups, played, categories, base)
+    closed = closed_form(board, lineups, played, categories, base, rest)
     board_week = board_pair(board, projection, request.team_a, request.team_b, categories)
 
     return {
@@ -528,24 +626,36 @@ def simulate_payload(board, state: DraftState, request: SimRequest,
         ],
         "scores": _score_histogram(won_a, won_b, len(categories)),
         "samples": [
-            _sample(players, lineups, played, sampled.games, totals_a, totals_b,
+            _sample(players, lineups, sampled, totals_a, totals_b,
                     outcome, won_a, won_b, run, split)
             for run in range(min(SAMPLE_WEEKS, request.runs))
         ],
     }
 
 
-def _play(board, lineups, played, base, runs, rng) -> dict:
+def _rest(board, lineup: Sequence[int], live: LiveWeek | None, team: str) -> np.ndarray:
+    """(len(lineup),) the share of a game each lineup player still plays tonight for
+    `team` (`LiveWeek.rest`); zeros without a live week."""
+    if live is None:
+        return np.zeros(len(lineup))
+    players = board.pool.players
+    return np.array([live.rest(team, players[i].person_id) for i in lineup], dtype=float)
+
+
+def _play(board, lineups, played, base, runs, rng, rest=None) -> dict:
     """One draw for both teams, so a run is one stream from one seed. Totals include the
-    finished-day `base`; the sampled box scores are only the simulated games."""
+    banked `base`; the sampled box scores are only the simulated games, tonight's
+    remainders (`rest`) among them."""
     players = board.pool.players
     order = lineups["a"] + lineups["b"]
     fit = load_covariance_fit()
     chosen = [players[i] for i in order]
+    rest = rest or {side: np.zeros(len(lineups[side])) for side in ("a", "b")}
     sampled = sample_weeks(
         raw_rates(chosen),
         np.concatenate([played["a"], played["b"]]),
         runs, rng, fit=fit, omega=projection_errors(chosen, fit),
+        partial=np.concatenate([rest["a"], rest["b"]]),
     )
     split = len(lineups["a"])
     week = sampled.week                                        # (n, p, 12)
@@ -558,8 +668,9 @@ def _play(board, lineups, played, base, runs, rng) -> dict:
 
 def default_games(board, lineup: Sequence[tuple[int, list[bool], bool]],
                   live: LiveWeek, *, since: date | None = None) -> dict[int, int]:
-    """Games left for each lineup player: his scheduled days that have not finished, on
-    which he is on this lineup, less any game of his already final today. A player with no known schedule gets FALLBACK_DAYS' share
+    """WHOLE games left for each lineup player: his scheduled days that have not
+    finished, on which he is on this lineup, less today if his game has tipped (its rest
+    is `LiveWeek.rest`). A player with no known schedule gets FALLBACK_DAYS' share
     of those days. `lineup` is one team's `week_lineups` entry. `since` counts only days
     from then on -- the games a transaction made now would move."""
     try:
@@ -573,7 +684,7 @@ def default_games(board, lineup: Sequence[tuple[int, list[bool], bool]],
         left = [d for d, on in zip(live.days, on_team)
                 if on and d not in live.finished and (since is None or d >= since)
                 and (player.person_id, d.isoformat()) not in played
-                and not live.over(player.team, d)]
+                and not live.started(player.team, d)]
         scheduled = _scheduled_days(schedule, player.team, left)
         out[player.person_id] = (
             sum(scheduled) if scheduled is not None
@@ -593,7 +704,7 @@ def simulate_week_payload(board, state: DraftState, live: LiveWeek, runs: int) -
     # Anything real counted yet: a finished day, or a final game on today's open one. Not
     # `live.finished` alone, which kept the score hidden all through a matchup's first
     # night, when tonight's finals are the whole score.
-    counted = bool(live.finished or live.played())
+    counted = bool(live.finished or live.played() or live.live_games)
     rows = []
     for team_a, team_b in live.pairs:
         if team_a not in projection.teams or team_b not in projection.teams:
@@ -605,7 +716,9 @@ def simulate_week_payload(board, state: DraftState, live: LiveWeek, runs: int) -
                                    default_games(board, sides[side], live), limit)
                   for side in sides}
         base = {"a": live.base(team_a), "b": live.base(team_b)}
-        out = _play(board, lineups, played, base, runs, rng)
+        rest = {"a": _rest(board, lineups["a"], live, team_a),
+                "b": _rest(board, lineups["b"], live, team_b)}
+        out = _play(board, lineups, played, base, runs, rng, rest)
         outcome = _score(out["a"], out["b"], categories)
         won_a, won_b = (outcome > 0).sum(axis=1), (outcome < 0).sum(axis=1)
         so_far = _score(base["a"][None, :], base["b"][None, :], categories)[0]
@@ -614,12 +727,15 @@ def simulate_week_payload(board, state: DraftState, live: LiveWeek, runs: int) -
             "a": float((won_a > won_b).mean()),
             "tie": float((won_a == won_b).mean()),
             "b": float((won_a < won_b).mean()),
-            "closed_form_a": closed_form(board, lineups, played, categories, base)["matchup"],
+            "closed_form_a": closed_form(board, lineups, played, categories, base,
+                                         rest)["matchup"],
             # Category score from what is counted so far, e.g. 5-3-1: finished days plus
             # today's finals. None before any game of the matchup is final.
             "so_far": ([int((so_far > 0).sum()), int((so_far < 0).sum()),
                         int((so_far == 0).sum())] if counted else None),
             "games_left": [int(played["a"].sum()), int(played["b"].sum())],
+            # Started players still mid-game tonight, each side.
+            "live": [int((rest["a"] > 0).sum()), int((rest["b"] > 0).sum())],
         })
     return {"period": live.number, "runs": runs, "margin": _margin(runs), "matchups": rows}
 
@@ -698,18 +814,21 @@ def _score_histogram(won_a: np.ndarray, won_b: np.ndarray, n_categories: int) ->
     return sorted(rows, key=lambda r: (-r["share"], -r["a"]))
 
 
-def _sample(players, lineups, played, games, totals_a, totals_b, outcome,
+def _sample(players, lineups, sampled, totals_a, totals_b, outcome,
             won_a, won_b, run, split) -> dict:
-    """One simulated week in full: every player's games, both teams' totals."""
+    """One simulated week in full: every player's games, both teams' totals. A player
+    with a game under way has the rest of it first, flagged `rest_of_today`."""
     def side(lineup, offset, totals):
         rows = []
         for j, index in enumerate(lineup):
-            g = int(played["a" if offset == 0 else "b"][j])
-            lines = games[run, offset + j, :g]
+            tonight = bool(sampled.partial[offset + j] > 0)
+            g = int(sampled.played[offset + j]) + tonight
+            lines = sampled.games[run, offset + j, :g]
             rows.append({
                 "person_id": players[index].person_id,
                 "games": lines.tolist(),
                 "week": lines.sum(axis=0).tolist(),
+                "rest_of_today": tonight,
             })
         return {"players": rows, "totals": totals[run].tolist()}
 
@@ -724,19 +843,24 @@ def _sample(players, lineups, played, games, totals_a, totals_b, outcome,
 
 # -- the closed form, for comparison -----------------------------------------------------
 
-def closed_form(board, lineups, played, categories, base=None) -> dict:
+def closed_form(board, lineups, played, categories, base=None, rest=None) -> dict:
     """The board's own maths on THIS week: games fixed, so `G r` and `G S + G^2 Omega`.
 
     No schedule variance and no absence mixture -- the human has said who plays how
-    often -- which is exactly the week the simulation plays. Finished days (`base`) are
-    known, so they move the mean and add no variance.
+    often -- which is exactly the week the simulation plays. Finished days and lines so
+    far (`base`) are known, so they move the mean and add no variance. A game under way
+    adds its `rest` to G: noise is linear in game length, projection error quadratic in
+    the total (`sim.week`, "A GAME UNDER WAY").
     """
     fit = load_covariance_fit()
     players = board.pool.players
     totals = {}
     for side, lineup in lineups.items():
         rates = raw_rates([players[i] for i in lineup])
-        g = played[side].astype(float)[:, None, None]
+        g = played[side].astype(float)
+        if rest is not None:
+            g = g + np.asarray(rest[side], dtype=float)
+        g = g[:, None, None]
         mean = (g[:, :, 0] * rates).sum(axis=0)
         if base is not None:
             mean = mean + np.asarray(base[side], dtype=float)
