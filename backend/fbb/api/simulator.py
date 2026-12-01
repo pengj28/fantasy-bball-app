@@ -491,6 +491,10 @@ def _default_week(weeks: Sequence[date], today: date) -> date:
 
 
 def _scheduled_days(schedule, tricode: str | None, days: Sequence[date]) -> list[bool] | None:
+    from ..sim.schedule import FREE_AGENT
+
+    if tricode == FREE_AGENT:
+        return [False] * len(days)
     if schedule is None or not tricode:
         return None
     try:

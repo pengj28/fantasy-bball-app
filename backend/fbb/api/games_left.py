@@ -77,7 +77,7 @@ def games_left_by_player(players, now: datetime | None = None) -> tuple[dict[int
 
     from ..espn.matchups import cutoff
     from ..projections.live import teams_done
-    from ..sim.schedule import TRICODE_ALIASES
+    from ..sim.schedule import FREE_AGENT, TRICODE_ALIASES
 
     edge = cutoff(now)
     done = teams_done(edge)
@@ -94,7 +94,7 @@ def games_left_by_player(players, now: datetime | None = None) -> tuple[dict[int
                 row = None
             # Today's game is over once it is final and logged: what is left is later.
             over = TRICODE_ALIASES.get(p.team, p.team) in done
-            by_team[p.team] = (None if row is None
+            by_team[p.team] = (0 if p.team == FREE_AGENT else None if row is None
                                else int(schedule.plays[row, later if over else cols].sum()))
         out[p.person_id] = by_team[p.team]
     return out, {**week, "schedule": True, "final_today": len(done) // 2}

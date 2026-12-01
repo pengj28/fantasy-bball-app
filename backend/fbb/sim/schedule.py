@@ -42,6 +42,12 @@ TRICODE_ALIASES: dict[str, str] = {
     "WSH": "WAS", "CHA": "CHA", "BKN": "BKN",
 }
 
+#: The team of a player on no NBA roster: waived, or unsigned this season
+#: (`projections.live.current_teams`). He plays no games. Distinct from no team at all
+#: (None), which means the schedule cannot say and the Matchup sim falls back to a
+#: typical week; a free agent's week is known, and it is empty.
+FREE_AGENT = "FA"
+
 
 class ScheduleUnavailable(RuntimeError):
     """The cache is missing. Carries the command that builds it."""

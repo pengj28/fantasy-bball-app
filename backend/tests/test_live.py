@@ -434,6 +434,86 @@ def test_a_synthetic_id_rookie_is_matched_by_name_not_added_twice():
     assert live.unprojected_players([rookie], rows, listed={}) == []
 
 
+# -- the team he is on today ------------------------------------------------------
+
+ORL = 1610612753
+FETCHED = 20261201          # the roster list's day; `_rows` dates its games from 20261020
+
+
+def test_a_signing_moves_a_player_before_he_plays():
+    """Kevin Porter Jr.: projected a Buck, signed by the Magic, no game for either. The
+    logs cannot move him; the NBA's roster list does."""
+    kpj = _on("MIL", _player("Kevin Porter Jr."))
+    rosters = (FETCHED, {kpj.person_id: ("Kevin Porter Jr.", "ORL")})
+    assert live.current_teams([kpj], None, rosters)[0].team == "ORL"
+
+
+def test_a_released_player_is_a_free_agent_and_so_is_one_never_signed():
+    from backend.fbb.sim.schedule import FREE_AGENT
+
+    waived = _on("UTA", _player("Waived"))
+    unsigned = _on("POR", _player("Unsigned"))
+    rows = _rows([(waived.person_id, UTA, _line(waived), 20.0)])
+    rosters = (FETCHED, {waived.person_id: ("Waived", None)})
+    got = live.current_teams([waived, unsigned], rows, rosters)
+    assert [p.team for p in got] == [FREE_AGENT, FREE_AGENT]
+
+
+def test_the_list_keeps_the_projections_spelling_of_the_same_team():
+    spur = _on("SA", _player("Spurs"))
+    assert live.current_teams([spur], None, (FETCHED, {spur.person_id: ("Spurs", "SAS")}))[0].team == "SA"
+
+
+def test_a_game_since_the_list_was_fetched_outranks_it():
+    """Signed today, played tonight: the evening poll refetches the logs, not the list,
+    so tonight's game knows his team and the morning's list does not. A game BEFORE the
+    list's day is older news than it."""
+    p = _on("DEN", _player("Signed"))
+    rosters = (FETCHED, {p.person_id: ("Signed", "LAL")})
+    tonight = replace(_rows([(p.person_id, ORL, _line(p), 20.0)]), date=np.array([FETCHED]))
+    earlier = _rows([(p.person_id, ORL, _line(p), 20.0)])
+    assert live.current_teams([_on("ORL", p)], tonight, rosters)[0].team == "ORL"
+    assert live.current_teams([_on("ORL", p)], earlier, rosters)[0].team == "LAL"
+
+
+def test_a_player_the_list_lacks_keeps_his_team_if_he_has_games_or_no_real_id():
+    """Absent from a list of everyone on a roster this season means never signed -- unless
+    he has played, or is a synthetic-id rookie it cannot name."""
+    played = _on("DEN", _player("Played"))
+    rookie = _on("CHI", _player("Some Rookie", person_id=900_000_124))
+    rows = _rows([(played.person_id, DEN, _line(played), 20.0)])
+    got = live.current_teams([played, rookie], rows, (FETCHED, {1: ("Someone Else", "BOS")}))
+    assert [p.team for p in got] == ["DEN", "CHI"]
+
+
+def test_a_synthetic_id_rookie_is_placed_by_his_name():
+    rookie = _on("CHI", _player("Caleb Wilson", person_id=900_000_125))
+    rosters = (FETCHED, {1643410: ("Caleb Wilson", "MIA")})
+    assert live.current_teams([rookie], None, rosters)[0].team == "MIA"
+
+
+def test_without_a_roster_list_nothing_moves():
+    p = _on("MIL", _player("Anyone"))
+    assert live.current_teams([p], None, (0, {}))[0] is p
+
+
+def test_the_season_helper_puts_the_pool_on_todays_rosters(live_logs):
+    """End to end, through the file the morning fetch writes."""
+    import json
+
+    from backend.fbb.projections.pool import load_pool
+
+    star = live_logs
+    assert star.team != "ORL"
+    live.rosters_path().write_text(json.dumps({
+        "fetched": "2026-12-01", "players": {str(star.person_id): [star.name, "ORL"]},
+    }))
+    workspace._active = workspace.SEASON
+    assert load_pool().by_id()[star.person_id].team == "ORL"
+    workspace._active = workspace.DRAFT          # the draft helper prices the page as saved
+    assert load_pool().by_id()[star.person_id].team == star.team
+
+
 def test_the_position_map_is_learned_from_the_page():
     players = [_player(positions=("PG", "SG")) for _ in range(3)] + [_player(positions=("SG",))]
     listed = {p.person_id: "G" for p in players}

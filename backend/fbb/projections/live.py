@@ -331,17 +331,21 @@ def _minutes_weight(prior: np.ndarray, games: np.ndarray, fit: CovarianceFit) ->
 
 
 def _team_now(projected: str | None, team_id: int) -> str | None:
-    """The team he last played for, in the NBA's tricode, but only when it differs from
-    the projection's. A traded player's schedule has to follow him; everyone else keeps
-    the source's spelling, so the board does not mix two tricode styles for no reason."""
+    """The team he last played for (see `_spelled`). A traded player's schedule has to
+    follow him."""
     from nba_api.stats.static import teams
-
-    from ..sim.schedule import TRICODE_ALIASES
 
     found = teams.find_team_name_by_id(team_id)
     if not found:
         return projected
-    now = found["abbreviation"]
+    return _spelled(projected, found["abbreviation"])
+
+
+def _spelled(projected: str | None, now: str) -> str:
+    """`now`, an NBA tricode, but in the projection's spelling when it is the same team,
+    so the board does not mix two tricode styles for no reason."""
+    from ..sim.schedule import TRICODE_ALIASES
+
     if projected and TRICODE_ALIASES.get(projected, projected) == now:
         return projected
     return now
@@ -498,21 +502,115 @@ def read_positions() -> dict[int, str]:
     return {int(pid): pos for pid, pos in raw.items()}
 
 
-def fetch_positions() -> None:
-    """Every player's listed position from the NBA's player index. NETWORK CALL, one
-    request for the whole league."""
+def rosters_path() -> Path:
+    """Who the NBA lists on which team now, beside the logs like the positions."""
+    return logs_path().with_name(f"nba_rosters_{current_season()}.json")
+
+
+def read_rosters() -> tuple[int, dict[int, tuple[str, str | None]]]:
+    """(the day it was fetched as YYYYMMDD, person_id -> (name, NBA tricode or None)),
+    or (0, {}) before the first fetch."""
+    import json
+
+    path = rosters_path()
+    try:
+        raw = json.loads(path.read_text()) if path.exists() else {}
+    except (ValueError, OSError):
+        return 0, {}
+    if not raw.get("players"):
+        return 0, {}
+    fetched = int(raw["fetched"].replace("-", ""))
+    return fetched, {int(pid): (name, team) for pid, (name, team) in raw["players"].items()}
+
+
+def fetch_player_index() -> None:
+    """Every player's listed position and current team, from the NBA's player index.
+    NETWORK CALL, one request for the whole league.
+
+    An answer that does not cover all 30 teams is refused and the files stay as they
+    were: a truncated roster list would otherwise read as half the league waived."""
     import json
 
     from nba_api.stats.endpoints import playerindex
 
     raw = playerindex.PlayerIndex(season=current_season(), league_id="00", timeout=60)
     result = raw.get_dict()["resultSets"][0]
-    pid, pos = result["headers"].index("PERSON_ID"), result["headers"].index("POSITION")
-    listed = {str(row[pid]): row[pos] for row in result["rowSet"] if row[pos]}
-    path = positions_path()
-    partial = path.with_name(path.name + ".partial")
-    partial.write_text(json.dumps(listed, indent=0, sort_keys=True))
-    partial.replace(path)
+    col = {name: i for i, name in enumerate(result["headers"])}
+    rows = result["rowSet"]
+    teams = {row[col["TEAM_ABBREVIATION"]] for row in rows} - {None, ""}
+    if len(teams) < 30:
+        raise RuntimeError(f"the NBA player index lists only {len(teams)} teams")
+    listed = {str(row[col["PERSON_ID"]]): row[col["POSITION"]]
+              for row in rows if row[col["POSITION"]]}
+    rosters = {
+        str(row[col["PERSON_ID"]]): [
+            f"{row[col['PLAYER_FIRST_NAME']]} {row[col['PLAYER_LAST_NAME']]}",
+            row[col["TEAM_ABBREVIATION"]] or None,
+        ]
+        for row in rows
+    }
+    for path, body in (
+        (positions_path(), listed),
+        (rosters_path(), {"fetched": date.today().isoformat(), "players": rosters}),
+    ):
+        partial = path.with_name(path.name + ".partial")
+        partial.write_text(json.dumps(body, indent=0, sort_keys=True))
+        partial.replace(path)
+
+
+def current_teams(
+    players: Sequence[PlayerProjection], rows,
+    rosters: tuple[int, dict[int, tuple[str, str | None]]] | None = None,
+) -> list[PlayerProjection]:
+    """Every player on the team the NBA lists him on today, or `FREE_AGENT` on none.
+
+    The game logs alone (`_team_now`) move a player only once he PLAYS for someone new,
+    and the projection's team is the summer's. Kevin Porter Jr., waived by the Bucks and
+    signed by the Magic without a game for either, was still a Buck -- on the Bucks'
+    schedule -- and five waived players were still on theirs. The NBA's player index
+    (`fetch_player_index`, every morning with the logs) knows a signing, a trade or a
+    release the day it happens, so it decides, with three exceptions:
+
+      * A GAME LOGGED ON OR AFTER THE DAY IT WAS FETCHED is newer than it, and his team
+        stays the logs'. The mid-evening poll refetches the logs, not the index, so a
+        man signed today who plays tonight is not sent back to his old team.
+      * The index lists everyone on a roster this season, with no team once he is
+        released. A player it does not list at all has not been on one: a free agent,
+        unless he has games (then the logs know better) or a synthetic id it cannot
+        name -- a rookie is matched by name, as `align_ids` matches his games, and one
+        it cannot match keeps his team rather than lose his schedule to a guess.
+      * No index yet (tests, the first start before the fetch): nothing moves.
+    """
+    from ..sim.schedule import FREE_AGENT
+    from .identity import SYNTHETIC_ID_BASE, normalize_name
+
+    fetched, listed = read_rosters() if rosters is None else rosters
+    if not listed:
+        return list(players)
+    rows = align_ids(rows, players)
+    last: dict[int, int] = {}
+    if rows is not None:
+        for pid, day in zip(rows.person_id.tolist(), rows.date.tolist()):
+            last[pid] = max(last.get(pid, 0), day)
+    known = {p.person_id for p in players}
+    by_name: dict[str, set[int]] = {}
+    for pid, (name, _) in listed.items():
+        if pid not in known:
+            by_name.setdefault(normalize_name(name), set()).add(pid)
+
+    out = []
+    for p in players:
+        nba_id: int | None = p.person_id
+        if p.person_id >= SYNTHETIC_ID_BASE:
+            ids = by_name.get(normalize_name(p.name), set())
+            nba_id = next(iter(ids)) if len(ids) == 1 else None
+        played = last.get(p.person_id, 0)
+        if nba_id is None or played >= fetched or (nba_id not in listed and played):
+            out.append(p)
+            continue
+        team = listed[nba_id][1] if nba_id in listed else None
+        out.append(replace(p, team=_spelled(p.team, team) if team else FREE_AGENT))
+    return out
 
 
 # -- game by game: today's finals -------------------------------------------------------
@@ -700,9 +798,10 @@ def refresh(now: datetime | None = None) -> bool:
     NETWORK CALL. Returns whether it fetched. Raises on a failed fetch: the old cache stays
     in place, so a failure costs freshness and nothing else, and the next check retries.
 
-    The players' listed positions come along with the logs, once a day, and on their own
-    if the file is missing: they only name the slots a player the page does not list can
-    fill (`unprojected_players`), and they change when someone signs."""
+    The NBA's player index comes along with the logs, once a day, and on its own if
+    either of its files is missing: the listed positions name the slots a player the page
+    does not list can fill (`unprojected_players`), and the rosters put every player on
+    his current team (`current_teams`). Both change when someone signs."""
     from ..sim.gamelogs import fetch_game_logs
 
     path = logs_path()
@@ -710,6 +809,6 @@ def refresh(now: datetime | None = None) -> bool:
         datetime.fromtimestamp(path.stat().st_mtime) >= refresh_boundary(now)
     if not fresh:
         fetch_game_logs(current_season(), path=path)
-    if not fresh or not positions_path().exists():
-        fetch_positions()
+    if not fresh or not positions_path().exists() or not rosters_path().exists():
+        fetch_player_index()
     return not fresh

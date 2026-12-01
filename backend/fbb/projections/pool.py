@@ -71,8 +71,9 @@ def load_pool(
     # here the cache, not an import, is what would freeze the stale answer.
     # The live layer is in the key as the game-log file, the record of today's logged
     # finals, the cutoff day that decides which of the logs' rows are finished, and the
-    # NBA's listed positions (which name the slots an unlisted player fills) -- or None
-    # when it is off: in the draft helper, in scripts, or before the first fetch.
+    # NBA's listed positions (which name the slots an unlisted player fills) and rosters
+    # (which put everyone on his team today) -- or None when it is off: in the draft
+    # helper, in scripts, or before the first fetch.
     logs = live_module.logs_path() if live and live_module.live_enabled() else None
     live_key = None
     if logs and logs.exists():
@@ -80,11 +81,13 @@ def load_pool(
 
         finals = live_module.finals_path()
         positions = live_module.positions_path()
+        rosters = live_module.rosters_path()
         live_key = (
             str(logs), logs.stat().st_mtime_ns,
             finals.stat().st_mtime_ns if finals.exists() else 0, cutoff().isoformat(),
             before.isoformat() if before else None,
             positions.stat().st_mtime_ns if positions.exists() else 0,
+            rosters.stat().st_mtime_ns if rosters.exists() else 0,
         )
     return _load_cached(
         str(resolved), proj_mtime, ovr_mtime, pf_mtime, "pf" in get_settings().categories,
@@ -168,6 +171,9 @@ def _load_cached(
     # A PLAYER THE PAGE DOES NOT LIST IS ADDED from his games (`live.unprojected_players`),
     # after the listed ones so their order is the page's. With EVERY game: the page cannot
     # know anything about a man it does not list, so its date excludes nothing of his.
+    #
+    # LAST, EVERYONE GOES ON THE TEAM THE NBA LISTS HIM ON TODAY (`live.current_teams`):
+    # a signing, trade or release the day it happens, not once he plays for someone new.
     if live_key is not None:
         before = date.fromisoformat(live_key[4]) if live_key[4] else None
         rows = live_module.load_rows(before=before, since=updated_on(path))
@@ -175,6 +181,7 @@ def _load_cached(
             fouled = live_module.apply_live(fouled, rows)
             every = live_module.load_rows(before=before)
             fouled = [*fouled, *live_module.unprojected_players(fouled, every)]
+            fouled = live_module.current_teams(fouled, every)
     final = apply_overrides(fouled)
 
     return Pool(

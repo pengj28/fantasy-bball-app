@@ -282,6 +282,13 @@ trade of 2025-26 and 2024-25 (19 and 24 players) this cut the error against his 
 season to 0.82 / 0.86 of pooling after 3 games on the new team, 0.86 / 0.80 after 10.
 A role change without a trade is still pooled.
 
+**Every player is on the team the NBA lists him on today.** The NBA's player index is
+fetched every morning with the logs (`nba_rosters_<season>.json`), so a signing, trade or
+release moves a player's schedule the day it happens, not once he plays for someone new.
+A player on no roster (waived, or unsigned all season) shows as **FA** and plays no games
+in the Matchup sim or the games-left counts. A game logged since that morning's fetch
+outranks it. His season value is unchanged: Hashtag's GP still stands until a re-save.
+
 Not updated: **games played** (Hashtag's GP stays the durability forecast -- injuries still
 reach the model through the IR flag and a re-save), and players missing from the saved
 page. Re-saving the Hashtag page mid-season still works and is still worth doing after

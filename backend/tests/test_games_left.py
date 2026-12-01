@@ -47,6 +47,18 @@ def test_a_player_with_no_team_has_no_count():
     assert list(games.values()) == [None]
 
 
+def test_a_player_on_no_nba_team_has_no_games_left():
+    """Waived: the week is known, and it is empty -- not unknown, like no team at all."""
+    from backend.fbb.api.simulator import _scheduled_days
+    from backend.fbb.sim.schedule import FREE_AGENT
+
+    games, _ = games_left_by_player([replace(make_player(), team=FREE_AGENT)], _at(WEDNESDAY, 9))
+    assert list(games.values()) == [0]
+    days = [WEDNESDAY + timedelta(days=d) for d in range(3)]
+    assert _scheduled_days(load_schedule(), FREE_AGENT, days) == [False] * 3
+    assert _scheduled_days(None, FREE_AGENT, days) == [False] * 3
+
+
 def test_the_stats_refresh_turns_over_at_the_same_8_am():
     assert refresh_boundary(_at(WEDNESDAY, 9)) == _at(WEDNESDAY, 8)
     assert refresh_boundary(_at(WEDNESDAY, 7)) == _at(WEDNESDAY - timedelta(days=1), 8)
