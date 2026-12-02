@@ -203,16 +203,23 @@ def test_the_mode_is_the_app_not_a_setting(draft, season):
 
 
 def test_the_stores_are_separate_directories(monkeypatch):
-    monkeypatch.delenv("FBB_SETTINGS_PATH")
-    monkeypatch.delenv("FBB_DRAFT_LOG_PATH")
+    """The redirects come off INSIDE a context, and are back on when it exits.
+
+    Plain `monkeypatch.delenv` here wiped the live league on 2026-12-01: the redirects
+    stay off until monkeypatch's own teardown, and that runs AFTER this module's `clean`
+    teardown (conftest's autouse fixture asked for monkeypatch first), so `clean` cleared
+    the REAL season log and reset the REAL season settings to defaults."""
     from backend.fbb.league.events import draft_log_path
     from backend.fbb.settings import settings_path
 
     seen = {}
-    for name in workspace.WORKSPACES:
-        monkeypatch.setattr(workspace, "_active", name)
-        seen[name] = (settings_path(), draft_log_path())
-        assert seen[name][0].parent == workspace.DATA_DIR / name
+    with monkeypatch.context() as m:
+        m.delenv("FBB_SETTINGS_PATH")
+        m.delenv("FBB_DRAFT_LOG_PATH")
+        for name in workspace.WORKSPACES:
+            m.setattr(workspace, "_active", name)
+            seen[name] = (settings_path(), draft_log_path())
+            assert seen[name][0].parent == workspace.DATA_DIR / name
     assert seen["draft"] != seen["season"]
 
 

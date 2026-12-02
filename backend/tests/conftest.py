@@ -40,6 +40,15 @@ os.environ.pop("ESPN_SWID", None)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
+# AND THE STORES THEMSELVES. The per-file overrides above only work while they are set;
+# a test that takes one off (to check where a store resolves) and a fixture teardown
+# that writes before it is put back reach whatever is underneath. On 2026-12-01 that
+# was the real season store: its log was cleared and its settings reset mid-season. With
+# the root of both stores in a temp directory, a missed override lands there instead.
+from backend.fbb import workspace as _workspace  # noqa: E402
+
+_workspace.DATA_DIR = Path(tempfile.mkdtemp(prefix="fbb-test-stores-"))
+
 @pytest.fixture(autouse=True)
 def _no_espn_scoreboard(monkeypatch):
     """ESPN's public scoreboard (`espn.live_games`) is read with no cookies, so nothing
