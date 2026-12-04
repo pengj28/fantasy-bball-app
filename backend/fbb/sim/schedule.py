@@ -109,12 +109,22 @@ def cache_path(season: str = DEFAULT_SEASON) -> Path:
     return DATA_DIR / f"schedule_{season.replace('/', '-')}.npz"
 
 
-def fetch_schedule(season: str = DEFAULT_SEASON, *, timeout: int = 120) -> Path:
-    """Download one season's schedule and write the cache. NETWORK CALL.
+def fetch_schedule(season: str = DEFAULT_SEASON, *, timeout: int = 120) -> bool:
+    """Download one season's schedule and write the cache if it changed. NETWORK CALL.
+    Returns whether the file was written.
 
     Regular-season games only. `gameId` prefixes are the league's own partition -- `001`
     preseason, `002` regular season, `006` the NBA Cup championship, which is an 83rd
     game for two teams and is not a fantasy week anybody drafts for.
+
+    THE SEASON HELPER REFETCHES IT EVERY MORNING (`projections.live.refresh`). The
+    published schedule moves: the NBA fills the Cup's TBD slots in December and moves
+    games around them. The cache fetched on 2026-09-19 still had Toronto, Indiana,
+    Atlanta and San Antonio playing on 2026-12-03 after the NBA moved those games to the
+    2nd, and lacked 52 team-games between the 4th and the 10th, so the Matchup sim
+    drew phantom games and the games-left counts missed real ones. The file is
+    committed, so it is rewritten only when the schedule itself changed, and an answer
+    without all 30 teams is refused, leaving the old one in place.
     """
     from nba_api.stats.endpoints import scheduleleaguev2
 
@@ -136,8 +146,10 @@ def fetch_schedule(season: str = DEFAULT_SEASON, *, timeout: int = 120) -> Path:
                     continue
                 played.setdefault(code, set()).add(when)
 
-    if not played:
-        raise RuntimeError(f"no regular-season games returned for season {season!r}")
+    if len(played) < 30:
+        raise RuntimeError(
+            f"the {season} schedule came back with {len(played)} teams, not 30"
+        )
 
     tricodes = sorted(played)
     dates = sorted({d for days in played.values() for d in days})
@@ -147,17 +159,34 @@ def fetch_schedule(season: str = DEFAULT_SEASON, *, timeout: int = 120) -> Path:
         for when in played[code]:
             plays[row, column[when]] = 1
 
+    fresh = LeagueSchedule(season=season, tricodes=tuple(tricodes), dates=tuple(dates),
+                           plays=plays, placeholder_games=placeholders)
+    try:
+        if _same(load_schedule(season), fresh):
+            return False
+    except ScheduleUnavailable:
+        pass
     path = cache_path(season)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(
-        path,
-        season=np.array(season),
-        tricodes=np.array(tricodes),
-        dates=np.array([d.isoformat() for d in dates]),
-        plays=plays,
-        placeholder_games=np.array(placeholders),
-    )
-    return path
+    partial = path.with_name(path.name + ".partial")
+    # A file object, so numpy does not append its own ".npz" to the partial's name.
+    with open(partial, "wb") as handle:
+        np.savez_compressed(
+            handle,
+            season=np.array(season),
+            tricodes=np.array(tricodes),
+            dates=np.array([d.isoformat() for d in dates]),
+            plays=plays,
+            placeholder_games=np.array(placeholders),
+        )
+    partial.replace(path)
+    return True
+
+
+def _same(a: LeagueSchedule, b: LeagueSchedule) -> bool:
+    return (a.tricodes == b.tricodes and a.dates == b.dates
+            and a.placeholder_games == b.placeholder_games
+            and np.array_equal(a.plays, b.plays))
 
 
 def load_schedule(season: str = DEFAULT_SEASON) -> LeagueSchedule:

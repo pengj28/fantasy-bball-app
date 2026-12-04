@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
+import pytest
+
 from backend.fbb.api.games_left import games_left_by_player, remaining_week
 from backend.fbb.projections.live import refresh_boundary
 from backend.fbb.sim.schedule import load_schedule
@@ -62,3 +64,61 @@ def test_a_player_on_no_nba_team_has_no_games_left():
 def test_the_stats_refresh_turns_over_at_the_same_8_am():
     assert refresh_boundary(_at(WEDNESDAY, 9)) == _at(WEDNESDAY, 8)
     assert refresh_boundary(_at(WEDNESDAY, 7)) == _at(WEDNESDAY - timedelta(days=1), 8)
+
+
+# -- the schedule refetch ------------------------------------------------------------
+
+def _payload(moved: bool = False, teams: int = 30) -> dict:
+    """A league of `teams` paired off into games on 2026-12-02, except that `moved` puts
+    the first game on the 3rd -- the shape of the NBA moving a game."""
+    codes = [f"T{i:02d}" for i in range(teams)]
+    games = [
+        {"gameId": f"00226{k:05d}", "gameDateEst": "2026-12-03T00:00:00Z" if moved and k == 0
+         else "2026-12-02T00:00:00Z",
+         "homeTeam": {"teamTricode": codes[2 * k]}, "awayTeam": {"teamTricode": codes[2 * k + 1]}}
+        for k in range(teams // 2)
+    ]
+    return {"leagueSchedule": {"gameDates": [{"games": games}]}}
+
+
+def _stub_schedule(monkeypatch, tmp_path, payload):
+    from nba_api.stats.endpoints import scheduleleaguev2
+
+    from backend.fbb.sim import schedule as schedule_module
+
+    class Fake:
+        def __init__(self, **kw):
+            pass
+
+        def get_dict(self):
+            return payload()
+
+    monkeypatch.setattr(scheduleleaguev2, "ScheduleLeagueV2", Fake)
+    monkeypatch.setattr(schedule_module, "DATA_DIR", tmp_path)
+    return schedule_module
+
+
+def test_the_schedule_is_rewritten_only_when_the_nba_changed_it(tmp_path, monkeypatch):
+    """The cache is committed, so an unchanged schedule must not touch the file; a moved
+    game must reach every per-team reader the next morning."""
+    answer = {"moved": False}
+    schedule = _stub_schedule(monkeypatch, tmp_path, lambda: _payload(**answer))
+
+    assert schedule.fetch_schedule("2026-27") is True
+    first = schedule.cache_path("2026-27").stat().st_mtime_ns
+    assert schedule.fetch_schedule("2026-27") is False
+    assert schedule.cache_path("2026-27").stat().st_mtime_ns == first
+
+    answer["moved"] = True
+    assert schedule.fetch_schedule("2026-27") is True
+    moved = schedule.load_schedule("2026-27")
+    assert moved.dates == (date(2026, 12, 2), date(2026, 12, 3))
+    assert moved.plays[moved.team_rows(["T00"])[0]].tolist() == [0, 1]
+    assert not list(tmp_path.glob("*.partial"))
+
+
+def test_a_schedule_without_every_team_is_refused(tmp_path, monkeypatch):
+    schedule = _stub_schedule(monkeypatch, tmp_path, lambda: _payload(teams=28))
+    with pytest.raises(RuntimeError, match="28 teams"):
+        schedule.fetch_schedule("2026-27")
+    assert not schedule.cache_path("2026-27").exists()

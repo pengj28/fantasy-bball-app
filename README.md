@@ -667,7 +667,8 @@ job; the measurement behind it is in [`docs/PLAN.md`](docs/PLAN.md).
 
 **Matchup sim.** Pick two teams and a week; every player's row is that week's seven
 days, with the days his NBA team plays switched on (from the cached 2026-27 schedule —
-`fetch_schedule.py`). Switch a day off to sit him. Then simulate 1, 10, 100, 1,000 or
+`fetch_schedule.py`, which the season helper reruns every morning, because the NBA moves
+games and fills its Cup slots in-season). Switch a day off to sit him. Then simulate 1, 10, 100, 1,000 or
 10,000 weeks: the page reports each side's win / tie / loss share overall and per
 category, the spread of final scores, and up to 20 sampled weeks as full box scores,
 per game. Every sampled line is a real one — makes within attempts, threes within makes,

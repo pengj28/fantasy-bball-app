@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend.fbb.sim.schedule import (  # noqa: E402
-    DEFAULT_SEASON, fetch_schedule, load_schedule,
+    DEFAULT_SEASON, cache_path, fetch_schedule, load_schedule,
 )
 
 
@@ -29,7 +29,7 @@ def main() -> int:
     args = parser.parse_args()
 
     print(f"fetching the {args.season} regular-season schedule ...")
-    path = fetch_schedule(args.season)
+    changed = fetch_schedule(args.season)
     schedule = load_schedule(args.season)
 
     games = schedule.games_per_team
@@ -37,7 +37,7 @@ def main() -> int:
     per_week = [int(schedule.plays[:, weeks == w].sum(axis=1).mean())
                 for w in range(weeks.max() + 1)]
 
-    print(f"wrote {path}")
+    print(f"{'wrote' if changed else 'unchanged:'} {cache_path(args.season)}")
     print(f"  {len(schedule.tricodes)} teams over {len(schedule)} game days "
           f"({schedule.dates[0]} to {schedule.dates[-1]})")
     print(f"  games per team: min {games.min():.0f}, max {games.max():.0f}, "

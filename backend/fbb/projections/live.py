@@ -801,8 +801,13 @@ def refresh(now: datetime | None = None) -> bool:
     The NBA's player index comes along with the logs, once a day, and on its own if
     either of its files is missing: the listed positions name the slots a player the page
     does not list can fill (`unprojected_players`), and the rosters put every player on
-    his current team (`current_teams`). Both change when someone signs."""
+    his current team (`current_teams`). Both change when someone signs.
+
+    So does the NBA's schedule (`sim.schedule.fetch_schedule`), which the games-left
+    counts, the Matchup sim and the Waivers week all read per team: the league moves
+    games and fills the Cup's TBD slots in-season. It is rewritten only when it changed."""
     from ..sim.gamelogs import fetch_game_logs
+    from ..sim.schedule import ScheduleUnavailable, fetch_schedule, load_schedule
 
     path = logs_path()
     fresh = path.exists() and \
@@ -811,4 +816,11 @@ def refresh(now: datetime | None = None) -> bool:
         fetch_game_logs(current_season(), path=path)
     if not fresh or not positions_path().exists() or not rosters_path().exists():
         fetch_player_index()
+    try:
+        load_schedule()
+        have_schedule = True
+    except ScheduleUnavailable:
+        have_schedule = False
+    if not fresh or not have_schedule:
+        fetch_schedule()
     return not fresh
