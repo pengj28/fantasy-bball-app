@@ -36,7 +36,7 @@ every formula here reduces to what it was before IR existed.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping, Sequence
+from typing import Collection, Mapping, Sequence
 
 from ..settings import LeagueSettings, get_settings
 from .events import DraftLog, Purchase, get_draft_log, replay
@@ -466,7 +466,8 @@ class Draft:
         return events
 
     def trade(self, team_a: str, team_b: str,
-              a_sends: Sequence[int], b_sends: Sequence[int]) -> DraftState:
+              a_sends: Sequence[int], b_sends: Sequence[int],
+              activate: Collection[int] = ()) -> DraftState:
         """Record a trade between two rosters, as one atomic set of edits.
 
         PAIRED LEGS SWAP THE PLAYER IN A SLOT, they do not move the slot. If A's $60 man
@@ -481,7 +482,9 @@ class Draft:
         Pairs are matched dearest to dearest so the labels stay roughly honest.
 
         INJURY TRAVELS WITH THE PLAYER, as the Trade Analyzer assumes: each swapped-in
-        player carries his own `ir` flag rather than inheriting the slot's.
+        player carries his own `ir` flag rather than inheriting the slot's -- except a
+        player in `activate`, a healthy one the sender had stashed on IR, who arrives
+        active (`api/trades.healthy_stashes` decides who that is).
 
         UNPAIRED LEGS -- the extra bodies in an uneven trade -- move at $0. The sender's
         side is a drop (its money comes back, as a delete's does) and the receiver's is a
@@ -517,14 +520,21 @@ class Draft:
 
         sent_a, sent_b = owned(team_a, a_sends), owned(team_b, b_sends)
         edits: list[dict] = []
+        activate = set(activate)
+
+        def ir(p: Purchase) -> bool:
+            return p.ir and p.person_id not in activate
+
         for pa, pb in zip(sent_a, sent_b):
-            edits.append({"event_id": pa.event_id, "person_id": pb.person_id, "ir": pb.ir})
-            edits.append({"event_id": pb.event_id, "person_id": pa.person_id, "ir": pa.ir})
+            edits.append({"event_id": pa.event_id, "person_id": pb.person_id, "ir": ir(pb)})
+            edits.append({"event_id": pb.event_id, "person_id": pa.person_id, "ir": ir(pa)})
         paired = min(len(sent_a), len(sent_b))
         for extra in sent_a[paired:]:
-            edits.append({"event_id": extra.event_id, "team": team_b, "price": 0})
+            edits.append({"event_id": extra.event_id, "team": team_b, "price": 0,
+                          "ir": ir(extra)})
         for extra in sent_b[paired:]:
-            edits.append({"event_id": extra.event_id, "team": team_a, "price": 0})
+            edits.append({"event_id": extra.event_id, "team": team_a, "price": 0,
+                          "ir": ir(extra)})
         return self.edit_many(edits)
 
     def rename_team(self, old: str, new: str) -> DraftState:

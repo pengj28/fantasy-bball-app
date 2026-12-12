@@ -20,6 +20,7 @@ and its own error state, so one failing never blanks another.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
 
 from fastapi import HTTPException
@@ -52,7 +53,7 @@ from .simulator import (  # noqa: E402
     SimRequest, simulate_payload, simulate_week_payload, simulator_setup,
 )
 from .snapshot import league_view  # noqa: E402
-from .trades import Trade, trade_payload, validate_trade  # noqa: E402
+from .trades import Trade, healthy_stashes, trade_payload, validate_trade  # noqa: E402
 from .waivers import waiver_payload  # noqa: E402
 from .waivers_week import selectable_weeks, week_waiver_payload  # noqa: E402
 
@@ -309,16 +310,27 @@ def read_predraft() -> dict:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-def _trade(body: TradeBody) -> Trade:
-    return Trade(team_a=body.team_a, team_b=body.team_b,
-                 a_sends=tuple(body.a_sends), b_sends=tuple(body.b_sends))
+def _trade(body: TradeBody, state) -> Trade:
+    """The trade, with any healthy player stashed on the sender's IR marked to play for
+    the receiver (`healthy_stashes`). ESPN is asked only when the trade moves someone on
+    IR, so an ordinary trade never waits on it."""
+    trade = Trade(team_a=body.team_a, team_b=body.team_b,
+                  a_sends=tuple(body.a_sends), b_sends=tuple(body.b_sends))
+    if any((o := state.owners.get(pid)) is not None and o.ir
+           for pid in (*trade.a_sends, *trade.b_sends)):
+        trade = replace(trade, activate=healthy_stashes(state, trade,
+                                                        injuries_payload(_pool())))
+    return trade
 
 
 @app.post("/api/trade")
 def analyse_trade(body: TradeBody, team: str | None = None) -> dict:
     """Score a proposed trade as a move of the whole league board. Writes nothing."""
-    return guard(lambda: trade_payload(static_board(), draft().state(), _trade(body),
-                                       team=team))
+    def go():
+        state = draft().state()
+        return trade_payload(static_board(), state, _trade(body, state), team=team)
+
+    return guard(go)
 
 
 @app.post("/api/trade/execute")
@@ -327,11 +339,12 @@ def execute_trade(body: TradeBody, team: str | None = None) -> dict:
     `validate_trade` first, so a refusal reads the same sentence whichever button was
     pressed; `Draft.trade` owns how the trade becomes log edits."""
     d = draft()
-    trade = _trade(body)
 
     def go():
+        trade = _trade(body, d.state())
         validate_trade(static_board(), d.state(), trade)
-        state = d.trade(trade.team_a, trade.team_b, trade.a_sends, trade.b_sends)
+        state = d.trade(trade.team_a, trade.team_b, trade.a_sends, trade.b_sends,
+                        activate=trade.activate)
         return _view(state, team=team)
 
     return guard(go)

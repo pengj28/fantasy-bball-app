@@ -325,8 +325,8 @@ function Side({ label, teams, selected, onSelect, roster, checked, onToggle }) {
                 onChange={() => onToggle(player.person_id)}
               />
               <span className="grow">{player.name}<InjuryTag pid={player.person_id} /></span>
-              {player.ir && <span className="ir-tag" title="On injured reserve. The
-injury travels with him: he arrives on the other team's IR.">IR</span>}
+              {player.ir && <span className="ir-tag" title="In an IR slot. If ESPN lists him as hurt he
+arrives on the other team's IR; if it lists no injury he arrives active.">IR</span>}
               <span className="dim">{player.positions.join('/')}</span>
               <span className="money">${player.price}</span>
             </label>
@@ -421,7 +421,7 @@ function TradeStatLines({ lines }) {
                   {tag && <span className="standin-tag" title={tag[1]}>{tag[0]}</span>}
                   {row.ir && (
                     <span className="standin-tag" title="On injured reserve: listed, but
-counts for nothing this week on either side, so he is left out of the net.">IR</span>
+counts for nothing this week on this side, so he is left out of the net.">IR</span>
                   )}
                 </td>
                 {categories.map((c) => (

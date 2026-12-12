@@ -25,7 +25,9 @@ from backend.fbb.api import snapshot as snapshot_module
 from backend.fbb.api.season_app import app
 from backend.tests.conftest import draft_client, draft_snapshot
 from backend.fbb.api.matchups import league_board
-from backend.fbb.api.trades import Trade, traded_projection, trade_payload
+from backend.fbb.api.trades import (
+    Trade, healthy_stashes, traded_projection, trade_payload,
+)
 from backend.fbb.league.events import Purchase, get_draft_log
 from backend.fbb.league.state import Draft, DraftError, derive
 from backend.fbb.model.imputation import Projection, project_rosters
@@ -586,6 +588,85 @@ def test_an_injury_travels_with_the_player(board):
     by_id = {p.person_id: p for p in after.purchases}
     assert by_id[hurt.person_id].team == "Team 2" and by_id[hurt.person_id].ir is True
     assert by_id[healthy.person_id].team == "Me" and by_id[healthy.person_id].ir is False
+
+
+# -- a healthy player stashed on IR ------------------------------------------------
+# An IR slot is the sender's roster decision; the receiver plays whoever is not hurt.
+# Found on a 2-for-1 for a healthy player his owner had left on IR: the analysis counted
+# him as nothing and signed two waiver players instead of one.
+
+def _stashed(draft):
+    """Team 2's best player, moved to its IR slot (Team 2 keeps 8 active)."""
+    stash = draft.state().team("Team 2").purchases[0]
+    draft.edit(stash.event_id, ir=True)
+    return stash.person_id
+
+
+def test_only_a_player_espn_calls_healthy_is_activated(board):
+    draft = _full_league(board)
+    stash = _stashed(draft)
+    dtd = draft.state().team("Team 2").purchases[1]
+    draft.edit(dtd.event_id, ir=True)
+    state = draft.state()
+    mine = state.team("Me").active[0].person_id
+    trade = Trade("Me", "Team 2", (mine,), (stash, dtd.person_id))
+    fetched = "2026-12-11T12:00"
+
+    assert healthy_stashes(state, trade, {"players": {str(dtd.person_id): "DAY_TO_DAY"},
+                                          "fetched": fetched}) == {stash}
+    # Never fetched: an empty list is "unknown", not "nobody is hurt".
+    assert healthy_stashes(state, trade, {"players": {}, "fetched": None}) == frozenset()
+    # A player not on IR is never in the set, tagged or not.
+    assert mine not in healthy_stashes(state, trade, {"players": {}, "fetched": fetched})
+
+
+def test_a_healthy_stash_counts_as_one_player_in_a_two_for_one(board):
+    draft = _full_league(board)
+    stash = _stashed(draft)
+    state = draft.state()
+    mine = tuple(p.person_id for p in state.team("Me").active[:2])
+    plain = Trade("Me", "Team 2", mine, (stash,))
+    healthy = Trade("Me", "Team 2", mine, (stash,), activate=frozenset({stash}))
+
+    hurt_warnings = " ".join(trade_payload(board, state, plain)["warnings"])
+    payload = trade_payload(board, state, healthy)
+    warnings = " ".join(payload["warnings"])
+
+    assert "Me gives up 2 more players" in hurt_warnings
+    assert "Me gives up 1 more player " in warnings
+    assert "ESPN lists no injury, so he counts as an active player for Me" in warnings
+    me = next(side for side in payload["stat_lines"]["sides"] if side["team"] == "Me")
+    got = next(r for r in me["rows"] if r["person_id"] == stash)
+    assert got["gets"] and got["ir"] is False
+
+
+def test_a_healthy_stash_arrives_active_and_the_analysis_agrees(board):
+    draft = _full_league(board)
+    stash = _stashed(draft)
+    state = draft.state()
+    mine = state.team("Me").active[0].person_id
+    trade = Trade("Me", "Team 2", (mine,), (stash,), activate=frozenset({stash}))
+
+    predicted = league_board(board, traded_projection(board, state, trade))
+    after = draft.trade("Me", "Team 2", [mine], [stash], activate=trade.activate)
+    actual = league_board(board, project_rosters(board, after))
+
+    landed = next(p for p in after.purchases if p.person_id == stash)
+    assert landed.team == "Me" and landed.ir is False
+    np.testing.assert_allclose(predicted.vs_field, actual.vs_field, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(
+        predicted.top_weighted, actual.top_weighted, atol=1e-12, rtol=0
+    )
+
+
+def test_activating_a_player_the_trade_does_not_move_is_refused(board):
+    draft = _full_league(board)
+    state = draft.state()
+    trade = Trade("Me", "Team 2", (state.team("Me").purchases[0].person_id,),
+                  (state.team("Team 2").purchases[0].person_id,),
+                  activate=frozenset({state.team("Team 3").purchases[0].person_id}))
+    with pytest.raises(DraftError, match="only a player the trade moves"):
+        trade_payload(board, state, trade)
 
 
 @pytest.mark.parametrize("uneven", [False, True])

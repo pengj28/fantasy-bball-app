@@ -1,9 +1,11 @@
 """ESPN's injury designation for every player, rostered or not: OUT, DAY_TO_DAY, ...
 
-DISPLAY ONLY. The tags this feeds are a label beside a name; nothing in the model reads
-them. Who is hurt already reaches the model through IR slots and the live game logs, and
-ESPN's designation is too coarse to price (day-to-day covers both "probable tonight" and
-"missing the week").
+DISPLAY ONLY, WITH ONE NARROW EXCEPTION. The tags this feeds are a label beside a name;
+the model does not price them. Who is hurt already reaches the model through IR slots and
+the live game logs, and ESPN's designation is too coarse to price (day-to-day covers both
+"probable tonight" and "missing the week"). The exception is the Trade Analyzer, which
+reads only the ABSENCE of a tag: a player stashed in his owner's IR slot with no
+designation at all plays for whoever trades for him (`api/trades.healthy_stashes`).
 
 ONE REQUEST FOR THE WHOLE POOL. The roster view only covers rostered players, and the
 Waivers tab needs free agents too. ESPN's `kona_player_info` view with an

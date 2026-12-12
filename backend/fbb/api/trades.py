@@ -39,9 +39,10 @@ module's AFTER board is exactly the board the recorded trade produces.
 WHAT A TRADE MOVES, AND WHAT IT DOES NOT. Players move. Money does not: the auction
 budget is spent at the draft, and nothing in this league transfers salary afterwards. So
 each side keeps its own remaining budget, which only matters at all for the imputation
-below. An INJURY moves with its player and stays an injury -- a body on IR is worth nothing
-to either side this week, so trading one changes no lineup and the analysis says so by
-leaving him out of both.
+below. An INJURY moves with its player and stays an injury -- a hurt body on IR is worth
+nothing to either side this week, so trading one changes no lineup and the analysis says
+so by leaving him out of both. An IR SLOT does not move: a healthy player the sender
+stashed there plays for the receiver (`healthy_stashes`).
 
 UNEVEN TRADES ARE ANALYSED, NOT REFUSED. Three-for-two is a real proposal and the tool
 should answer it:
@@ -87,6 +88,42 @@ class Trade:
     team_b: str
     a_sends: tuple[int, ...]
     b_sends: tuple[int, ...]
+    #: Players in the SENDER's IR slot who are not hurt, so the receiver plays them: they
+    #: count as active on arrival. See `healthy_stashes` for who qualifies.
+    activate: frozenset[int] = frozenset()
+
+    def plays_for_receiver(self, state: DraftState, person_id: int) -> bool:
+        """Whether a player this trade moves is an active body on his NEW team."""
+        owner = state.owners.get(person_id)
+        return not (owner and owner.ir) or person_id in self.activate
+
+
+def healthy_stashes(state: DraftState, trade: Trade, injuries: dict) -> frozenset[int]:
+    """The players this trade moves who sit in an IR slot without being hurt.
+
+    AN IR SLOT IS THE SENDER'S ROSTER DECISION, NOT A MEDICAL FACT. Everywhere else the
+    model reads one as "can't play", and for the team that owns the slot that is right:
+    a player stashed there scores nothing for it this week, healthy or not. But the slot
+    does not travel. The receiver puts him wherever it likes, so whether he plays for it
+    depends on whether he is hurt. Found on a 2-for-1 for Coby White (2026-12-11):
+    he was in his owner's IR slot with no ESPN designation and had played the night
+    before, and the analysis counted him as nothing and signed two waiver players.
+
+    ESPN's designation decides it, and only the clear case: NO designation means he can
+    play. OUT, DAY_TO_DAY and SUSPENSION all keep him on IR, which was the old rule, so
+    the coarse tag (`espn/injuries.py`) is never trusted further than "not hurt at all".
+    `injuries` is `injuries_payload`'s answer. One that was never fetched (no ESPN link,
+    or ESPN down since start-up) has an empty `players` that would read as "nobody is
+    hurt", so it activates nobody.
+    """
+    if injuries.get("fetched") is None:
+        return frozenset()
+    hurt = injuries.get("players") or {}
+    return frozenset(
+        pid for pid in (*trade.a_sends, *trade.b_sends)
+        if (owner := state.owners.get(pid)) is not None and owner.ir
+        and str(pid) not in hurt
+    )
 
 
 def validate_trade(board, state: DraftState, trade: Trade) -> None:
@@ -105,6 +142,8 @@ def validate_trade(board, state: DraftState, trade: Trade) -> None:
         )
     if not trade.a_sends and not trade.b_sends:
         raise DraftError("a trade has to move at least one player")
+    if not trade.activate <= {*trade.a_sends, *trade.b_sends}:
+        raise DraftError("only a player the trade moves can be activated by it")
 
     for team, sending in ((trade.team_a, trade.a_sends), (trade.team_b, trade.b_sends)):
         seen: set[int] = set()
@@ -151,17 +190,16 @@ def traded_projection(
         (trade.team_b, set(trade.b_sends), trade.a_sends),
     ):
         roster = state.team(name)
-        # INJURY TRAVELS WITH THE PLAYER. A body on IR contributes nothing on either side
-        # of a trade, so he is left out of both rosters' contributing sets: sending one
-        # away costs the sender nothing it was getting, and receiving one buys the
-        # acquirer nothing it can play this week. Only ACTIVE bodies move the projection,
-        # which is also why an active slot vacated by a trade is counted below and one
-        # vacated by an IR'd player leaving is not -- it was already open.
+        # A HURT PLAYER STAYS HURT. A body on IR contributes nothing on either side of a
+        # trade, so he is left out of both rosters' contributing sets: sending one away
+        # costs the sender nothing it was getting, and receiving one buys the acquirer
+        # nothing it can play this week. Only ACTIVE bodies move the projection, which
+        # is also why an active slot vacated by a trade is counted below and one vacated
+        # by an IR'd player leaving is not -- it was already open. The exception is a
+        # HEALTHY player stashed in the sender's IR slot (`trade.activate`): he scored
+        # nothing for the sender, but the receiver plays him.
         kept = [p.person_id for p in roster.active if p.person_id not in sends]
-        incoming = [
-            pid for pid in receives
-            if not (state.owners[pid].ir if pid in state.owners else False)
-        ]
+        incoming = [pid for pid in receives if trade.plays_for_receiver(state, pid)]
         after = kept + incoming
         real = tuple(index_by_id[pid] for pid in after if pid in index_by_id)
         changed[name] = (
@@ -309,7 +347,9 @@ def _stat_lines(board, state: DraftState, base: Projection, after: Projection,
             "nba_team": p.team if p else None,
             "gets": gets,
             "kind": kind,
-            "ir": bool(owner and owner.ir),
+            # On the side GAINING him, his slot there; on the side losing him, his slot
+            # before. They differ only for a healthy IR stash (`Trade.activate`).
+            "ir": bool(owner and owner.ir) and not (gets and pid in trade.activate),
             "stats": {c: _player_stat(p, c) for c in categories} if p else None,
         }
 
@@ -423,17 +463,29 @@ def _warnings(board, state: DraftState, trade: Trade, fills) -> list[str]:
     settings = get_settings()
     messages = []
 
+    # Say so whenever an IR slot was NOT taken at its word, so the reader can check the
+    # call against what they know about the player.
+    for pid in (*trade.a_sends, *trade.b_sends):
+        if pid in trade.activate:
+            sender = state.owners[pid].team
+            receiver = trade.team_b if sender == trade.team_a else trade.team_a
+            messages.append(
+                f"{_name(board, pid)} is in an IR slot on {sender}, but ESPN lists no "
+                f"injury, so he counts as an active player for {receiver}."
+            )
+
     for name, sends, receives in (
         (trade.team_a, trade.a_sends, trade.b_sends),
         (trade.team_b, trade.b_sends, trade.a_sends),
     ):
         # Active bodies on both counts: the limit this warns about is the active-spot
-        # limit, and an IR'd player on either side of the trade never occupied one.
+        # limit, and an IR'd player leaving never occupied one. One arriving occupies
+        # one only if he can play (`Trade.plays_for_receiver`).
         before = len(state.team(name).active)
         after = before - sum(
             1 for pid in sends if not state.owners[pid].ir
         ) + sum(
-            1 for pid in receives if not state.owners[pid].ir
+            1 for pid in receives if trade.plays_for_receiver(state, pid)
         )
         if after == before:
             continue
