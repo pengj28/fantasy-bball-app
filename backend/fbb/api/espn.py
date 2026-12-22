@@ -338,3 +338,112 @@ def started_by(active: dict[int, list[tuple[int, str]]], matcher,
             if pid is not None:
                 out[pid] = team_names[team_id]
     return out
+
+
+# -- the League Board's standings and playoff bracket ------------------------------------
+
+def standings_payload(*, fetch=None, nba_dates=None) -> dict:
+    """ESPN's divisions and records, and the playoff bracket today's seeds project.
+
+    ESPN team ids are put beside OUR team names (`team` on every row; None if unlinked),
+    because the bracket's win probabilities come from the League Board's grid, which the
+    page indexes by our names. The probabilities themselves are worked out on the page,
+    from whichever board it is showing, so picking winners costs no request.
+
+    `nba_dates` (the NBA schedule's game days) dates each round; without them the rounds
+    are numbered only. Raises `EspnError`/`ValueError` with a sentence for the screen.
+    """
+    from ..espn.matchups import parse_schedule
+    from ..espn.standings import bracket_rounds, load_standings_raw, parse_standings, \
+        round_periods
+
+    config = get_config()
+    if not config.configured:
+        return {"configured": False}
+    raw, note = load_standings_raw(config.league_id, config.effective_season,
+                                   get_credentials(), fetch=fetch)
+    standings = parse_standings(raw)
+    names = config.team_map
+    me = get_settings().my_team
+
+    def row(t) -> dict:
+        o, d = t.overall, t.division
+        return {
+            "espn_team_id": t.team_id,
+            "name": t.name,
+            "abbrev": t.abbrev,
+            "team": names.get(t.team_id),
+            "is_me": names.get(t.team_id) == me,
+            "seed": t.seed if t.seed != 999 else None,
+            "wins": o.wins, "losses": o.losses, "ties": o.ties,
+            "pct": o.percentage,
+            "games_back": o.games_back,
+            "streak": f"{o.streak_type[:1]}{o.streak_length}" if o.streak_type else "",
+            "division_record": f"{d.wins}-{d.losses}-{d.ties}",
+            "in_playoffs": t.seed <= standings.playoff_teams,
+        }
+
+    by_division = {d: [] for d, _ in standings.divisions}
+    for t in standings.teams:
+        by_division[t.division_id].append(row(t))
+
+    field = standings.seeded()
+    seed_team = {t.seed: t.team_id for t in field}
+
+    # Round dates, best effort: the same ESPN calendar the Matchup sim uses.
+    periods = {}
+    if nba_dates is None:
+        from ..sim.schedule import ScheduleUnavailable, load_schedule
+        try:
+            nba_dates = load_schedule().dates
+        except ScheduleUnavailable:
+            nba_dates = None
+    if nba_dates:
+        schedule = parse_schedule(raw, nba_dates[0], nba_dates)
+        if schedule is not None:
+            periods = {p.number: p for p in schedule.periods}
+
+    rounds = bracket_rounds(len(field))
+    winners: dict[str, int] = {}          # match id -> winning seed, where ESPN says
+    out_rounds = []
+    for number, matches in enumerate(rounds, start=1):
+        label = ("Final" if number == len(rounds)
+                 else "Semifinals" if number == len(rounds) - 1 else f"Round {number}")
+        spans = [periods[p] for p in round_periods(standings, number) if p in periods]
+        out_matches = []
+        for match in matches:
+            seeds = [s.get("seed") or winners.get(s.get("from")) for s in match["slots"]]
+            winner = None
+            if all(seeds):
+                won = standings.decided.get(frozenset(seed_team[s] for s in seeds))
+                winner = next((s for s in seeds if seed_team[s] == won), None)
+            if winner is not None:
+                winners[match["id"]] = winner
+            out_matches.append({**match, "winner": winner})
+        out_rounds.append({
+            "round": number,
+            "label": label,
+            "periods": list(round_periods(standings, number)),
+            "start": spans[0].start.isoformat() if spans else None,
+            "end": spans[-1].end.isoformat() if spans else None,
+            "matches": out_matches,
+        })
+
+    return {
+        "configured": True,
+        "note": note,
+        "divisions": [
+            {"id": d, "name": name, "teams": by_division[d]}
+            for d, name in standings.divisions if by_division[d]
+        ],
+        "playoffs": {
+            "teams": len(field),
+            "started": standings.current_period > standings.regular_periods,
+            "regular_periods": standings.regular_periods,
+            "current_period": standings.current_period,
+            "reseed": standings.reseed,
+            "seeding_rule": standings.seeding_rule,
+            "seeds": [row(t) for t in field],
+            "rounds": out_rounds,
+        },
+    }

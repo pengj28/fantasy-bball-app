@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as api from './api'
 import { heat, pct, shortName, signedPct, tone } from './format'
+import { Bracket, Standings } from './Playoffs'
 
 // The League Board tab: every team against every other team.
 //
@@ -18,6 +19,20 @@ export default function LeagueBoard({ version }) {
   const [payload, setPayload] = useState(null)
   const [error, setError] = useState('')
   const [fullStrength, setFullStrength] = useState(false)
+  // ESPN's standings and bracket: their own fetch and their own error, so ESPN being down
+  // costs only the bottom of the tab. Fetched once per visit -- they move nightly, not
+  // when a roster here changes. Picks are kept here so the view switch leaves them be.
+  const [standings, setStandings] = useState(null)
+  const [standingsError, setStandingsError] = useState('')
+  const [picks, setPicks] = useState({})
+
+  useEffect(() => {
+    let live = true
+    api.getStandings()
+      .then((next) => { if (live) { setStandings(next); setStandingsError('') } })
+      .catch((e) => { if (live) setStandingsError(e.message) })
+    return () => { live = false }
+  }, [])
 
   // Keyed on the draft version, so it re-fetches after a purchase but not on every
   // re-render. Nothing on this tab is worth a refetch that the draft did not cause.
@@ -54,7 +69,34 @@ export default function LeagueBoard({ version }) {
     )
   }
 
-  return <div className="tab-body"><LeagueBoardView payload={payload} picker={picker} /></div>
+  return (
+    <div className="tab-body">
+      <LeagueBoardView payload={payload} picker={picker} />
+      <EspnStandings standings={standings} error={standingsError} board={payload}
+                     picks={picks} setPicks={setPicks} />
+    </div>
+  )
+}
+
+function EspnStandings({ standings, error, board, picks, setPicks }) {
+  if (error || !standings || !standings.configured) {
+    return (
+      <section className="panel">
+        <h2>League standings</h2>
+        {error ? <div className="error">{error}</div>
+          : !standings ? <div className="dim">Reading ESPN’s standings…</div>
+          : <div className="dim">Link an ESPN league (Rosters tab → ESPN) to see its standings and playoff bracket.</div>}
+      </section>
+    )
+  }
+  return (
+    <>
+      <Standings standings={standings} board={board} />
+      {standings.playoffs.rounds.length > 0 && (
+        <Bracket standings={standings} board={board} picks={picks} setPicks={setPicks} />
+      )}
+    </>
+  )
 }
 
 export function LeagueBoardView({ payload, picker }) {

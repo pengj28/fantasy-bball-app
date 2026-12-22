@@ -18,6 +18,10 @@ export const importHandoff = (bundle, { dryRun = false, replace = false } = {}) 
 // their best seven.
 export const getMatchups = (fullStrength = false) =>
   call(`/matchups${fullStrength ? '?full_strength=true' : ''}`)
+// ESPN's divisions, records and the projected playoff bracket, for the bottom of the
+// League Board. { configured: false } with no league linked. Cached a few minutes by the
+// backend; the bracket's probabilities are worked out on the page from the board's grid.
+export const getStandings = () => call('/standings')
 // Whether the stats are the saved projections updated with this season's games, and
 // through which day. Reads only; the backend refetches the game logs by itself.
 export const getProjections = () => call('/projections')

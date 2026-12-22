@@ -43,7 +43,8 @@ from .players import actual_lines, actual_values, players_payload  # noqa: E402
 from . import snapshot as snapshot_module  # noqa: E402
 from .common import add_ledger_routes, draft, guard, mount_frontend, new_app  # noqa: E402
 from .espn import (  # noqa: E402
-    fetch_configured, league_payload, live_week, save_config_payload, status_payload,
+    fetch_configured, league_payload, live_week, save_config_payload, standings_payload,
+    status_payload,
 )
 from .full_strength import full_strength_payload  # noqa: E402
 from .matchups import league_board_payload  # noqa: E402
@@ -193,6 +194,13 @@ def read_matchups(team: str | None = None, full_strength: bool = False) -> dict:
     return guard(lambda: league_board_payload(
         board, project_rosters(board, draft().state()), team=team
     ))
+
+
+@app.get("/api/standings")
+def read_standings() -> dict:
+    """ESPN's divisions and records, and the playoff bracket today's seeds project, for
+    the bottom of the League Board. Its own endpoint: ESPN down costs this panel only."""
+    return guard(standings_payload)
 
 
 @app.get("/api/waivers")
