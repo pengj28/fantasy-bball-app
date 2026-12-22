@@ -104,15 +104,15 @@ export function Bracket({ standings, board, picks, setPicks }) {
             <div className="bracket-matches">
               {cells(rounds, r).map((cell) => (
                 <div key={cell.key} className="bracket-cell">
-                  {cell.matches.map((match) => (
-                    <Match key={match.id} match={match} state={resolved.matches[match.id]}
+                  {cell.items.map((item) => (item.match ? (
+                    <Match key={item.match.id} match={item.match}
+                           state={resolved.matches[item.match.id]}
                            bySeed={bySeed} title={title} onPick={click} />
-                  ))}
-                  {cell.byes.map((seed) => (
-                    <div key={seed} className="bracket-bye dim">
-                      {seed} · {bySeed[seed].name} — bye
+                  ) : (
+                    <div key={item.bye} className="bracket-bye dim">
+                      {item.bye} · {bySeed[item.bye].name} — bye
                     </div>
-                  ))}
+                  )))}
                 </div>
               ))}
             </div>
@@ -243,13 +243,15 @@ function Champion({ dist, bySeed }) {
 function cells(rounds, r) {
   const round = rounds[r]
   const next = rounds[r + 1]
-  if (!next) return round.matches.map((m) => ({ key: m.id, matches: [m], byes: [] }))
+  if (!next) return round.matches.map((m) => ({ key: m.id, items: [{ match: m }] }))
   const byId = Object.fromEntries(round.matches.map((m) => [m.id, m]))
+  // In the target's slot order, so a column reads top to bottom like the one after it.
+  // A bye only shows in the round it skips; later rounds never hold a bare seed.
   return next.matches.map((target) => ({
     key: target.id,
-    matches: target.slots.filter((s) => byId[s.from]).map((s) => byId[s.from]),
-    // A bye only shows in the round it skips; later rounds never hold a bare seed.
-    byes: r === 0 ? target.slots.filter((s) => s.seed != null).map((s) => s.seed) : [],
+    items: target.slots.flatMap((s) => (
+      byId[s.from] ? [{ match: byId[s.from] }] : s.seed != null && r === 0 ? [{ bye: s.seed }] : []
+    )),
   }))
 }
 
