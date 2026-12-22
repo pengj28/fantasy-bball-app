@@ -36,11 +36,11 @@ const INJURIES_POLL_MS = 5 * 60 * 1000
 
 const TABS = [
   ['rosters', 'Rosters'],
-  ['waivers', 'Waivers'],
   ['board', 'League board'],
-  ['standings', 'Standings/bracket'],
-  ['trade', 'Trades'],
   ['sim', 'Matchup sim'],
+  ['standings', 'Standings/bracket'],
+  ['waivers', 'Waivers'],
+  ['trade', 'Trades'],
   ['players', 'Player stats'],
 ]
 
