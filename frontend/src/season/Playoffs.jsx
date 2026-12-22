@@ -1,13 +1,12 @@
-import { advancement, resolve, toggle } from './bracket'
-import { pct } from './format'
+import { advancement, known, reachable, resolve, settle, toggle } from './bracket'
+import { heat, pct } from './format'
 
-// The bottom of the League Board: ESPN's real standings, then the playoff bracket today's
-// seeds project, with the user's picks.
+// The Standings/bracket tab's two panels (StandingsTab.jsx holds the fetching): ESPN's
+// real standings, then the playoff bracket today's seeds project, with the user's picks.
 //
-// The standings and seeds are ESPN's (`/api/standings`); every probability is the League
-// Board grid above (`board.grid`), so the bracket follows the "Current rosters / Full
-// strength" switch, and a pick recomputes on the page without a request (bracket.js).
-// Picks live in LeagueBoard's state, not here, so flipping that switch keeps them.
+// The standings and seeds are ESPN's (`/api/standings`); every probability is a League
+// Board cell (`board.grid`), so the bracket follows the "Current rosters / Full strength"
+// switch, and a pick recomputes on the page without a request (bracket.js).
 
 export function Standings({ standings, board }) {
   const multi = standings.divisions.length > 1
@@ -51,7 +50,9 @@ export function Standings({ standings, board }) {
                     <td className="num dim">{team.games_back ? team.games_back.toFixed(1) : '—'}</td>
                     <td className="num dim">{team.streak}</td>
                     {multi && <td className="num dim">{team.division_record}</td>}
-                    <td className="num dim">{pct(vsField(team.team), 1)}</td>
+                    <td className="num heat" style={{ background: heat(vsField(team.team)) }}>
+                      {pct(vsField(team.team), 1)}
+                    </td>
                   </tr>
                 )
               })}
@@ -62,14 +63,15 @@ export function Standings({ standings, board }) {
       <p className="note">
         The line marks the playoff cut: ESPN takes {standings.playoffs.teams} teams, seeded by
         its own rule ({standings.playoffs.seeding_rule.replaceAll('_', ' ').toLowerCase()})
-        and tiebreakers. “Model vs field” is the board’s number, for setting a record
-        against how good the roster actually is.
+        and tiebreakers. “Model vs field” is the League Board’s number — the roster’s
+        chance of beating an average team in it this week — for setting a record against
+        how good the roster actually is.
       </p>
     </section>
   )
 }
 
-export function Bracket({ standings, board, picks, setPicks }) {
+export function Bracket({ standings, board, picks, setPicks, picker }) {
   const { playoffs } = standings
   const rounds = playoffs.rounds
   const bySeed = Object.fromEntries(playoffs.seeds.map((s) => [s.seed, s]))
@@ -80,180 +82,174 @@ export function Bracket({ standings, board, picks, setPicks }) {
     return i == null || j == null ? null : board.grid[i][j]
   }
   const resolved = resolve(rounds, beats, picks)
+  const teams = known(rounds, picks)
+  const can = reachable(rounds)
+  // "8 / 9" while few enough seeds could arrive to list, else "Round 2 winner".
+  const feederLabel = (slot) => {
+    const seeds = [...can[slot.from]].sort((a, b) => a - b)
+    if (seeds.length <= 3) return `Winner of ${seeds.join(' / ')}`
+    const number = Number(slot.from.match(/^r(\d+)/)[1])
+    return `${rounds[number - 1].label} winner`
+  }
   const seeds = playoffs.seeds.map((s) => s.seed)
   const odds = advancement(rounds, resolved, seeds)
   const title = (seed) => resolved.champion[seed] ?? 0
-  const click = (matchId, seed) => setPicks(toggle(rounds, picks, matchId, seed))
+  const click = (matchId, seed) => setPicks(settle(rounds, toggle(rounds, picks, matchId, seed)))
   const picked = Object.keys(picks).length
+  const final = rounds[rounds.length - 1].matches[0]
+  const champion = resolved.matches[final.id].pick
+
+  // One grid row per spot of the first round (byes included); a round-r match spans
+  // 2^r rows, so it sits exactly between the two matches that feed it.
+  const rows = 2 ** (rounds.length - 1)
+  const place = (r, position) => ({
+    gridColumn: r + 1,
+    gridRow: `${position * 2 ** r + 1} / span ${2 ** r}`,
+  })
 
   return (
     <section className="panel">
       <div className="waivers-head">
         <h2>Playoff bracket{playoffs.started ? '' : ' — projected'}</h2>
-        <button className="ghost" disabled={!picked} onClick={() => setPicks({})}>
-          Clear picks{picked ? ` (${picked})` : ''}
-        </button>
+        <div className="bracket-tools">
+          {picker}
+          <button className="ghost" disabled={!picked} onClick={() => setPicks({})}>
+            Clear picks{picked ? ` (${picked})` : ''}
+          </button>
+        </div>
       </div>
-      <div className="bracket">
-        {rounds.map((round, r) => (
-          <div key={round.round} className="bracket-round">
-            <div className="bracket-round-head">
+      <div className="bracket-scroll">
+        <div className="bracket-heads" style={{ gridTemplateColumns: `repeat(${rounds.length + 1}, minmax(200px, 1fr))` }}>
+          {rounds.map((round) => (
+            <div key={round.round} className="bracket-round-head">
               <strong>{round.label}</strong>
               <span className="dim">{dates(round)}</span>
             </div>
-            <div className="bracket-matches">
-              {cells(rounds, r).map((cell) => (
-                <div key={cell.key} className="bracket-cell">
-                  {cell.items.map((item) => (item.match ? (
-                    <Match key={item.match.id} match={item.match}
-                           state={resolved.matches[item.match.id]}
-                           bySeed={bySeed} title={title} onPick={click} />
-                  ) : (
-                    <div key={item.bye} className="bracket-bye dim">
-                      {item.bye} · {bySeed[item.bye].name} — bye
-                    </div>
-                  )))}
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-        <div className="bracket-round">
+          ))}
           <div className="bracket-round-head"><strong>Champion</strong></div>
-          <div className="bracket-matches">
-            <Champion dist={resolved.champion} bySeed={bySeed} />
+        </div>
+        <div className="bracket-grid" style={{
+          gridTemplateColumns: `repeat(${rounds.length + 1}, minmax(200px, 1fr))`,
+          gridTemplateRows: `repeat(${rows}, var(--bracket-row))`,
+        }}>
+          {rounds.map((round, r) => round.matches.map((match) => (
+            <div key={match.id} className="bracket-cell" style={place(r, match.position)}>
+              {r > 0 && <Connectors slots={match.slots} />}
+              <Match match={match} pair={teams[match.id]} state={resolved.matches[match.id]}
+                     bySeed={bySeed} beats={beats} title={title} onPick={click}
+                     feederLabel={feederLabel} />
+              <span className="bracket-line out" />
+            </div>
+          )))}
+          <div className="bracket-cell" style={{ gridColumn: rounds.length + 1, gridRow: `1 / span ${rows}` }}>
+            <span className="bracket-line in" />
+            <div className={`bracket-match champion ${champion ? '' : 'empty'}`}>
+              {champion ? (
+                <div className={`bracket-team static ${bySeed[champion].is_me ? 'mine' : ''}`}>
+                  <span className="bracket-seed dim">{champion}</span>
+                  <span className="bracket-name">{bySeed[champion].name}</span>
+                </div>
+              ) : (
+                <div className="bracket-team static tbd">Winner of the final</div>
+              )}
+            </div>
           </div>
         </div>
       </div>
       <p className="note">
-        <strong>Click a team to send it through</strong>; click it again to take the pick
-        back. Picking a team in a later round picks it in every round before, and every
-        number after a pick is recomputed from it. In each match the big number is the
-        chance that team wins <em>that</em> match. With an opponent still undecided, it
-        weighs every team that could arrive by its chance of arriving. “Title” under a
-        name is its chance of winning the whole bracket from here.
-        {' '}A round is scored as one average week from the board above
-        ({board.full_strength ? 'full strength' : 'current rosters'}). The real playoff weeks have
-        their own schedules, which the Matchup sim plays day by day.
-        {!playoffs.started && <> Seeds are ESPN’s as of today; {playoffs.regular_periods - playoffs.current_period + 1} regular-season matchups remain.</>}
-        {playoffs.reseed && <> This league reseeds after each round, so the later rounds may pair differently from this fixed bracket.</>}
-        {resolved.unknown && <> Some team isn’t linked to an ESPN team (Rosters tab → ESPN), so its matchups are counted as coin flips.</>}
+        <strong>Click a team to advance it</strong>, round by round; click it again to undo.
+        The percentage beside a matchup is each team’s chance of winning it — one average
+        week, scored like the League Board ({board.full_strength ? 'full strength' : 'current rosters'}).
+        “Title” is the chance of winning the whole bracket, given the picks so far.
+        {!playoffs.started && <> Seeds are ESPN’s as of today, with {playoffs.regular_periods - playoffs.current_period + 1} regular-season matchups left.</>}
+        {playoffs.reseed && <> This league reseeds after each round, so later rounds may pair differently from this fixed bracket.</>}
+        {resolved.unknown && <> A team not linked to ESPN (Rosters tab → ESPN) is counted as a coin flip.</>}
       </p>
 
-      <h3>Odds to advance</h3>
-      <table className="standings-table">
-        <thead>
-          <tr>
-            <th className="num">Seed</th>
-            <th>Team</th>
-            {rounds.map((round, r) => (
-              <th key={round.round} className="num">
-                {r === rounds.length - 1 ? 'Champion' : `Reach ${shortLabel(rounds[r + 1])}`}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {[...seeds].sort((a, b) => title(b) - title(a) || a - b).map((seed) => (
-            <tr key={seed} className={bySeed[seed].is_me ? 'mine' : ''}>
-              <td className="num dim">{seed}</td>
-              <td className="name">{bySeed[seed].name}</td>
-              {odds[seed].map((p, r) => (
-                <td key={r} className={`num ${r === rounds.length - 1 ? '' : 'dim'}`}>{pct(p, 1)}</td>
+      <details className="bracket-odds">
+        <summary>Odds to advance, every playoff team</summary>
+        <table className="standings-table">
+          <thead>
+            <tr>
+              <th className="num">Seed</th>
+              <th>Team</th>
+              {rounds.map((round, r) => (
+                <th key={round.round} className="num">
+                  {r === rounds.length - 1 ? 'Champion' : `Reach ${shortLabel(rounds[r + 1])}`}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {[...seeds].sort((a, b) => title(b) - title(a) || a - b).map((seed) => (
+              <tr key={seed} className={bySeed[seed].is_me ? 'mine' : ''}>
+                <td className="num dim">{seed}</td>
+                <td className="name">{bySeed[seed].name}</td>
+                {odds[seed].map((p, r) => (
+                  <td key={r} className={`num ${r === rounds.length - 1 ? '' : 'dim'}`}>{pct(p, 1)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
     </section>
   )
 }
 
-function Match({ match, state, bySeed, title, onPick }) {
+// The "]" joining a match to the matches that feed it, drawn in the gap to its left. A
+// slot filled by a bye has no feeder, so only the half from a real match is drawn.
+function Connectors({ slots }) {
+  const fed = slots.map((slot) => slot.from != null)
+  if (!fed.some(Boolean)) return null
+  return (
+    <>
+      {fed[0] && <span className="bracket-line up" />}
+      {fed[1] && <span className="bracket-line down" />}
+      <span className="bracket-line in" />
+    </>
+  )
+}
+
+function Match({ match, pair, state, bySeed, beats, title, onPick, feederLabel }) {
+  const ready = pair.every((t) => t != null)
   return (
     <div className={`bracket-match ${state.locked ? 'locked' : ''}`}>
-      {state.slots.map((dist, side) => {
-        const candidates = Object.entries(dist)
-          .map(([seed, reach]) => ({ seed: Number(seed), reach }))
-          .filter((c) => c.reach > 0)
-          .sort((a, b) => b.reach - a.reach || a.seed - b.seed)
-        const open = candidates.length > 1
+      {pair.map((seed, side) => {
+        if (seed == null) {
+          return (
+            <div key={side} className="bracket-team static tbd">
+              {feederLabel(match.slots[side])}
+            </div>
+          )
+        }
+        const other = pair[1 - side]
+        const win = ready ? beats(seed, other) : null
+        const status = state.pick == null ? '' : state.pick === seed ? 'picked' : 'out'
+        const team = bySeed[seed]
         return (
-          <div key={side} className={`bracket-slot ${open ? 'open' : ''}`}>
-            {open && (
-              <div className="bracket-from dim">
-                winner of {candidates.map((c) => c.seed).sort((a, b) => a - b).join(' / ')}
-              </div>
+          <button key={side} type="button"
+                  className={['bracket-team', status, team.is_me && 'mine'].filter(Boolean).join(' ')}
+                  disabled={!ready || state.locked}
+                  onClick={() => onPick(match.id, seed)}
+                  title={state.locked ? 'Decided on ESPN'
+                    : !ready ? 'Pick the other side of this matchup first'
+                    : status === 'picked' ? 'Click to undo' : 'Click to advance'}>
+            <span className="bracket-seed dim">{seed}</span>
+            <span className="bracket-name">
+              <span>{team.name}</span>
+              <span className="bracket-sub dim">title {pct(title(seed), 1)}</span>
+            </span>
+            {ready && (
+              <span className="bracket-win" style={{ background: heat(win) }}>{pct(win, 0)}</span>
             )}
-            {candidates.map(({ seed, reach }) => (
-              <TeamLine key={seed} team={bySeed[seed]} seed={seed}
-                        win={state.win[seed] ?? 0} reach={open ? reach : null}
-                        title={title(seed)}
-                        status={state.pick == null ? '' : state.pick === seed ? 'picked' : 'out'}
-                        locked={state.locked}
-                        onClick={() => !state.locked && onPick(match.id, seed)} />
-            ))}
-          </div>
+          </button>
         )
       })}
     </div>
   )
 }
 
-function TeamLine({ team, seed, win, reach, title, status, locked, onClick }) {
-  return (
-    <button type="button"
-            className={['bracket-team', status, team.is_me && 'mine'].filter(Boolean).join(' ')}
-            onClick={onClick} disabled={locked}
-            title={locked ? 'Decided on ESPN' : status === 'picked' ? 'Click to undo this pick' : 'Click to advance'}>
-      <span className="bracket-seed dim">{seed}</span>
-      <span className="bracket-name">
-        <span>{team.name}</span>
-        <span className="bracket-sub dim">
-          title {pct(title, 1)}{reach != null && <> · arrives {pct(reach, 0)}</>}
-        </span>
-      </span>
-      <span className="bracket-win">{pct(win, 0)}</span>
-    </button>
-  )
-}
-
-function Champion({ dist, bySeed }) {
-  const top = Object.entries(dist)
-    .map(([seed, p]) => ({ seed: Number(seed), p }))
-    .filter((c) => c.p > 0)
-    .sort((a, b) => b.p - a.p)
-    .slice(0, 3)
-  return (
-    <div className="bracket-match champion">
-      {top.map(({ seed, p }) => (
-        <div key={seed} className={`bracket-team static ${bySeed[seed].is_me ? 'mine' : ''}`}>
-          <span className="bracket-seed dim">{seed}</span>
-          <span className="bracket-name">{bySeed[seed].name}</span>
-          <span className="bracket-win">{pct(p, 0)}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-// The column's cells, one per match of the NEXT round, so every match sits level with the
-// match its winner goes to -- the 8/9 game beside seed 1's round-two match, and a bye
-// placeholder where a round-two match has no feeder. The last round is one cell per match.
-function cells(rounds, r) {
-  const round = rounds[r]
-  const next = rounds[r + 1]
-  if (!next) return round.matches.map((m) => ({ key: m.id, items: [{ match: m }] }))
-  const byId = Object.fromEntries(round.matches.map((m) => [m.id, m]))
-  // In the target's slot order, so a column reads top to bottom like the one after it.
-  // A bye only shows in the round it skips; later rounds never hold a bare seed.
-  return next.matches.map((target) => ({
-    key: target.id,
-    items: target.slots.flatMap((s) => (
-      byId[s.from] ? [{ match: byId[s.from] }] : s.seed != null && r === 0 ? [{ bye: s.seed }] : []
-    )),
-  }))
-}
 
 // "Mar 8 – Mar 14", or the matchup period when the calendar could not be dated.
 function dates(round) {
@@ -266,8 +262,9 @@ function shortLabel(round) {
   return round.label === 'Semifinals' ? 'semis' : round.label === 'Final' ? 'final' : round.label.replace('Round ', 'R')
 }
 
-// team name -> a number off the board's rows, or null for an unlinked ESPN team.
+// team name -> a number off the board's rows, or null for an unlinked ESPN team or while
+// the board is still loading.
 function boardLookup(board, value) {
-  const byName = Object.fromEntries(board.teams.map((team) => [team.name, value(team)]))
+  const byName = Object.fromEntries((board?.teams ?? []).map((team) => [team.name, value(team)]))
   return (name) => (name == null ? null : byName[name] ?? null)
 }

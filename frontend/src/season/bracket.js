@@ -160,3 +160,37 @@ export function advancement(rounds, resolved, seeds) {
   })
   return out
 }
+
+// Who stands in each slot of each match, or null while it is undecided: { id: [a, b] }.
+// A seed slot is its seed; a "winner of" slot is that match's pick, or ESPN's result.
+// Nothing is projected forward -- a slot is filled only by a decision.
+export function known(rounds, picks) {
+  const winner = {}
+  const out = {}
+  for (const round of rounds) {
+    for (const match of round.matches) {
+      const teams = match.slots.map((slot) => (slot.seed != null ? slot.seed : winner[slot.from] ?? null))
+      out[match.id] = teams
+      const fixed = match.winner ?? picks[match.id]
+      winner[match.id] = teams.every((t) => t != null) && teams.includes(fixed) ? fixed : null
+    }
+  }
+  return out
+}
+
+// Keep only the picks that are decided between two known teams. After a round-one pick
+// is taken back, the round-two pick that followed from it has no opponent any more, and
+// a bracket that fills only on clicks must not keep half of a matchup. Repeated until
+// nothing changes, since dropping one pick can unseat the next round's.
+export function settle(rounds, picks) {
+  let next = { ...picks }
+  for (;;) {
+    const teams = known(rounds, next)
+    const kept = Object.fromEntries(Object.entries(next).filter(([id, seed]) => {
+      const pair = teams[id]
+      return pair && pair.every((t) => t != null) && pair.includes(seed)
+    }))
+    if (Object.keys(kept).length === Object.keys(next).length) return kept
+    next = kept
+  }
+}

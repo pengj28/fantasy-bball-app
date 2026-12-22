@@ -8,6 +8,7 @@ import ImportDraft from './ImportDraft'
 import LeagueBoard from './LeagueBoard'
 import PlayerStats from './PlayerStats'
 import Simulator from './Simulator'
+import StandingsTab from './StandingsTab'
 import TradeAnalyzer from './TradeAnalyzer'
 import Waivers from './Waivers'
 
@@ -37,6 +38,7 @@ const TABS = [
   ['rosters', 'Rosters'],
   ['waivers', 'Waivers'],
   ['board', 'League board'],
+  ['standings', 'Standings/bracket'],
   ['trade', 'Trades'],
   ['sim', 'Matchup sim'],
   ['players', 'Player stats'],
@@ -272,6 +274,7 @@ export default function SeasonApp() {
           />
         )}
         {tab === 'board' && <LeagueBoard version={draft.version} />}
+        {tab === 'standings' && <StandingsTab version={draft.version} />}
         {tab === 'trade' && (
           <TradeAnalyzer
             snap={snap}

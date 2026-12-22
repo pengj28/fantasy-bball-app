@@ -75,6 +75,10 @@ def test_ten_teams_give_six_byes_and_a_fixed_bracket():
         [{"seed": 2}, {"from": "r1m1"}], [{"seed": 3}, {"seed": 6}],
     ]
     assert [len(r) for r in rounds] == [2, 4, 2, 1]
+    # Round one's games sit among eight spots, six of them byes: 8/9 feeds spot 1
+    # (seed 1's round-two match), 7/10 spot 5 (seed 2's). Later rounds have no byes.
+    assert [m["position"] for m in rounds[0]] == [1, 5]
+    assert [[m["position"] for m in r] for r in rounds[1:]] == [[0, 1, 2, 3], [0, 1], [0]]
 
 
 def test_a_power_of_two_field_has_no_byes():
@@ -82,7 +86,8 @@ def test_a_power_of_two_field_has_no_byes():
     assert [m["slots"] for m in rounds[0]] == [
         [{"seed": 1}, {"seed": 4}], [{"seed": 2}, {"seed": 3}],
     ]
-    assert rounds[1] == [{"id": "r2m0", "slots": [{"from": "r1m0"}, {"from": "r1m1"}]}]
+    assert rounds[1] == [{"id": "r2m0", "slots": [{"from": "r1m0"}, {"from": "r1m1"}],
+                          "position": 0}]
 
 
 @pytest.mark.parametrize("teams", range(2, 17))

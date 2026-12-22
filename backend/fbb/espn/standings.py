@@ -174,9 +174,12 @@ def seed_order(size: int) -> list[int]:
 def bracket_rounds(teams: int) -> list[list[dict]]:
     """The fixed seeded bracket for `teams` seeds, as rounds of matches.
 
-    Each match is `{"id": "r1m0", "slots": [slot, slot]}` and a slot is `{"seed": n}` or
-    `{"from": match id}` for that match's winner. A bye never appears as a match: the
-    seed it would have been played by goes straight into the next round as `{"seed": n}`.
+    Each match is `{"id": "r1m0", "slots": [slot, slot], "position": k}` and a slot is
+    `{"seed": n}` or `{"from": match id}` for that match's winner. A bye never appears as a
+    match: the seed it would have been played by goes straight into the next round as
+    `{"seed": n}`. `position` is the match's place among its round's 2^(rounds - r) spots,
+    byes counted, which is what lets the page draw round one's few real games level with
+    the round-two slot each one feeds.
     """
     if teams < 2:
         return []
@@ -188,11 +191,12 @@ def bracket_rounds(teams: int) -> list[list[dict]]:
     number = 1
     while len(positions) > 1:
         matches, nxt = [], []
-        for a, b in zip(positions[::2], positions[1::2]):
+        for position, (a, b) in enumerate(zip(positions[::2], positions[1::2])):
             if a is None or b is None:
                 nxt.append(a or b)          # a bye: the real seed walks through
                 continue
-            match = {"id": f"r{number}m{len(matches)}", "slots": [a, b]}
+            match = {"id": f"r{number}m{len(matches)}", "slots": [a, b],
+                     "position": position}
             matches.append(match)
             nxt.append({"from": match["id"]})
         rounds.append(matches)

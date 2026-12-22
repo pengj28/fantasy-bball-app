@@ -109,3 +109,23 @@ test('reachable lists who can ever get to each match', () => {
   assert.deepEqual([...can.r2m0].sort((a, b) => a - b), [1, 8, 9])
   assert.equal(can.r4m0.size, 10)
 })
+
+test('known fills a later slot only from a decision', async () => {
+  const { known } = await import('./bracket.js')
+  assert.deepEqual(known(ROUNDS, {}).r2m0, [1, null])
+  assert.deepEqual(known(ROUNDS, { r1m0: 9 }).r2m0, [1, 9])
+  assert.deepEqual(known(ROUNDS, { r1m0: 9 }).r3m0, [null, null])
+  const locked = structuredClone(ROUNDS)
+  locked[0].matches[0].winner = 8
+  assert.deepEqual(known(locked, {}).r2m0, [1, 8])
+})
+
+test('settle drops a pick whose opponent is no longer decided, all the way down', async () => {
+  const { settle } = await import('./bracket.js')
+  const picks = { r1m0: 9, r2m0: 1, r2m1: 4, r3m0: 1 }
+  assert.deepEqual(settle(ROUNDS, picks), picks)
+  const { r1m0, ...rest } = picks
+  // Without the 8/9 winner, seed 1's round-two match has no opponent, so its pick goes,
+  // and then the semifinal it fed has none either.
+  assert.deepEqual(settle(ROUNDS, rest), { r2m1: 4 })
+})

@@ -1065,51 +1065,63 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
 .inj-tag.dtd { color: var(--dtd); border: 1px solid var(--dtd); }
 .inj-tag.susp, .inj-tag.other { color: var(--dim); border: 1px solid var(--dim); }
 
-/* -- League Board: ESPN standings and the playoff bracket ------------------------ */
+/* -- Standings/bracket tab --------------------------------------------------------- */
 .division + .division { margin-top: 12px; }
 .division h3 { margin: 4px 0 6px; font-size: 12px; color: var(--dim); font-weight: 500; }
 .espn-standings tr.cutline td { border-bottom: 1px dashed var(--accent); }
 
-.bracket {
-  display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px;
-}
-.bracket-round { display: flex; flex-direction: column; min-width: 210px; flex: 1 0 210px; }
+.bracket-tools { display: flex; gap: 8px; align-items: center; }
+.bracket-scroll { overflow-x: auto; padding-bottom: 6px; }
+/* One grid for the whole bracket: a column per round, a row per first-round spot. A
+   round-r match spans 2^r rows (set inline), so it centres between its two feeders, and
+   the connector lines below only have to reach the middle of the column gap. */
+.bracket-scroll { --bracket-gap: 36px; --bracket-row: 86px; --bracket-ink: #3d4558; }
+.bracket-heads, .bracket-grid { display: grid; column-gap: var(--bracket-gap); min-width: max-content; }
+.bracket-heads { margin-bottom: 4px; }
 .bracket-round-head {
-  display: flex; justify-content: space-between; align-items: baseline;
-  font-size: 11px; margin-bottom: 6px;
+  display: flex; justify-content: space-between; align-items: baseline; font-size: 11px;
 }
-/* Matches spread over the column's height, so a later round's match sits between the
-   two it is fed by, as a printed bracket does. */
-.bracket-matches { display: flex; flex-direction: column; flex: 1; gap: 8px; }
-/* Equal-height cells: round r's n cells centre at (2k+1)/2n, which is exactly where the
-   next round's matches centre, so the columns line up without any measuring. */
-.bracket-cell { flex: 1 1 0; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
-.bracket-bye {
-  font-size: 11px; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 6px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.bracket-cell { position: relative; display: flex; align-items: center; }
+.bracket-line { position: absolute; pointer-events: none; border-color: var(--bracket-ink); border-style: solid; border-width: 0; }
+.bracket-line.out { left: 100%; top: 50%; width: calc(var(--bracket-gap) / 2); border-top-width: 1px; }
+.bracket-line.in { right: 100%; top: 50%; width: calc(var(--bracket-gap) / 2); border-top-width: 1px; }
+.bracket-line.up, .bracket-line.down {
+  right: calc(100% + var(--bracket-gap) / 2); height: 25%; border-right-width: 1px;
 }
+.bracket-line.up { top: 25%; }
+.bracket-line.down { top: 50%; }
+.bracket-grid > .bracket-cell:last-child .bracket-line.out { display: none; }
+
 .bracket-match {
-  border: 1px solid var(--line); border-radius: 6px; background: var(--bg); overflow: hidden;
+  width: 100%; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); overflow: hidden;
 }
 .bracket-match.locked { border-color: rgba(78, 201, 160, .5); }
-.bracket-slot + .bracket-slot { border-top: 1px solid var(--line); }
-.bracket-slot.open { padding-top: 2px; }
-.bracket-from { font-size: 10px; padding: 0 8px; text-transform: uppercase; letter-spacing: .04em; }
+.bracket-match.champion.empty { border-style: dashed; }
+.bracket-match > * + * { border-top: 1px solid var(--line); }
 button.bracket-team, .bracket-team {
-  display: flex; align-items: center; gap: 6px; width: 100%;
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px;
   padding: 4px 8px; border: none; border-radius: 0; background: transparent;
   text-align: left; cursor: pointer;
 }
 .bracket-team.static { cursor: default; }
+.bracket-team.tbd { color: var(--dim); font-size: 11px; font-style: italic; }
 button.bracket-team:hover:not(:disabled) { background: rgba(110, 168, 254, .08); }
+/* Disabled only means "its opponent isn't decided yet" -- not out, so not faded. */
 button.bracket-team:disabled { cursor: default; color: var(--text); }
-.bracket-team.picked { background: rgba(78, 201, 160, .16); }
-.bracket-team.picked .bracket-win { color: var(--good); }
-.bracket-team.out { opacity: .4; }
+button.bracket-team:disabled:not(.out) { opacity: 1; }
+.bracket-team.picked { box-shadow: inset 3px 0 0 var(--good); }
+.bracket-team.picked .bracket-name > span:first-child { font-weight: 600; }
+.bracket-team.out { opacity: .38; }
 .bracket-team.mine .bracket-name > span:first-child { color: var(--accent); }
 .bracket-seed { width: 16px; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; }
 .bracket-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .bracket-name > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bracket-sub { font-size: 10px; font-variant-numeric: tabular-nums; }
-.bracket-win { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 34px; text-align: right; }
-.bracket-match.champion .bracket-team:first-child .bracket-win { color: var(--star); }
+.bracket-win {
+  font-variant-numeric: tabular-nums; font-weight: 600; min-width: 40px; text-align: right;
+  padding: 2px 6px; border-radius: 4px;
+}
+.bracket-match.champion .bracket-name { color: var(--star); font-weight: 600; }
+.bracket-odds { margin-top: 10px; }
+.bracket-odds summary { cursor: pointer; color: var(--dim); font-size: 12px; margin-bottom: 6px; }
