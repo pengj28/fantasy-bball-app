@@ -804,6 +804,8 @@ th.spreadhead { padding-left: 2px; padding-right: 4px; }
   cursor: pointer;
 }
 .waiver-sorts button.on { color: var(--text); background: #232838; }
+/* Space between the sort buttons and the Healthy/All toggle that shares their row. */
+.waiver-sorts .sort-gap { margin-left: 12px; }
 
 /* The table scrolls on its own rather than the page, so the header row and the filter
    stay put while you read down a long free-agent list. */

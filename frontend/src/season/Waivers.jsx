@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 import { heat, pct, signedPct, tone } from './format'
-import { InjuryTag, useInjuryText } from '../shared/injuries'
+import { HealthToggle, InjuryTag, useInjuryText, useIsHealthy } from '../shared/injuries'
 import PickupAnalyzer from './PickupAnalyzer'
 import WaiversWeek from './WaiversWeek'
 
@@ -65,6 +65,7 @@ const SORTS = {
 // `me` rather than asking the backend for a team it would refuse.
 export default function Waivers({
   version, team, me, teams, roster, onTeam, locked, busy, onSign, onSwap,
+  healthy = false, onHealthy = () => {},
 }) {
   const current = teams.includes(team) ? team : me
   const [payload, setPayload] = useState(null)
@@ -151,6 +152,8 @@ export default function Waivers({
         locked={locked}
         busy={busy}
         onSign={onSign && ((personId) => onSign(personId, current))}
+        healthy={healthy}
+        onHealthy={onHealthy}
       />
     )
   }
@@ -197,6 +200,8 @@ export default function Waivers({
         picker={picker}
         mode={mode}
         mine={current === me}
+        healthy={healthy}
+        onHealthy={onHealthy}
         locked={locked}
         busy={busy}
         onSign={onSign && ((person_id) => onSign(person_id, current))}
@@ -214,22 +219,28 @@ const NO_GAIN = new Set(['no_lineup_gain', 'not_an_upgrade'])
 
 export function WaiverView({
   payload, picker, mode, mine = true, locked, busy, onSign, onAnalyze, analyzingId, onDrop,
+  healthy = false, onHealthy,
 }) {
   const { rows, categories, base, team, available, open_slots: openSlots } = payload
   const drop = payload.drop ?? null
   const drops = payload.drops ?? []
   const [sort, setSort] = useState('win')
   const injuryText = useInjuryText()
+  const isHealthy = useIsHealthy()
   const [showAll, setShowAll] = useState(false)
   const [query, setQuery] = useState('')
   const [armed, setArmed] = useState(null)       // person_id awaiting a confirming click
   const canSign = Boolean(onSign) && locked && openSlots > 0
 
-  const { visible, hidden } = useMemo(() => {
+  // The Healthy filter goes first and holds even through a name search: it is a choice
+  // the reader made, unlike the no-gain fold, which a search deliberately overrides.
+  // So `hidden` below counts only the no-gain rows among the healthy ones.
+  const { visible, hidden, injured } = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const pool = healthy ? rows.filter((r) => isHealthy(r.person_id)) : rows
     const searched = q
-      ? rows.filter((r) => r.name.toLowerCase().includes(q))
-      : rows
+      ? pool.filter((r) => r.name.toLowerCase().includes(q))
+      : pool
     // "Would not crack my lineup" is the fold, not "delta is zero": a player can be
     // displacing somebody and still come out at a rounded zero, and that is a different
     // statement worth leaving on screen.
@@ -238,8 +249,9 @@ export function WaiverView({
     return {
       visible: [...shown].sort(SORTS[sort]),
       hidden: searched.length - useful.length,
+      injured: rows.length - pool.length,
     }
-  }, [rows, sort, showAll, query])
+  }, [rows, sort, showAll, query, healthy, isHealthy])
 
   return (
     <section className="panel waivers">
@@ -334,6 +346,12 @@ export function WaiverView({
         <button className={sort === 'games' ? 'on' : ''} onClick={() => setSort('games')}>
           Games left
         </button>
+        {onHealthy && (
+          <>
+            <span className="dim sort-gap">Show</span>
+            <HealthToggle healthy={healthy} onChange={onHealthy} hiddenCount={injured} />
+          </>
+        )}
       </div>
 
       <div className="waiver-scroll">

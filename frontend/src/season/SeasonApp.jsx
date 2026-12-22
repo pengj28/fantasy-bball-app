@@ -59,6 +59,10 @@ export default function SeasonApp() {
   // The players ticked for comparison on the Player stats tab, by person id. Held here
   // for the same reason: a comparison is built across searches and tab switches.
   const [compare, setCompare] = useState([])
+  // The Healthy/All toggle on Waivers and on Player stats, one per tab. Held here so it
+  // survives tab switches and the waiver view's Season/matchup switch, which remounts.
+  const [waiversHealthy, setWaiversHealthy] = useState(false)
+  const [playersHealthy, setPlayersHealthy] = useState(false)
   // person_id -> frozen pre-draft market price, for "board $". Null until loaded or when
   // there is no frozen board; refetched after an import brings a new one.
   const [prices, setPrices] = useState(null)
@@ -266,6 +270,8 @@ export default function SeasonApp() {
             me={me.name}
             teams={league.team_names}
             onTeam={setWaiverTeam}
+            healthy={waiversHealthy}
+            onHealthy={setWaiversHealthy}
             locked={league.draft_locked}
             busy={busy}
             roster={(name) => snap.teams.find((t) => t.name === name)?.roster || []}
@@ -291,6 +297,8 @@ export default function SeasonApp() {
             refreshKey={`${projections?.games_through}|${projections?.logs_fetched}`}
             compare={compare}
             onCompare={setCompare}
+            healthy={playersHealthy}
+            onHealthy={setPlayersHealthy}
           />
         )}
 

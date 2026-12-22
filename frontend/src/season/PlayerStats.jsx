@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 import { matches } from '../shared/fold'
-import { InjuryTag } from '../shared/injuries'
+import { HealthToggle, InjuryTag, useIsHealthy } from '../shared/injuries'
 import { ACTUAL, PROJECTION, compareTones, lineFor } from './compare'
 
 // The Player Stats tab: every projected player's per-game line as the model sees it NOW.
@@ -48,6 +48,7 @@ const OWNERSHIP = [['all', 'All'], ['fa', 'Free agents']]
 // name of the team picked; a team that has since been renamed falls back to 'all'.
 export default function PlayerStats({
   version, refreshKey, teams = [], compare = [], onCompare = () => {},
+  healthy = false, onHealthy = () => {},
 }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -56,6 +57,7 @@ export default function PlayerStats({
   const [ownership, setOwnership] = useState('all')
   const [sort, setSort] = useState(null)
   const [view, setView] = useState(PROJECTION)
+  const isHealthy = useIsHealthy()
 
   useEffect(() => {
     let live = true
@@ -74,6 +76,7 @@ export default function PlayerStats({
       if (positions.length && !row.positions.some((p) => positions.includes(p))) return false
       if (ownership === 'fa' && row.owner) return false
       if (team && row.owner !== team) return false
+      if (healthy && !isHealthy(row.person_id)) return false
       return true
     })
     // The Actual view's own order is its own rank; the projection's is the rows' order.
@@ -86,7 +89,7 @@ export default function PlayerStats({
       if (x == null || y == null) return (x == null) - (y == null)
       return order.direction * (x - y)
     })
-  }, [data, query, positions, ownership, team, sort, view])
+  }, [data, query, positions, ownership, team, sort, view, healthy, isHealthy])
 
   const picked = useMemo(
     () => (data ? data.rows.filter((row) => compare.includes(row.person_id)) : []),
@@ -194,6 +197,8 @@ export default function PlayerStats({
             <option value={PROJECTION}>Stats: projection</option>
             <option value={ACTUAL}>Stats: actual {season}</option>
           </select>
+          <span className="filter-gap" />
+          <HealthToggle healthy={healthy} onChange={onHealthy} buttonClass="chip" />
           <span className="count">{shown.length} of {data.rows.length} players · per game</span>
         </div>
         {picked.length > 0 && (

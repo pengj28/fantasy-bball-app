@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react'
+import { createContext, useCallback, useContext } from 'react'
 
 // ESPN'S INJURY DESIGNATION, as a tag beside a player's name, wherever a name is shown.
 //
@@ -42,4 +42,49 @@ export function useInjuryText() {
     const tag = tagFor(injuries, pid)
     return tag ? ` (${tag.label})` : ''
   }
+}
+
+// The Healthy filter (Waivers, Player stats): a player counts as healthy with no
+// designation or a day-to-day one -- DTD usually still plays, so hiding him would hide
+// most of a streaming list. OUT, suspended and anything else ESPN invents are not.
+// Before the first fetch lands everybody counts as healthy, so the filter never blanks
+// a list while it waits. Memoised on the injury payload, so a list can put it in a
+// useMemo's dependencies and re-filter only when the tags actually change.
+const PLAYS = new Set(['DAY_TO_DAY'])
+
+export function useIsHealthy() {
+  const injuries = useContext(InjuryContext)
+  return useCallback((pid) => {
+    const status = injuries?.players?.[pid]
+    return !status || PLAYS.has(status)
+  }, [injuries])
+}
+
+// The toggle itself: two buttons, the lit one carrying `on`. `buttonClass` lets each tab
+// dress it in its own controls' style (Player stats' chips, the waiver sort buttons).
+// `hiddenCount`, when given, says how many rows the Healthy filter is hiding right now.
+export function HealthToggle({ healthy, onChange, buttonClass = '', hiddenCount }) {
+  return (
+    <>
+      <button
+        type="button"
+        className={`${buttonClass} ${healthy ? '' : 'on'}`}
+        onClick={() => onChange(false)}
+        title="Show every player, injured or not"
+      >
+        All
+      </button>
+      <button
+        type="button"
+        className={`${buttonClass} ${healthy ? 'on' : ''}`}
+        onClick={() => onChange(true)}
+        title="Hide players ESPN lists as OUT or suspended. Day-to-day counts as healthy."
+      >
+        Healthy
+      </button>
+      {healthy && hiddenCount > 0 && (
+        <span className="dim">{hiddenCount} injured hidden</span>
+      )}
+    </>
+  )
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 import { heat, pct, signedPct, tone } from './format'
-import { InjuryTag, useInjuryText } from '../shared/injuries'
+import { HealthToggle, InjuryTag, useInjuryText, useIsHealthy } from '../shared/injuries'
 
 // The Waiver Wire, scored on ONE MATCHUP (backend/fbb/api/waivers_week.py): this week's,
 // or a later one's when `week` names it.
@@ -38,7 +38,9 @@ const SORTS = {
   rank: (a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9),
 }
 
-export default function WaiversWeek({ version, week, team, me, picker, mode, locked, busy, onSign }) {
+export default function WaiversWeek({
+  version, week, team, me, picker, mode, locked, busy, onSign, healthy = false, onHealthy,
+}) {
   const [payload, setPayload] = useState(null)
   const [error, setError] = useState('')
   const [chosen, setChosen] = useState(null)   // { team, personId } picked over the default
@@ -83,16 +85,21 @@ export default function WaiversWeek({ version, week, team, me, picker, mode, loc
         locked={locked}
         busy={busy}
         onSign={onSign}
+        healthy={healthy}
+        onHealthy={onHealthy}
         onSlot={(personId) => setChosen({ team, personId })}
       />
     </div>
   )
 }
 
-function WeekView({ payload, picker, mode, mine, locked, busy, onSign, onSlot }) {
+function WeekView({
+  payload, picker, mode, mine, locked, busy, onSign, onSlot, healthy, onHealthy,
+}) {
   const { rows, categories, base, team, opponent, replaces } = payload
   const [sort, setSort] = useState('week')
   const injuryText = useInjuryText()
+  const isHealthy = useIsHealthy()
   const [showAll, setShowAll] = useState(false)
   const [query, setQuery] = useState('')
   const [armed, setArmed] = useState(null)
@@ -102,13 +109,19 @@ function WeekView({ payload, picker, mode, mine, locked, busy, onSign, onSlot })
   const when = payload.current ? 'this week' : `in Matchup ${payload.period}`
   const matchup = payload.current ? 'this week’s matchup' : `Matchup ${payload.period}`
 
-  const { visible, hidden } = useMemo(() => {
+  // Healthy first and through a search, as on the season page (Waivers.jsx).
+  const { visible, hidden, injured } = useMemo(() => {
     const q = query.trim().toLowerCase()
-    const searched = q ? rows.filter((r) => r.name.toLowerCase().includes(q)) : rows
+    const pool = healthy ? rows.filter((r) => isHealthy(r.person_id)) : rows
+    const searched = q ? pool.filter((r) => r.name.toLowerCase().includes(q)) : pool
     const useful = searched.filter((r) => !FOLDED.has(r.value_note))
     const shown = showAll || q ? searched : useful
-    return { visible: [...shown].sort(SORTS[sort]), hidden: searched.length - useful.length }
-  }, [rows, sort, showAll, query])
+    return {
+      visible: [...shown].sort(SORTS[sort]),
+      hidden: searched.length - useful.length,
+      injured: rows.length - pool.length,
+    }
+  }, [rows, sort, showAll, query, healthy, isHealthy])
 
   return (
     <section className="panel waivers">
@@ -186,6 +199,12 @@ function WeekView({ payload, picker, mode, mine, locked, busy, onSign, onSlot })
             {label}
           </button>
         ))}
+        {onHealthy && (
+          <>
+            <span className="dim sort-gap">Show</span>
+            <HealthToggle healthy={healthy} onChange={onHealthy} hiddenCount={injured} />
+          </>
+        )}
       </div>
 
       <div className="waiver-scroll">
