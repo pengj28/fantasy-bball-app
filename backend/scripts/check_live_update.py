@@ -13,6 +13,11 @@ makes the data look MORE useful here than it is live. Two caveats, both small: t
 carry-forward's regression coefficients are fitted on the very season being predicted,
 and its error matrix was measured on it too.
 
+LATE CHECKPOINTS (40-60) SCORE FEWER PLAYERS: only those with MIN_REST games left after
+the checkpoint, so every row prints its own count. Relative MSE is against the prior on
+that same population, so it compares methods within a row, not one row with another. The
+target is also only ~10-40 games, so its sampling noise dominates the RMSEs there.
+
 THE TRUE RATE DRIFTS, and this test keeps the drift in: the target is games n+1 onward,
 not the season average, so a role change mid-season counts against every method.
 
@@ -48,7 +53,12 @@ from backend.scripts.build_covariance_fit import (  # noqa: E402
 )
 
 SHOWN = ("fga", "fgm", "fta", "ftm", "fg3m", "pts", "reb", "ast", "stl", "blk", "tov")
-CHECKPOINTS = (1, 2, 3, 5, 10, 20, 30)
+CHECKPOINTS = (1, 2, 3, 5, 10, 20, 30, 40, 50, 60)
+
+#: Games a player must have AFTER a checkpoint to be scored at it. Up to 30 games the
+#: 40-game entry cut already leaves 10+; past that each checkpoint drops the players who
+#: did not reach it plus MIN_REST, so the late rows score a smaller, healthier population.
+MIN_REST = 10
 SCALES = (0.5, 1.0, 2.0)
 
 
@@ -118,10 +128,14 @@ def main() -> int:
 
     cols = [RAW_STATS.index(s) for s in SHOWN]
     header = "  n  method        " + " ".join(f"{s:>6}" for s in SHOWN) + "   rel MSE"
+    all_ids, all_prior = ids, prior
     for n in CHECKPOINTS:
+        keep = np.array([len(games_of[p]) >= n + MIN_REST for p in all_ids])
+        ids, prior = [p for p, k in zip(all_ids, keep) if k], all_prior[keep]
         so_far = np.array([rows.stats[games_of[p][:n]].mean(0) for p in ids])
         rest = np.array([rows.stats[games_of[p][n:]].mean(0) for p in ids])
         games = np.full(len(ids), float(n))
+        print(f"after {n} games: {len(ids)} players with >= {MIN_REST} games left")
 
         candidates = {"projection": prior, "season so far": so_far}
         for scale in SCALES:
