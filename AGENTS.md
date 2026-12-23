@@ -1,18 +1,21 @@
 # Working rules for this repo
 
+Shared by Claude and Codex. `CLAUDE.md` only imports this file, so edit rules here.
+Where the work currently stands is in [HANDOFF.md](HANDOFF.md).
+
 ## Git: commit freely, never push
 
-**Codex commits. The human pushes.**
+**The agent commits. The human pushes.**
 
 - Commit automatically at any sensible checkpoint — a passing phase, a bug fix, a
   verified finding. No need to ask first.
 - **Never run `git push`.** The human pushes from GitHub Desktop, and that is the only
   way commits reach the remote.
 - Never run `git pull`, `git fetch`, or anything else that touches the remote either,
-  unless explicitly asked. Local history is Codex's; the remote is the human's.
+  unless explicitly asked. Local history is the agent's; the remote is the human's.
 - Write real commit messages: what changed, and *why* — especially the reasoning behind
   a non-obvious decision. This repo's history is part of its documentation.
-- End commit messages with `Co-Authored-By: Codex Opus 5 <noreply@anthropic.com>`.
+- End commit messages with a `Co-Authored-By:` line naming the agent that did the work.
 
 Note: commits `de43a0d`, `d213a1c` and `c6f45ac` were pushed before this rule existed.
 

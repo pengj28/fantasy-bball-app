@@ -3,7 +3,7 @@
 The phase-by-phase plan for the auction engine, with what is done and what is not.
 
 Three documents, three jobs. **`REBUILD_PROMPT.md` is the specification** — the league
-constraints, the maths, the landmines, and the open problem. **`CLAUDE.md` is the working
+constraints, the maths, the landmines, and the open problem. **`AGENTS.md` is the working
 agreement** — git, secrets, the rules that bite. **This file is the route through them**:
 what order the work happens in, what "done" means for each step, and where the build
 currently stands.
@@ -46,9 +46,9 @@ not average-opponent win rate, which you can inflate by farming weak teams.
 
 ### B. Working rules
 
-`CLAUDE.md` is authoritative. In brief:
+`AGENTS.md` is authoritative. In brief:
 
-- **Claude commits at checkpoints. The human pushes.** Never `git push`, `pull` or `fetch`.
+- **The agent commits at checkpoints. The human pushes.** Never `git push`, `pull` or `fetch`.
 - **Never commit:** `backend/data/hashtag_projections.html` (paid Patreon content), ESPN
   cookies, `.env`, `draft_log.jsonl`, `settings.json`, `overrides.json`. All gitignored.
 - **Settings are read at call time.** Never `TEAMS = get_settings().teams` at module
