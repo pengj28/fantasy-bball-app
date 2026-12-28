@@ -472,7 +472,7 @@ def test_a_clone_without_the_projections_page_gets_told_what_to_save(tmp_path, m
     response = TestClient(season_app).get("/api/league")
     assert response.status_code == 503
     assert "hashtag_projections.html" in response.json()["detail"]
-    assert "Getting the projections" in response.json()["detail"]
+    assert "Add projections" in response.json()["detail"]
 
 
 def test_player_stats_rows_carry_owner_live_line_and_preseason_rank():

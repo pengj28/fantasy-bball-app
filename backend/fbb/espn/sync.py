@@ -54,7 +54,7 @@ from typing import Callable, Mapping, Sequence
 
 from ..league.events import DELETE, EDIT, RECORD, DraftLogError, Purchase
 from ..league.state import Draft, DraftError, DraftState
-from ..settings import get_settings, update_settings
+from ..settings import ALL_CATEGORIES, get_settings, update_settings
 from .client import ESPN_TZ, EspnError, EspnLeague, RosterEntry, fetch_league
 from .config import (
     EspnConfig, get_config, get_credentials, record_result, update_config,
@@ -576,7 +576,8 @@ def adopt_league(draft: Draft, league: EspnLeague,
         notes.append("ESPN scores " + ", ".join(info.unsupported) + ", which this model "
                      "cannot; categories were left alone.")
     elif info.categories and len(info.categories) % 2 == 1:
-        changes["categories"] = list(info.categories)
+        # In this tool's order, not ESPN's arbitrary one: it is the order of every stat table.
+        changes["categories"] = [c for c in ALL_CATEGORIES if c in info.categories]
     elif info.categories:
         notes.append(f"ESPN scores {len(info.categories)} categories, an even count "
                      f"this model does not support; categories were left alone.")

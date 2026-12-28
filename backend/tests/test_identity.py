@@ -86,3 +86,20 @@ def test_synthetic_ids_are_deterministic_across_processes():
 def test_synthetic_id_collision_is_probed_not_duplicated():
     taken = {synthetic_person_id("Caleb Wilson")}
     assert synthetic_person_id("Caleb Wilson", taken=taken) not in taken
+
+
+def test_with_nobody_active_the_suffix_decides():
+    """nba_api 1.12 lists Kevin Porter Jr. as inactive mid-season. Stripping the suffix
+    then made him the 1970s Kevin Porter."""
+    players = [
+        {"id": 77876, "full_name": "Kevin Porter", "is_active": False},
+        {"id": 1629645, "full_name": "Kevin Porter Jr.", "is_active": False},
+    ]
+    resolver = IdentityResolver(players, aliases={"KPJ": "Kevin Porter Jr."})
+    assert resolver.find("Kevin Porter Jr.") == 1629645
+    assert resolver.resolve("KPJ") == (1629645, True)
+    assert resolver.find("Kevin Porter") == 77876
+
+    # A source that drops the suffix still finds the one who plays.
+    players[1]["is_active"] = True
+    assert IdentityResolver(players, aliases={}).find("Kevin Porter") == 1629645

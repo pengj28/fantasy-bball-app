@@ -30,7 +30,7 @@ from backend.fbb.espn.identity import (
 from backend.fbb.espn.sync import adopt_league, run_sync, suggest_links
 from backend.fbb.league.events import DraftLogError, get_draft_log
 from backend.fbb.league.state import Draft, DraftError
-from backend.fbb.settings import LeagueSettings, get_settings, reset_settings
+from backend.fbb.settings import DEFAULT_CATEGORIES, LeagueSettings, get_settings, reset_settings
 
 FIXTURE = Path(__file__).parent / "fixtures" / "espn_league_2019.json"
 
@@ -638,6 +638,13 @@ def test_adopting_a_league_sets_this_one_up_from_espn():
     assert s.draft_locked
     assert any("H2H_POINTS" in n for n in notes)       # a points league: cats untouched
     assert dict(get_config().team_map) == {t.team_id: t.name for t in league.teams}
+
+
+def test_adopted_categories_keep_this_tools_order():
+    """ESPN lists them in its own order, and that order is every stat table's columns."""
+    get_draft_log().clear()
+    adopt_league(draft(), parse_league(raw_league({1: [], 2: [], 3: []})), {})
+    assert get_settings().categories == DEFAULT_CATEGORIES
 
 
 def test_adopting_refuses_a_league_with_purchases():

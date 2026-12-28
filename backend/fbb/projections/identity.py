@@ -46,16 +46,18 @@ def fold_accents(text: str) -> str:
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
+def _name_tokens(name: str) -> list[str]:
+    text = _PUNCT.sub("", fold_accents(name).lower())
+    return text.replace("-", " ").split()
+
+
 def normalize_name(name: str) -> str:
     """Canonical comparison form, applied to BOTH sides of every name comparison.
 
     Folds accents, lowercases, drops periods/apostrophes, turns hyphens into spaces,
     strips generational suffixes, and collapses whitespace.
     """
-    text = fold_accents(name).lower()
-    text = _PUNCT.sub("", text)
-    text = text.replace("-", " ")
-    tokens = [t for t in text.split() if t]
+    tokens = _name_tokens(name)
     while len(tokens) > 1 and tokens[-1] in _SUFFIXES:
         tokens.pop()
     return " ".join(tokens)
@@ -86,6 +88,8 @@ class IdentityResolver:
             normalize_name(k): v for k, v in (aliases or _load_aliases()).items()
         }
         self._by_norm: dict[str, dict] = {}
+        #: The same players keyed with the suffix KEPT. See `_lookup`.
+        self._by_full: dict[str, dict] = {}
         self._assigned: set[int] = set()
         self.unresolved: list[str] = []
 
@@ -96,14 +100,29 @@ class IdentityResolver:
             # first-seen wins, which is stable because the static list order is stable.
             if existing is None or (player.get("is_active") and not existing.get("is_active")):
                 self._by_norm[key] = player
+            full = " ".join(_name_tokens(player["full_name"]))
+            existing = self._by_full.get(full)
+            if existing is None or (player.get("is_active") and not existing.get("is_active")):
+                self._by_full[full] = player
+
+    def _lookup(self, name: str) -> dict | None:
+        """The NBA player `name` means, or None.
+
+        An ACTIVE player under the suffix-free name wins, because sources drop suffixes.
+        With nobody active, the suffix decides. That is not only about retired players:
+        nba_api 1.12 lists Kevin Porter Jr. as inactive in a season he is playing, and
+        without this he became the Kevin Porter who retired in 1983, beside a second,
+        real copy of himself built from his games.
+        """
+        name = self._aliases.get(normalize_name(name), name)
+        found = self._by_norm.get(normalize_name(name))
+        if found is not None and not found.get("is_active"):
+            return self._by_full.get(" ".join(_name_tokens(name)), found)
+        return found
 
     def resolve(self, name: str) -> tuple[int, bool]:
         """Return (person_id, is_real). `is_real=False` means a synthetic rookie id."""
-        key = normalize_name(name)
-        if key in self._aliases:
-            key = normalize_name(self._aliases[key])
-
-        found = self._by_norm.get(key)
+        found = self._lookup(name)
         if found is not None:
             pid = int(found["id"])
             self._assigned.add(pid)
@@ -122,10 +141,7 @@ class IdentityResolver:
         invented id is a phantom player that looks like a normal roster entry. The ESPN
         sync uses this instead.
         """
-        key = normalize_name(name)
-        if key in self._aliases:
-            key = normalize_name(self._aliases[key])
-        found = self._by_norm.get(key)
+        found = self._lookup(name)
         return int(found["id"]) if found is not None else None
 
     def suggest_alias(self, name: str, *, active_only: bool = True) -> list[str]:
