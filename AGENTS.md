@@ -27,7 +27,11 @@ Note: commits `de43a0d`, `d213a1c` and `c6f45ac` were pushed before this rule ex
   and backups), `overrides.json`, and `draft-handoff-*.json` exports — personal state,
   and the exports carry paid projections.
 
-All of the above are gitignored. Verify with `git ls-files` before committing if a
+- Anything from the real league in docs, tests or screenshots: team names, league id,
+  leaguemates. The repo is **public**. Take screenshots from the demo league (`./demo.sh`).
+
+`backend/data/` is ignored by default; `.gitignore` lists the public files by name, so add a
+line there when a new one should be committed. All of the above are gitignored. Verify with `git ls-files` before committing if a
 change touched `.gitignore`.
 
 ## Settings are read at call time

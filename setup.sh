@@ -13,7 +13,7 @@
 # the draft helper (:8001) through ./reload.sh, which also builds the frontend.
 #
 # THE ONE THING IT CANNOT DO is supply the projections. They are a saved copy of a paid
-# Hashtag Basketball page (README, "Getting the projections"), and the repo never ships
+# Hashtag Basketball page (README, "Add projections"), and the repo never ships
 # it. Without it, setup installs everything, says exactly what to save where, and stops
 # before starting anything: an app with no projections can only show errors.
 #
@@ -62,7 +62,7 @@ Installed. One step left: the projections. The paid page is the good option:
 
   1. Log in at https://hashtagbasketball.com/fantasy-basketball-projections
      (the full table is a \$2.50/mo Patreon tier).
-  2. Set the filters in README.md, "Getting the projections" -- Show: All, Based On:
+  2. Set the filters in README.md, "Add projections" -- Show: All, Based On:
      Averages, Pos & ADP: ESPN, Data From: Rest of Season Projections, every
      category ticked.
   3. Save the page as HTML only, to:

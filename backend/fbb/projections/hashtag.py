@@ -246,7 +246,7 @@ def parse_projections(
     if not path.exists():
         raise ProjectionSourceError(
             f"No projections file at {path}. Save the Hashtag Basketball projections page "
-            f"there (README, \"Getting the projections\"), then restart the app."
+            f"there (README, \"Add projections\"), then restart the app."
         )
 
     parser = _GridViewParser()

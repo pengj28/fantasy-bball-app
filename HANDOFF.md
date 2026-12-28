@@ -1,9 +1,10 @@
 # Handoff
 
 Where the work stands, for whichever agent picks it up next. Rewrite in place; git has the
-history. Rules are in [AGENTS.md](AGENTS.md), usage in [README.md](README.md).
+history. Rules are in [AGENTS.md](AGENTS.md), usage in [README.md](README.md), detail in
+[docs/REFERENCE.md](docs/REFERENCE.md).
 
-Updated 2026-12-23.
+Updated 2026-12-28.
 
 ## Goal
 
@@ -17,6 +18,11 @@ sees there and on checking the live projections.
 - Waivers and Player stats have an All/Healthy toggle (`fa06888`). Day-to-day counts as
   healthy; the rule is `useIsHealthy()` in `frontend/src/shared/injuries.jsx`.
 - The live-update backtest now has 40, 50 and 60 game checkpoints (`fca58c3`).
+- The repo is public and set up for other people: a short README with demo-league
+  screenshots (`docs/images/`), `./demo.sh` (ports 8010/8011, own store), free projections
+  from public logs, and every league-shape field in Settings. The old README's detail is in
+  [docs/REFERENCE.md](docs/REFERENCE.md).
+- The user's own servers need one `./reload.sh` to pick up the new Settings form.
 - Nothing is half-finished.
 
 ## Settled, so don't redo
