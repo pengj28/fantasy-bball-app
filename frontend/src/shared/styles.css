@@ -384,6 +384,15 @@ td.clearing { color: var(--dim); }
   gap: 10px; margin-bottom: 8px;
 }
 .modal label input, .modal label select { width: 120px; }
+.modal { max-height: 92vh; overflow-y: auto; }
+.modal fieldset { margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.modal legend { padding: 0 4px; font-size: 12px; }
+.modal .category-picks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.modal .category-picks label { justify-content: flex-start; gap: 4px; margin: 0; }
+.modal .category-picks input { width: auto; }
+.modal .position-picks { display: flex; justify-content: space-between; gap: 6px; }
+.modal .position-picks label { flex-direction: column; gap: 3px; margin: 0; }
+.modal .position-picks input { width: 44px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 
 @media (max-width: 1200px) {

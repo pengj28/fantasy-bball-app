@@ -16,7 +16,14 @@ const LABELS = {
   budget: 'Budget per team',
   roster_spots: 'Roster spots',
   contributors: 'Contributing players',
+  ir_slots: 'IR slots',
   min_bid: 'Minimum bid',
+}
+
+const HINTS = {
+  roster_spots: 'Everyone a team can hold, bench included, IR not included.',
+  contributors: 'How many of them count in a normal week. Starting slots is a safe answer; '
+    + 'go up to the full roster if your league streams or rarely benches anyone.',
 }
 
 export default function Settings({ league, onSave, onClose, busy, error, season = false }) {
@@ -48,7 +55,7 @@ export default function Settings({ league, onSave, onClose, busy, error, season 
       <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={save}>
         <h2>League settings</h2>
         {SETTING_KEYS.map((key) => (
-          <label key={key}>
+          <label key={key} title={HINTS[key]}>
             <span>{LABELS[key]}</span>
             <input
               type="number"
@@ -65,6 +72,50 @@ export default function Settings({ league, onSave, onClose, busy, error, season 
             ))}
           </select>
         </label>
+
+        <fieldset>
+          <legend>Scored categories ({values.categories.length})</legend>
+          <div className="category-picks">
+            {(league.available_categories ?? league.categories).map((c) => (
+              <label key={c.key}>
+                <input
+                  type="checkbox"
+                  checked={values.categories.includes(c.key)}
+                  onChange={(e) => setValues({
+                    ...values,
+                    categories: e.target.checked
+                      ? [...values.categories, c.key]
+                      : values.categories.filter((key) => key !== c.key),
+                  })}
+                />
+                {c.label}
+              </label>
+            ))}
+          </div>
+          {values.categories.length % 2 === 0 && (
+            <p className="note">Pick an odd number: the model assumes a week cannot be tied.</p>
+          )}
+        </fieldset>
+
+        <fieldset title="The fewest players a team must roster who can play each position">
+          <legend>Minimum per position</legend>
+          <div className="position-picks">
+            {Object.keys(values.position_minimums).map((pos) => (
+              <label key={pos}>
+                {pos}
+                <input
+                  type="number"
+                  min="0"
+                  value={values.position_minimums[pos]}
+                  onChange={(e) => setValues({
+                    ...values,
+                    position_minimums: { ...values.position_minimums, [pos]: e.target.value },
+                  })}
+                />
+              </label>
+            ))}
+          </div>
+        </fieldset>
 
         {error && <div className="error">{error}</div>}
         <p className="note">

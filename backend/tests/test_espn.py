@@ -649,10 +649,10 @@ def test_adopting_refuses_a_league_with_purchases():
 def test_links_are_suggested_by_exact_and_truncated_names():
     league = parse_league(raw_league(
         {1: [], 2: [], 3: []},
-        names={1: "B", 2: "started from the bottom now we're here", 3: "Zed"},
+        names={1: "B", 2: "a team name well over the limit's end", 3: "Zed"},
     ))
-    links = suggest_links(league, ["A", "B", "started from the bottom now we'"], {})
-    assert links == {1: "B", 2: "started from the bottom now we'", 3: None}
+    links = suggest_links(league, ["A", "B", "a team name well over the limit"], {})
+    assert links == {1: "B", 2: "a team name well over the limit", 3: None}
 
 
 def test_a_local_rename_carries_the_link_with_it():

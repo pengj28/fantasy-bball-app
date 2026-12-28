@@ -77,8 +77,15 @@ def activated() -> str | None:
     return _active
 
 
+def stores_dir() -> Path:
+    """The folder both stores live in. `FBB_STORES_DIR` moves it, which is how the demo
+    (`./demo.sh`) runs a whole second league beside a real one without touching it."""
+    override = os.environ.get("FBB_STORES_DIR")
+    return Path(override) if override else DATA_DIR
+
+
 def workspace_dir(name: str | None = None) -> Path:
-    return DATA_DIR / (name or active())
+    return stores_dir() / (name or active())
 
 
 def path(filename: str, env: str | None = None) -> Path:
@@ -111,7 +118,7 @@ def migrate_legacy(name: str | None = None) -> list[str]:
     """
     name = name or active()
     target = workspace_dir(name)
-    legacy_settings = DATA_DIR / "settings.json"
+    legacy_settings = stores_dir() / "settings.json"
     if target.exists() or not legacy_settings.exists():
         return []
 
@@ -119,7 +126,7 @@ def migrate_legacy(name: str | None = None) -> list[str]:
     done: list[str] = []
     if name == SEASON:
         for filename in SEASON_FILES:
-            source = DATA_DIR / filename
+            source = stores_dir() / filename
             if source.exists():
                 shutil.copy2(source, target / filename)
                 done.append(f"copied {filename} into {target}")

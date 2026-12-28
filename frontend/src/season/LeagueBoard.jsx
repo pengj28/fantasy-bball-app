@@ -73,12 +73,12 @@ export function LeagueBoardView({ payload, picker }) {
             <tr>
               <th className="num">#</th>
               <th>Team</th>
-              <th className="num" title="Mean win probability against the other fifteen">
+              <th className="num" title={`Mean win probability against the other ${teams.length - 1} teams`}>
                 vs field
               </th>
               <th
                 className="num"
-                title="The same fifteen numbers weighted toward the strong teams — the quantity the pricing engine maximises"
+                title="The same numbers weighted toward the strong teams — the quantity the pricing engine maximises"
               >
                 top-weighted
               </th>
@@ -133,7 +133,7 @@ export function LeagueBoardView({ payload, picker }) {
               <strong>Every IR player is back, and everyone plays all 82 games</strong> —
               not only the returning players, or an IR return would look better than a
               healthy player of the same quality. A roster that goes over the limit keeps
-              the seven with the best win rate against the league, so who sits is the
+              the lineup with the best win rate against the league, so who sits is the
               team’s own best choice rather than its lowest-ranked players. “Δ now” is
               therefore IR returns <em>and</em> durability: a roster of injury-prone
               players gains even with nobody on IR.{' '}

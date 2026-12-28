@@ -27,7 +27,8 @@ from ..league.state import DraftState
 from ..pricing.board import StaticBoard
 from ..pricing.live import live_board
 from ..settings import (
-    CATEGORY_LABELS, NEGATED_CATEGORIES, PERCENTAGE_CATEGORIES, get_settings,
+    ALL_CATEGORIES, CATEGORY_LABELS, MAIN_POSITIONS, NEGATED_CATEGORIES,
+    PERCENTAGE_CATEGORIES, get_settings,
     settings_version,
 )
 from .strengths import category_strengths
@@ -201,6 +202,15 @@ def league_view(board: StaticBoard, state: DraftState, *, team: str | None = Non
                 for c in settings.categories
             ],
             "categories_to_win": settings.categories_to_win,
+            # What the Settings form offers: every category the model can score, and the
+            # per-position minimums. Without these two a league that is not nine-cat, or
+            # has no centre slot, could only be configured by hand-editing a JSON file.
+            "available_categories": [
+                {"key": c, "label": CATEGORY_LABELS.get(c, c.upper())} for c in ALL_CATEGORIES
+            ],
+            "position_minimums": {
+                pos: settings.position_minimums.get(pos, 0) for pos in MAIN_POSITIONS
+            },
         },
         "me": team_entry(team),
         "teams": [team_entry(name) for name in state.teams],

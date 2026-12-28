@@ -2,7 +2,10 @@
 # One command from a fresh clone to both apps running.
 #
 #   ./setup.sh              # install, check the projections page, start both apps
-#   ./setup.sh --no-start   # install and check only
+#   ./setup.sh --no-start       # install and check only
+#   ./setup.sh --install-only   # install and stop (what ./demo.sh uses)
+#
+# Just want to look around first? ./demo.sh needs neither projections nor ESPN.
 #
 # What it does, in order: a Python virtualenv in .venv with requirements.txt, the
 # frontend's exact dependency tree (npm ci, from package-lock.json), then -- if the
@@ -21,10 +24,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 START=1
+CHECK=1
 case "${1:-}" in
   "") ;;
   --no-start) START=0 ;;
-  *) echo "usage: $0 [--no-start]" >&2; exit 2 ;;
+  --install-only) CHECK=0 ;;
+  *) echo "usage: $0 [--no-start|--install-only]" >&2; exit 2 ;;
 esac
 
 need() {
@@ -46,12 +51,14 @@ echo "1/3 Python environment (.venv)..."
 echo "2/3 Frontend dependencies..."
 (cd frontend && npm ci --no-audit --no-fund --loglevel=error)
 
+[[ $CHECK -eq 1 ]] || exit 0
+
 PAGE=backend/data/hashtag_projections.html
 echo "3/3 Projections page..."
 if [[ ! -f "$PAGE" ]]; then
   cat <<EOF
 
-Installed. One step left, which no repo can do for you: the projections.
+Installed. One step left: the projections. The paid page is the good option:
 
   1. Log in at https://hashtagbasketball.com/fantasy-basketball-projections
      (the full table is a \$2.50/mo Patreon tier).
@@ -61,6 +68,13 @@ Installed. One step left, which no repo can do for you: the projections.
   3. Save the page as HTML only, to:
        $PAGE
   4. Run ./setup.sh again.
+
+Free, but weaker (last season's averages: no rookies, no injuries, no role changes):
+
+  .venv/bin/python backend/scripts/build_free_projections.py --out $PAGE
+  ./setup.sh
+
+Or look around a made-up league first: ./demo.sh
 
 Nothing was started.
 EOF

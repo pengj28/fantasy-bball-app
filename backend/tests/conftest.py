@@ -47,6 +47,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 # the root of both stores in a temp directory, a missed override lands there instead.
 from backend.fbb import workspace as _workspace  # noqa: E402
 
+# It wins over DATA_DIR, so a shell left pointing at the demo league would undo the above.
+os.environ.pop("FBB_STORES_DIR", None)
 _workspace.DATA_DIR = Path(tempfile.mkdtemp(prefix="fbb-test-stores-"))
 
 @pytest.fixture(autouse=True)

@@ -1,88 +1,69 @@
-# Paywalled source data — Hashtag Basketball is a Patreon tier, do not redistribute
+# THIS REPO IS PUBLIC. Three things must never be committed: paid projections, ESPN
+# cookies, and anyone's league (team names, rosters, league ids).
+
+# -- Data: ignored by default, public files listed by name --------------------------------
+# An allowlist, so a new file in backend/data/ is private until someone decides otherwise.
+# That covers both apps' stores (draft/, season/, with the ESPN cookies), the demo league,
+# overrides, saved projections, and the season's game logs, which the season helper
+# refetches daily.
+backend/data/*
+# Fitted tables. The draft reads these from the repo, so they must stay committed.
+!backend/data/covariance_fit.json
+!backend/data/pf_rates.json
+!backend/data/name_aliases.json
+# Public NBA data, committed so a fresh clone runs without a network call first. Finished
+# seasons only: when a season ends, fetch its logs once more and add the line here.
+!backend/data/nba_players.json
+!backend/data/game_logs_2023-24.npz
+!backend/data/game_logs_2024-25.npz
+!backend/data/game_logs_2025-26.npz
+!backend/data/schedule_*.npz
+
+# -- Paid projections, wherever a browser saved them --------------------------------------
+# "Save Page As" can produce .html, .htm, .mhtml or a <title>_files/ folder, in any folder.
 *.html
+*.htm
+*.mht
+*.mhtml
+*.webarchive
+*Hashtag*Basketball*
 !frontend/draft/index.html
 !frontend/season/index.html
-backend/data/*.html
-# A browser "Save Page As" drops the page as .htm plus a <title>_files/ asset folder in
-# whatever directory you saved to. `*.html` does not match `.htm`, so a save that lands in
-# the repo root would otherwise show up as committable paid content.
-*Hashtag Basketball*
-
-# NOT IGNORED, deliberately: backend/data/game_logs_<finished season>.npz and
-# backend/data/schedule_*.npz. Public NBA data, under 2 MB together, and committed so a
-# fresh clone runs without a network round trip first: the Matchup sim needs the
-# schedule, and the covariance fit, PF rates and backtests need two finished seasons. A
-# third (2023-24) is the replication season: `check_live_update.py --fit 2024-25 --prior
-# 2023-24` re-runs the live-update checks one year earlier.
-#   .venv/bin/python backend/scripts/fetch_game_logs.py --season 2025-26
-#   .venv/bin/python backend/scripts/fetch_schedule.py
-#
-# THE SEASON IN PROGRESS STAYS IGNORED. The season helper refetches it every few hours
-# (projections/live.py), so committing it would churn daily and be stale on arrival.
-# When the season ends, fetch it once more and move this line to the next season.
-backend/data/game_logs_2026-27.npz
-# The NBA's listed positions and rosters, refetched with the logs above for the same reason.
-backend/data/nba_positions_*.json
-backend/data/nba_rosters_*.json
-
-# NOT IGNORED, deliberately: backend/data/pf_rates.json
-#
-# Derived public data like the game logs above, but unlike them the DRAFT needs it -- PF
-# is a scored category no source projects, so the rate table is fitted ahead of time and
-# read from the repo on draft night. A blanket `backend/data/*` rule would silently break
-# that, which is why this note sits here rather than in a commit message.
-#   .venv/bin/python backend/scripts/build_pf_rates.py
-
-# The frozen pre-draft board (backend/scripts/freeze_predraft.py). Derived, but it is the
-# paid Hashtag projections in another format, so it gets the same rule as the page.
-backend/data/predraft_*.json
-
-# The two apps' stores (backend/fbb/workspace.py): settings, logs, the ESPN link and its
-# COOKIES, the frozen pre-draft board (paid projections in another format) and import
-# backups. Personal state and credentials, all of it -- ignored wholesale.
-backend/data/draft/
-backend/data/season/
-# A draft handoff export (draft helper -> season helper). Carries the frozen pre-draft
-# board, so it is paid content too.
+# The same numbers in other formats: a draft export, and the frozen pre-draft board.
 draft-handoff-*.json
+predraft_*.json
 
-# Draft state from before the split into two apps (local, personal). Kept ignored: the
-# season store is migrated by COPY, so these files stay until deleted by hand.
-backend/data/draft_log.jsonl
-# The one-time copy taken before the ESPN sync first writes to the log.
-backend/data/draft_log.*.jsonl
-# The ESPN link: league id, team and player links, sync history. Personal, not secret.
-backend/data/espn.json
-backend/data/espn_matchups.json
-backend/data/overrides.json
-backend/data/settings.json
-
-# Credentials — ESPN SWID / espn_s2 must never be committed
-backend/data/espn_credentials.json
+# -- Credentials and personal state, wherever they end up ---------------------------------
+espn_credentials.json
+espn.json
+espn_matchups.json
+draft_log*.jsonl
+secrets.json
 .env
 .env.*
-secrets.json
+!.env.example
+*.pem
+*.key
+# A browser network export carries the ESPN cookies in its headers.
+*.har
 
-# Python
+# -- Tools and build output ---------------------------------------------------------------
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
-
-# Node
 node_modules/
 dist/
 .vite/
-
-# macOS
-.DS_Store
-
-# Playwright MCP scratch output (screenshots, console logs, a11y snapshots)
-.playwright-mcp/
-
-# Harness output: per-draft JSONL, run summaries and the progress heartbeat. Derived
-# measurement data, tens of MB per run, and regenerable:
-#   .venv/bin/python backend/scripts/run_harness.py --n 200 --jobs 8 --log out/ --progress out/
+# Server logs and harness runs.
 out/
+*.log
+.DS_Store
+.vscode/
+.idea/
+.claude/settings.local.json
+# Screenshots and page dumps of whatever league was on screen.
+.playwright-mcp/

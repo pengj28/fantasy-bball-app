@@ -7,8 +7,8 @@ import {
 // The live league, as the snapshot delivers it.
 const league = (over = {}) => ({
   teams: 20, budget: 200, roster_spots: 7, contributors: 7, min_bid: 1,
-  my_team: 'mippers wippers',
-  team_names: ['mippers wippers', 'kon artists'],
+  my_team: 'My Team',
+  team_names: ['My Team', 'Hook Shots'],
   ...over,
 })
 
@@ -67,7 +67,7 @@ test('REGRESSION: the incoherent league the second clobber produced', () => {
 test('my_team is sent only when it changed', () => {
   const live = league()
   const values = settingsFormValues(live)
-  assert.deepEqual(settingsChanges(live, values, 'kon artists'), { my_team: 'kon artists' })
+  assert.deepEqual(settingsChanges(live, values, 'Hook Shots'), { my_team: 'Hook Shots' })
   assert.deepEqual(settingsChanges(live, values, live.my_team), {})
 })
 
@@ -93,5 +93,27 @@ test('the signature ignores object identity and tracks values', () => {
       settingsSignature(league({ [key]: 99 })), `${key} must move the signature`)
   }
   assert.notEqual(settingsSignature(league()),
-    settingsSignature(league({ my_team: 'kon artists' })))
+    settingsSignature(league({ my_team: 'Hook Shots' })))
+})
+
+const cats = (...keys) => keys.map((key) => ({ key, label: key.toUpperCase() }))
+
+test('categories are sent only when the set changed, in the league\'s order', () => {
+  const live = league({ categories: cats('pts', 'reb', 'ast') })
+  const values = settingsFormValues(live)
+  // Unticked and ticked again: same set, different order.
+  assert.deepEqual(
+    settingsChanges(live, { ...values, categories: ['reb', 'ast', 'pts'] }, live.my_team), {})
+  assert.deepEqual(
+    settingsChanges(live, { ...values, categories: ['stl', 'ast', 'pts'] }, live.my_team),
+    { categories: ['pts', 'ast', 'stl'] })
+})
+
+test('position minimums are sent whole, and junk keeps the old number', () => {
+  const live = league({ position_minimums: { PG: 1, C: 1 } })
+  const values = settingsFormValues(live)
+  assert.deepEqual(settingsChanges(live, values, live.my_team), {})
+  assert.deepEqual(
+    settingsChanges(live, { ...values, position_minimums: { PG: '', C: '2' } }, live.my_team),
+    { position_minimums: { PG: 1, C: 2 } })
 })

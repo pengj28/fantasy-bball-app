@@ -17,13 +17,22 @@
 
 //: The settings this form owns. Order is display order; labels live in the component.
 export const SETTING_KEYS = [
-  'teams', 'budget', 'roster_spots', 'contributors', 'min_bid',
+  'teams', 'budget', 'roster_spots', 'contributors', 'ir_slots', 'min_bid',
 ]
+
+//: The two settings that are not one number: which categories are scored (a list of keys)
+//: and the minimum rostered at each position (a number per position).
+const categoryKeys = (league) => (league.categories ?? []).map((c) => c.key)
+const minimums = (league) => league.position_minimums ?? {}
 
 //: The form's text state for a league. Numbers become strings because these are `<input>`
 //: values and a controlled numeric input has to hold the operator's half-typed text.
-export const settingsFormValues = (league, keys = SETTING_KEYS) =>
-  Object.fromEntries(keys.map((key) => [key, String(league[key])]))
+export const settingsFormValues = (league, keys = SETTING_KEYS) => ({
+  ...Object.fromEntries(keys.map((key) => [key, String(league[key])])),
+  categories: categoryKeys(league),
+  position_minimums: Object.fromEntries(
+    Object.entries(minimums(league)).map(([pos, n]) => [pos, String(n)])),
+})
 
 //: The value-level identity of the settings this form owns.
 //
@@ -32,7 +41,9 @@ export const settingsFormValues = (league, keys = SETTING_KEYS) =>
 // times a minute; keying it on this means the form only resets when a setting genuinely
 // changed somewhere else.
 export const settingsSignature = (league, keys = SETTING_KEYS) =>
-  JSON.stringify([...keys.map((key) => league[key]), league.my_team])
+  JSON.stringify([
+    ...keys.map((key) => league[key]), league.my_team, categoryKeys(league), minimums(league),
+  ])
 
 /**
  * The partial edit to POST: only fields that differ from `baseline`.
@@ -48,5 +59,25 @@ export function settingsChanges(baseline, values, myTeam, keys = SETTING_KEYS) {
     const parsed = parseInt(values[key], 10)
     if (Number.isFinite(parsed) && parsed !== baseline[key]) changes[key] = parsed
   })
+
+  // Sent in the league's own category order, new ones after, so ticking a box off and on
+  // again is not a change.
+  const before = categoryKeys(baseline)
+  const chosen = values.categories ?? before
+  if (chosen.length !== before.length || chosen.some((c) => !before.includes(c))) {
+    changes.categories = [
+      ...before.filter((c) => chosen.includes(c)), ...chosen.filter((c) => !before.includes(c)),
+    ]
+  }
+
+  // Sent whole: the backend replaces the map, it does not merge into it.
+  const oldMinimums = minimums(baseline)
+  const newMinimums = Object.fromEntries(Object.entries(oldMinimums).map(([pos, n]) => {
+    const parsed = parseInt(values.position_minimums?.[pos], 10)
+    return [pos, Number.isFinite(parsed) && parsed >= 0 ? parsed : n]
+  }))
+  if (Object.keys(oldMinimums).some((pos) => newMinimums[pos] !== oldMinimums[pos])) {
+    changes.position_minimums = newMinimums
+  }
   return changes
 }

@@ -425,8 +425,8 @@ swap then applied, left every team's `spent` unchanged, and the second sync was 
 
 ### First real sync (2026-10-21): accepted trades were reverted
 
-The first sync against the live league (ZBT Fantasy, `641307327`, public, so no cookies)
-reverted a trade the operator had already recorded. kim clan ↔ sanjuice was ACCEPTED by
+The first sync against the live league (a public league, so no cookies)
+reverted a trade the operator had already recorded. Team A ↔ Team B was ACCEPTED by
 both teams, but ESPN holds an accepted trade for a review window before moving anyone, and
 its rosters showed the pre-trade teams. Mirroring "the rosters ESPN shows" was the wrong
 target. The right one is the rosters ESPN is about to have.
@@ -466,9 +466,9 @@ ESPN processes it.
 
 The fix above counted an accepted trade as done. That is what a roster tool wants, but not
 what ESPN scores: nobody moves until the 24-hour review ends, and until then a player's
-games count for the team he is leaving. With sanjuice ↔ shreyigma mirrored early, the
-Matchup sim counted Giannis Antetokounmpo's Friday game for shreyigma, though he plays for
-sanjuice until the trade processes on Saturday. The operator asked for players to move
+games count for the team he is leaving. With Team B ↔ Team C mirrored early, the
+Matchup sim counted Giannis Antetokounmpo's Friday game for Team C, though he plays for
+Team B until the trade processes on Saturday. The operator asked for players to move
 only when the trade goes through.
 
 - **The sync mirrors the rosters ESPN shows** (`with_pending_trades` is gone). A trade
